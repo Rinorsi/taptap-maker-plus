@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Braces, Copy } from "lucide-react";
 import { Button } from "../ui/Button";
 import { copyText } from "../../lib/clipboard";
+import { loadMonacoEditorComponent } from "../../lib/monacoLoader";
 import { cn } from "../../lib/utils";
 import {
   readStoredPreference,
@@ -13,7 +14,7 @@ import {
   type CodeEditorWrapPreference,
 } from "../../features/settings/preferences";
 
-const MonacoEditor = lazy(() => import("@monaco-editor/react"));
+const MonacoEditor = lazy(loadMonacoEditorComponent);
 
 type RawViewerProps = {
   title: string;

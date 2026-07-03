@@ -31,22 +31,33 @@ import { cn } from "../../../lib/utils";
 import { openExternalUrl } from "../../../lib/externalLinks";
 import { readStoredPreference } from "../../settings/preferences";
 import {
+  closeLocalMakerPreview,
   closeMakerPreview,
+  hideLocalMakerPreview,
   hideMakerPreview,
   isMakerPreviewWebViewAvailable,
   makerPreviewUrl,
+  type MakerPreviewBounds,
+  openLocalMakerPreview,
   openMakerPreview,
-  openMakerPreviewLogin,
+  reloadLocalMakerPreview,
   reloadMakerPreview,
+  setLocalMakerPreviewBounds,
   setMakerPreviewBounds,
   setMakerPreviewTheme,
+  showLocalMakerPreview,
+  showMakerPreview,
 } from "../remoteMakerPreview";
 
 const MAKER_PREVIEW_INSTANCE_EVENT = "taptap:maker-preview-instance";
 const MAKER_PREVIEW_LOAD_EVENT = "taptap:maker-preview-load";
+const MAKER_PREVIEW_HIDE_REQUESTED_EVENT = "taptap:maker-preview-hide-requested";
+const LOCAL_MAKER_PREVIEW_EVENT = "taptap:local-maker-preview";
 const MAKER_PREVIEW_RESYNC_EVENT = "taptap:maker-preview-resync";
 const MAKER_PREVIEW_HIDDEN_STORAGE_PREFIX = "taptap.makerPreview.hidden.";
 const MAKER_PREVIEW_GAME_IFRAME_STORAGE_PREFIX = "taptap.makerPreview.gameIframeSrc.";
+
+type MakerPreviewMode = "cloud" | "local";
 
 type MakerPreviewInstanceState = {
   active: boolean;
@@ -65,6 +76,13 @@ type MakerPreviewLoadPayload = {
   shellChildCount?: number;
   probeSnapshot?: string | null;
   probeError?: string | null;
+  payload?: {
+    projectId?: string;
+    projectRoot?: string;
+    scriptPath?: string;
+    processId?: number;
+    error?: string;
+  };
 };
 
 function dispatchMakerPreviewInstanceState(detail: { active: boolean; projectId?: string; muted: boolean }) {
@@ -77,6 +95,17 @@ function shouldKeepMakerPreviewInBackground() {
 
 function shouldCloseMakerPreviewOnBackground() {
   return readStoredPreference("makerPreviewBackground") !== "keep" || readStoredPreference("makerPreviewBackgroundAudio") === "mute";
+}
+
+function hasBlockingAppDialog() {
+  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]'));
+  return dialogs.some((dialog) => {
+    if (dialog.closest("[data-taptap-maker-preview-ignore-dialog]")) return false;
+    const style = window.getComputedStyle(dialog);
+    if (style.display === "none" || style.visibility === "hidden" || style.pointerEvents === "none") return false;
+    const rect = dialog.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  });
 }
 
 function makerPreviewHiddenStorageKey(projectId: string) {
@@ -183,7 +212,7 @@ export function AgentShellLayout({
   const [previewReloadSignal, setPreviewReloadSignal] = useState(0);
   const [previewHideSignal, setPreviewHideSignal] = useState(0);
   const [previewManuallyHidden, setPreviewManuallyHidden] = useState(() =>
-    readStoredMakerPreviewHidden(selectedProject?.makerProjectId),
+    readStoredMakerPreviewHidden(selectedProject?.id),
   );
   const [makerPreviewInstance, setMakerPreviewInstance] = useState<MakerPreviewInstanceState>({
     active: false,
@@ -413,12 +442,16 @@ export function AgentShellLayout({
           <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[#f7f7f8] lg:basis-[54%] dark:bg-[#111214]">
             <GamePreviewSurface
               projectName={selectedProject?.name}
+              projectId={selectedProject?.id}
               makerProjectId={selectedProject?.makerProjectId}
+              projectRoot={selectedProject?.rootPath}
               theme={theme}
               runtimeStatus={runtimeStatus}
               reloadSignal={previewReloadSignal}
               hideSignal={previewHideSignal}
               pendingPreviewCount={pendingPreviewCount}
+              onReloadPreview={() => setPreviewReloadSignal((value) => value + 1)}
+              onHidePreview={() => setPreviewHideSignal((value) => value + 1)}
               onPreviewHiddenChange={setPreviewManuallyHidden}
             />
           </section>
@@ -467,43 +500,51 @@ const newChatButtonClass = "inline-flex h-7 w-7 items-center justify-center roun
 
 function GamePreviewSurface({
   projectName,
+  projectId,
   makerProjectId,
+  projectRoot,
   theme,
   runtimeStatus,
   reloadSignal,
   hideSignal,
   pendingPreviewCount,
+  onReloadPreview,
+  onHidePreview,
   onPreviewHiddenChange,
 }: {
   projectName?: string;
+  projectId?: string;
   makerProjectId?: string;
+  projectRoot?: string;
   theme: "light" | "dark";
   runtimeStatus: RuntimeStatus;
   reloadSignal: number;
   hideSignal: number;
   pendingPreviewCount: number;
+  onReloadPreview: () => void;
+  onHidePreview: () => void;
   onPreviewHiddenChange?: (hidden: boolean) => void;
 }) {
   const ready = runtimeStatus === "ready";
+  const previewMode: MakerPreviewMode = "cloud";
 
   return (
     <div
-      className="agent-preview-background relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+      className="agent-preview-background relative flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       <RemoteMakerPreviewFrame
+        projectId={projectId}
         makerProjectId={makerProjectId}
+        projectRoot={projectRoot}
         projectName={projectName}
         theme={theme}
+        previewMode={previewMode}
         reloadSignal={reloadSignal}
         hideSignal={hideSignal}
         runtimeReady={ready}
         pendingPreviewCount={pendingPreviewCount}
         onPreviewHiddenChange={onPreviewHiddenChange}
       />
-
-      <div className="pointer-events-none absolute bottom-4 left-4 hidden rounded-full bg-black/5 px-3 py-1.5 text-[11px] text-agent-muted dark:bg-white/10 lg:block">
-        对话驱动制作，预览只呈现结果
-      </div>
     </div>
   );
 }
@@ -566,18 +607,24 @@ function GamepadSvgAnimation({ className, glowColor }: { className?: string; glo
 }
 
 function RemoteMakerPreviewFrame({
+  projectId,
   makerProjectId,
+  projectRoot,
   projectName,
   theme,
+  previewMode,
   reloadSignal,
   hideSignal,
   runtimeReady,
   pendingPreviewCount,
   onPreviewHiddenChange,
 }: {
+  projectId?: string;
   makerProjectId?: string;
+  projectRoot?: string;
   projectName?: string;
   theme: "light" | "dark";
+  previewMode: MakerPreviewMode;
   reloadSignal: number;
   hideSignal: number;
   runtimeReady: boolean;
@@ -586,50 +633,85 @@ function RemoteMakerPreviewFrame({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const nativeViewportRef = useRef<HTMLDivElement | null>(null);
+  const activePreviewProjectId = previewMode === "cloud" ? makerProjectId : projectId;
   const [previewError, setPreviewError] = useState("");
   const [nativePreviewStarted, setNativePreviewStarted] = useState(false);
-  const [previewManuallyHidden, setPreviewManuallyHidden] = useState(() => readStoredMakerPreviewHidden(makerProjectId));
-  const [previewMaskVisible, setPreviewMaskVisible] = useState(false);
+  const [previewManuallyHidden, setPreviewManuallyHidden] = useState(() => readStoredMakerPreviewHidden(activePreviewProjectId));
   const [gameIframeSrc, setGameIframeSrc] = useState(() => readStoredMakerPreviewGameIframeSrc(makerProjectId));
+  const [previewMaskVisible, setPreviewMaskVisible] = useState(false);
   const nativePreviewOpenedRef = useRef(false);
   const nativePreviewReadyRef = useRef(false);
   const previewManuallyHiddenRef = useRef(previewManuallyHidden);
   const previewMaskVisibleRef = useRef(previewMaskVisible);
   const previewMaskTimerRef = useRef<number | undefined>(undefined);
   const syncPulseTimerRef = useRef<number | undefined>(undefined);
+  const lastSyncedBoundsRef = useRef<MakerPreviewBounds | undefined>(undefined);
   const lastReloadSignalRef = useRef(reloadSignal);
   const lastHideSignalRef = useRef(hideSignal);
+  const nativePreviewHiddenForDialogRef = useRef(false);
   const nativePreviewAvailable = isMakerPreviewWebViewAvailable();
   const remoteUrl = makerProjectId ? makerPreviewUrl(makerProjectId) : "";
   const openRemotePreview = useCallback(() => {
     if (!remoteUrl) return;
     void openExternalUrl(remoteUrl);
   }, [remoteUrl]);
-  const syncBounds = useCallback(() => {
+  const syncBounds = useCallback((options?: unknown) => {
     if (!nativePreviewAvailable) return;
     if (!nativePreviewOpenedRef.current) return;
     const element = nativeViewportRef.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return;
-    if (previewMaskVisibleRef.current || previewManuallyHiddenRef.current) {
-      void hideMakerPreview().catch(() => undefined);
+    if (hasBlockingAppDialog()) {
+      nativePreviewHiddenForDialogRef.current = true;
+      void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
       return;
     }
-    void setMakerPreviewBounds({
+    if (previewManuallyHiddenRef.current) {
+      void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+      return;
+    }
+    if (nativePreviewHiddenForDialogRef.current) {
+      nativePreviewHiddenForDialogRef.current = false;
+      void (previewMode === "cloud" ? showMakerPreview() : showLocalMakerPreview()).catch(() => undefined);
+    }
+    const bounds = {
       x: rect.left,
       y: rect.top,
       width: rect.width,
       height: rect.height,
       scaleFactor: window.devicePixelRatio || 1,
-    }).catch((error) => {
+    };
+    const previousBounds = lastSyncedBoundsRef.current;
+    const physicalBounds = {
+      x: Math.round(bounds.x * bounds.scaleFactor),
+      y: Math.round(bounds.y * bounds.scaleFactor),
+      width: Math.max(1, Math.round(bounds.width * bounds.scaleFactor)),
+      height: Math.max(1, Math.round(bounds.height * bounds.scaleFactor)),
+    };
+    const force = typeof options === "object" && options !== null && "force" in options && Boolean((options as { force?: boolean }).force);
+    if (previousBounds && !force) {
+      const previousPhysicalBounds = {
+        x: Math.round(previousBounds.x * previousBounds.scaleFactor),
+        y: Math.round(previousBounds.y * previousBounds.scaleFactor),
+        width: Math.max(1, Math.round(previousBounds.width * previousBounds.scaleFactor)),
+        height: Math.max(1, Math.round(previousBounds.height * previousBounds.scaleFactor)),
+      };
+      if (
+        previousPhysicalBounds.x === physicalBounds.x &&
+        previousPhysicalBounds.y === physicalBounds.y &&
+        previousPhysicalBounds.width === physicalBounds.width &&
+        previousPhysicalBounds.height === physicalBounds.height
+      ) {
+        return;
+      }
+    }
+    lastSyncedBoundsRef.current = bounds;
+    const applyBounds = previewMode === "cloud" ? setMakerPreviewBounds : setLocalMakerPreviewBounds;
+    void applyBounds(bounds).catch((error) => {
       setPreviewError(formatPreviewError(error));
     });
-  }, [nativePreviewAvailable]);
-  const syncPreviewTheme = useCallback(() => {
-    if (!nativePreviewAvailable) return;
-    void setMakerPreviewTheme(theme).catch(() => undefined);
-  }, [nativePreviewAvailable, theme]);
+  }, [nativePreviewAvailable, previewMode]);
   const stopSyncPulse = useCallback(() => {
     if (syncPulseTimerRef.current) {
       window.clearInterval(syncPulseTimerRef.current);
@@ -647,38 +729,30 @@ function RemoteMakerPreviewFrame({
       }
     }, 120);
   }, [stopSyncPulse, syncBounds]);
-  const openLoginWindow = useCallback(() => {
-    if (!makerProjectId) return;
-    if (!nativePreviewAvailable) {
-      openRemotePreview();
-      return;
-    }
-    void openMakerPreviewLogin(makerProjectId).catch((error) => {
-      setPreviewError(formatPreviewError(error));
-    });
-  }, [makerProjectId, nativePreviewAvailable, openRemotePreview]);
-  const confirmLoggedInAndRefreshPreview = useCallback(() => {
-    if (!makerProjectId) return;
-    if (!nativePreviewAvailable) {
-      openRemotePreview();
-      return;
-    }
-    writeStoredMakerPreviewHidden(makerProjectId, false);
+  const syncBoundsBurst = useCallback((options?: { force?: boolean }) => {
+    syncBounds(options);
+    window.requestAnimationFrame(() => syncBounds(options));
+    window.setTimeout(() => syncBounds(options), 50);
+    window.setTimeout(() => syncBounds(options), 120);
+    window.setTimeout(() => syncBounds(options), 250);
+    window.setTimeout(() => syncBounds(options), 500);
+  }, [syncBounds]);
+  const startPreview = useCallback(() => {
+    const previewProjectId = previewMode === "cloud" ? makerProjectId : projectId;
+    if (!previewProjectId) return;
+    if (previewMode === "local" && !projectRoot) return;
+    writeStoredMakerPreviewHidden(previewProjectId, false);
     setPreviewManuallyHidden(false);
     onPreviewHiddenChange?.(false);
     setPreviewError("");
     setNativePreviewStarted(true);
-  }, [makerProjectId, nativePreviewAvailable, onPreviewHiddenChange, openRemotePreview]);
+  }, [makerProjectId, onPreviewHiddenChange, previewMode, projectId, projectRoot]);
   const showPreviewMask = useCallback(() => {
     if (previewMaskTimerRef.current) {
       window.clearTimeout(previewMaskTimerRef.current);
       previewMaskTimerRef.current = undefined;
     }
     setPreviewMaskVisible(true);
-    previewMaskTimerRef.current = window.setTimeout(() => {
-      setPreviewMaskVisible(false);
-      previewMaskTimerRef.current = undefined;
-    }, 8000);
   }, []);
   const clearPreviewMask = useCallback(() => {
     if (previewMaskTimerRef.current) {
@@ -694,26 +768,24 @@ function RemoteMakerPreviewFrame({
 
   useEffect(() => {
     previewMaskVisibleRef.current = previewMaskVisible;
-    if (previewMaskVisible) {
-      void hideMakerPreview().catch(() => undefined);
-      return;
-    }
+    if (previewMaskVisible) return;
     window.requestAnimationFrame(syncBounds);
   }, [previewMaskVisible, syncBounds]);
 
   useEffect(() => {
-    const active = Boolean(makerProjectId && nativePreviewAvailable);
-    const manuallyHidden = readStoredMakerPreviewHidden(makerProjectId);
+    const active = Boolean(nativePreviewAvailable && (previewMode === "cloud" ? makerProjectId : projectId && projectRoot));
+    const manuallyHidden = readStoredMakerPreviewHidden(activePreviewProjectId);
     setPreviewManuallyHidden(manuallyHidden);
     setGameIframeSrc(readStoredMakerPreviewGameIframeSrc(makerProjectId));
     onPreviewHiddenChange?.(manuallyHidden);
     setNativePreviewStarted(active && !manuallyHidden);
-    dispatchMakerPreviewInstanceState({ active: active && !manuallyHidden, projectId: makerProjectId, muted: false });
+    dispatchMakerPreviewInstanceState({ active: active && !manuallyHidden, projectId: activePreviewProjectId, muted: false });
     if (!active) {
       nativePreviewOpenedRef.current = false;
       nativePreviewReadyRef.current = false;
       stopSyncPulse();
       void hideMakerPreview().catch(() => undefined);
+      void hideLocalMakerPreview().catch(() => undefined);
     }
     return () => {
       nativePreviewOpenedRef.current = false;
@@ -721,33 +793,47 @@ function RemoteMakerPreviewFrame({
       clearPreviewMask();
       stopSyncPulse();
       if (!shouldCloseMakerPreviewOnBackground() && shouldKeepMakerPreviewInBackground()) {
-        void hideMakerPreview().catch(() => undefined);
+        void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
         return;
       }
-      dispatchMakerPreviewInstanceState({ active: false, projectId: makerProjectId, muted: false });
-      void closeMakerPreview().catch(() => undefined);
+      dispatchMakerPreviewInstanceState({ active: false, projectId: activePreviewProjectId, muted: false });
+      void (previewMode === "cloud" ? closeMakerPreview() : closeLocalMakerPreview()).catch(() => undefined);
     };
-  }, [clearPreviewMask, makerProjectId, nativePreviewAvailable, onPreviewHiddenChange, stopSyncPulse]);
+  }, [activePreviewProjectId, clearPreviewMask, makerProjectId, nativePreviewAvailable, onPreviewHiddenChange, previewMode, projectId, projectRoot, stopSyncPulse]);
 
   useEffect(() => {
     if (!nativePreviewAvailable || !nativePreviewStarted) return;
-    if (!makerProjectId) {
+    if (previewMode === "cloud" && !makerProjectId) {
       void hideMakerPreview().catch(() => undefined);
+      return;
+    }
+    if (previewMode === "local" && (!projectId || !projectRoot)) {
+      void hideLocalMakerPreview().catch(() => undefined);
       return;
     }
 
     let disposed = false;
     nativePreviewOpenedRef.current = false;
     nativePreviewReadyRef.current = false;
+    lastSyncedBoundsRef.current = undefined;
     setPreviewError("");
     showPreviewMask();
-    void openMakerPreview(makerProjectId)
+    if (previewMode === "cloud") {
+      void closeLocalMakerPreview().catch(() => undefined);
+    } else {
+      void closeMakerPreview().catch(() => undefined);
+    }
+    const openPreview =
+      previewMode === "cloud"
+        ? openMakerPreview(makerProjectId!)
+        : openLocalMakerPreview(projectId!, projectRoot!);
+    void openPreview
       .then(() => {
         nativePreviewOpenedRef.current = true;
-        dispatchMakerPreviewInstanceState({ active: true, projectId: makerProjectId, muted: false });
+        dispatchMakerPreviewInstanceState({ active: true, projectId: activePreviewProjectId, muted: false });
         if (!disposed) {
-          syncPreviewTheme();
-          syncBounds();
+          if (previewMode === "cloud") void setMakerPreviewTheme(theme).catch(() => undefined);
+          syncBoundsBurst({ force: true });
           startSyncPulse();
         }
       })
@@ -764,24 +850,21 @@ function RemoteMakerPreviewFrame({
       nativePreviewReadyRef.current = false;
       stopSyncPulse();
       if (!shouldCloseMakerPreviewOnBackground() && shouldKeepMakerPreviewInBackground()) {
-        void hideMakerPreview().catch(() => undefined);
+        void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
         return;
       }
-      dispatchMakerPreviewInstanceState({ active: false, projectId: makerProjectId, muted: false });
-      void closeMakerPreview().catch(() => undefined);
+      dispatchMakerPreviewInstanceState({ active: false, projectId: activePreviewProjectId, muted: false });
+      void (previewMode === "cloud" ? closeMakerPreview() : closeLocalMakerPreview()).catch(() => undefined);
     };
-  }, [clearPreviewMask, makerProjectId, nativePreviewAvailable, nativePreviewStarted, showPreviewMask, startSyncPulse, stopSyncPulse, syncBounds, syncPreviewTheme]);
-
-  useEffect(() => {
-    if (!nativePreviewAvailable || !nativePreviewStarted) return;
-    syncPreviewTheme();
-  }, [nativePreviewAvailable, nativePreviewStarted, syncPreviewTheme]);
+  }, [activePreviewProjectId, clearPreviewMask, makerProjectId, nativePreviewAvailable, nativePreviewStarted, previewMode, projectId, projectRoot, showPreviewMask, startSyncPulse, stopSyncPulse, syncBoundsBurst, theme]);
 
   useEffect(() => {
     if (reloadSignal === lastReloadSignalRef.current) return;
     lastReloadSignalRef.current = reloadSignal;
-    if (!nativePreviewAvailable || !makerProjectId) return;
-    writeStoredMakerPreviewHidden(makerProjectId, false);
+    const previewProjectId = previewMode === "cloud" ? makerProjectId : projectId;
+    if (!nativePreviewAvailable || !previewProjectId) return;
+    if (previewMode === "local" && !projectRoot) return;
+    writeStoredMakerPreviewHidden(previewProjectId, false);
     setPreviewManuallyHidden(false);
     onPreviewHiddenChange?.(false);
     if (!nativePreviewStarted) {
@@ -791,14 +874,16 @@ function RemoteMakerPreviewFrame({
     }
     showPreviewMask();
     nativePreviewReadyRef.current = false;
-    void hideMakerPreview().catch(() => undefined);
-    void reloadMakerPreview()
+    void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+    const reloadPreview = previewMode === "cloud" ? reloadMakerPreview : reloadLocalMakerPreview;
+    void reloadPreview()
       .then(() => {
-        syncBounds();
+        nativePreviewOpenedRef.current = true;
+        syncBoundsBurst({ force: true });
         startSyncPulse();
       })
       .catch((error) => setPreviewError(formatPreviewError(error)));
-  }, [makerProjectId, nativePreviewAvailable, nativePreviewStarted, onPreviewHiddenChange, reloadSignal, showPreviewMask, startSyncPulse, syncBounds]);
+  }, [clearPreviewMask, makerProjectId, nativePreviewAvailable, nativePreviewStarted, onPreviewHiddenChange, previewMode, projectId, projectRoot, reloadSignal, showPreviewMask, startSyncPulse, syncBoundsBurst]);
 
   useEffect(() => {
     if (hideSignal === lastHideSignalRef.current) return;
@@ -806,61 +891,66 @@ function RemoteMakerPreviewFrame({
     setNativePreviewStarted(false);
     setPreviewManuallyHidden(true);
     onPreviewHiddenChange?.(true);
-    writeStoredMakerPreviewHidden(makerProjectId, true);
+    writeStoredMakerPreviewHidden(activePreviewProjectId, true);
     nativePreviewOpenedRef.current = false;
     nativePreviewReadyRef.current = false;
     clearPreviewMask();
     stopSyncPulse();
-    dispatchMakerPreviewInstanceState({ active: false, projectId: makerProjectId, muted: false });
-    void closeMakerPreview().catch((error) => setPreviewError(formatPreviewError(error)));
-  }, [clearPreviewMask, hideSignal, makerProjectId, onPreviewHiddenChange, stopSyncPulse]);
+    dispatchMakerPreviewInstanceState({ active: false, projectId: activePreviewProjectId, muted: false });
+    void (previewMode === "cloud" ? closeMakerPreview() : closeLocalMakerPreview()).catch((error) => setPreviewError(formatPreviewError(error)));
+  }, [activePreviewProjectId, clearPreviewMask, hideSignal, onPreviewHiddenChange, previewMode, stopSyncPulse]);
 
   useEffect(() => {
-    if (!nativePreviewAvailable || !nativePreviewStarted) return;
+    if (!nativePreviewAvailable) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<void>(MAKER_PREVIEW_HIDE_REQUESTED_EVENT, () => {
+          if (disposed) return;
+          setNativePreviewStarted(false);
+          setPreviewManuallyHidden(true);
+          onPreviewHiddenChange?.(true);
+          writeStoredMakerPreviewHidden(activePreviewProjectId, true);
+          nativePreviewOpenedRef.current = false;
+          nativePreviewReadyRef.current = false;
+          clearPreviewMask();
+          stopSyncPulse();
+          dispatchMakerPreviewInstanceState({ active: false, projectId: activePreviewProjectId, muted: false });
+        }),
+      )
+      .then((handler) => {
+        unlisten = handler;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [activePreviewProjectId, clearPreviewMask, nativePreviewAvailable, onPreviewHiddenChange, stopSyncPulse]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted || previewMode !== "cloud") return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     void import("@tauri-apps/api/event")
       .then(({ listen }) =>
         listen<MakerPreviewLoadPayload>(MAKER_PREVIEW_LOAD_EVENT, (event) => {
           if (disposed) return;
-          if (event.payload?.event === "started") {
-            setPreviewMaskVisible(true);
-            nativePreviewReadyRef.current = false;
-            return;
-          }
-          if (event.payload?.event === "finished") {
-            nativePreviewOpenedRef.current = true;
-            syncPreviewTheme();
-            startSyncPulse();
-            return;
+          if (event.payload?.gameIframeSrc) {
+            setGameIframeSrc(event.payload.gameIframeSrc);
+            writeStoredMakerPreviewGameIframeSrc(makerProjectId, event.payload.gameIframeSrc);
           }
           if (event.payload?.event === "ready") {
-            syncPreviewTheme();
-            if (event.payload.gameIframeSrc) {
-              writeStoredMakerPreviewGameIframeSrc(makerProjectId, event.payload.gameIframeSrc);
-              setGameIframeSrc(event.payload.gameIframeSrc);
-            }
             nativePreviewOpenedRef.current = true;
             nativePreviewReadyRef.current = true;
-            window.requestAnimationFrame(() => {
-              if (disposed) return;
-              syncBounds();
-              clearPreviewMask();
-            });
+            void setMakerPreviewTheme(theme).catch(() => undefined);
+            clearPreviewMask();
+            syncBoundsBurst({ force: true });
             return;
           }
-          if (event.payload?.event === "ready-timeout") {
-            nativePreviewOpenedRef.current = false;
-            nativePreviewReadyRef.current = false;
-            stopSyncPulse();
-            if (event.payload.gameIframeSrc) {
-              writeStoredMakerPreviewGameIframeSrc(makerProjectId, event.payload.gameIframeSrc);
-              setGameIframeSrc(event.payload.gameIframeSrc);
-            }
-            setPreviewError("TapTap Maker 预览 WebView shell 没有接管到游戏画面，请重新载入预览。");
-            setNativePreviewStarted(false);
-            dispatchMakerPreviewInstanceState({ active: false, projectId: makerProjectId, muted: false });
-            void closeMakerPreview().catch(() => undefined);
+          if (event.payload?.event === "timeout" || event.payload?.probeError) {
+            setPreviewError(event.payload.probeError ?? "云端 iframe 预览加载超时。");
             clearPreviewMask();
           }
         }),
@@ -873,7 +963,47 @@ function RemoteMakerPreviewFrame({
       disposed = true;
       unlisten?.();
     };
-  }, [clearPreviewMask, makerProjectId, nativePreviewAvailable, nativePreviewStarted, startSyncPulse, stopSyncPulse, syncBounds, syncPreviewTheme]);
+  }, [clearPreviewMask, makerProjectId, nativePreviewAvailable, nativePreviewStarted, previewMode, syncBoundsBurst, theme]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted || previewMode !== "local") return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<MakerPreviewLoadPayload>(LOCAL_MAKER_PREVIEW_EVENT, (event) => {
+          if (disposed) return;
+          if (event.payload?.event === "ready") {
+            nativePreviewOpenedRef.current = true;
+            nativePreviewReadyRef.current = true;
+            window.requestAnimationFrame(() => {
+              if (disposed) return;
+              syncBoundsBurst();
+              clearPreviewMask();
+            });
+            return;
+          }
+          if (event.payload?.event === "error") {
+            nativePreviewOpenedRef.current = false;
+            nativePreviewReadyRef.current = false;
+            stopSyncPulse();
+            setPreviewError(event.payload.payload?.error ?? "本地 UrhoXRuntime 启动失败。");
+            setNativePreviewStarted(false);
+            dispatchMakerPreviewInstanceState({ active: false, projectId, muted: false });
+            void closeLocalMakerPreview().catch(() => undefined);
+            clearPreviewMask();
+          }
+        }),
+      )
+      .then((handler) => {
+        unlisten = handler;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [clearPreviewMask, nativePreviewAvailable, nativePreviewStarted, projectId, startSyncPulse, stopSyncPulse, syncBounds]);
 
   useEffect(() => {
     if (!nativePreviewAvailable || !nativePreviewStarted) return;
@@ -883,6 +1013,24 @@ function RemoteMakerPreviewFrame({
     window.addEventListener(MAKER_PREVIEW_RESYNC_EVENT, handlePreviewResync);
     return () => {
       window.removeEventListener(MAKER_PREVIEW_RESYNC_EVENT, handlePreviewResync);
+    };
+  }, [nativePreviewAvailable, nativePreviewStarted, syncBounds]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted) return;
+    const observer = new MutationObserver(() => {
+      syncBounds();
+      window.setTimeout(syncBounds, 80);
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-state", "aria-hidden", "style", "class", "role"],
+    });
+    syncBounds();
+    return () => {
+      observer.disconnect();
     };
   }, [nativePreviewAvailable, nativePreviewStarted, syncBounds]);
 
@@ -930,29 +1078,43 @@ function RemoteMakerPreviewFrame({
     if (!nativePreviewAvailable || !nativePreviewStarted) return;
     function hideWhenPageLeavesFocus() {
       if (document.visibilityState === "hidden") {
-        void hideMakerPreview().catch(() => undefined);
+        void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
       }
     }
     document.addEventListener("visibilitychange", hideWhenPageLeavesFocus);
     return () => {
       document.removeEventListener("visibilitychange", hideWhenPageLeavesFocus);
     };
-  }, [nativePreviewAvailable, nativePreviewStarted]);
+  }, [nativePreviewAvailable, nativePreviewStarted, previewMode]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || previewMode !== "cloud") return;
+    void setMakerPreviewTheme(theme).catch(() => undefined);
+  }, [nativePreviewAvailable, previewMode, theme]);
+
+  const canStartPreview = previewMode === "cloud" ? Boolean(makerProjectId) : Boolean(projectId && projectRoot);
+  const previewTitle = previewMode === "cloud" ? "云端 iframe 预览" : "本地 UrhoXRuntime 预览";
+  const previewUnavailableTitle = previewMode === "cloud" ? "云端预览未连接" : "本地预览未连接";
+  const previewUnavailableMessage =
+    previewMode === "cloud"
+      ? previewError || "当前项目缺少 makerProjectId，无法打开 maker.taptap.cn 预览。"
+      : !projectId || !projectRoot
+        ? "当前项目缺少本地项目目录，无法启动 UrhoXRuntime。"
+        : previewError || "没有连接到本地 UrhoXRuntime。";
 
   return (
     <div
       ref={containerRef}
-      data-game-iframe-src={gameIframeSrc || undefined}
       className={cn(
-        "relative flex h-full w-full shrink-0 flex-col overflow-hidden bg-[#15171c] transition-shadow duration-300",
+        "relative flex min-h-0 w-full flex-1 self-stretch flex-col overflow-hidden bg-[#f7f7f8] transition-shadow duration-300 dark:bg-[#111214]",
       )}
     >
       <div
         ref={nativeViewportRef}
-        className="pointer-events-none absolute inset-0 bg-[#050608]"
+        className="pointer-events-none absolute inset-0 bg-[#f7f7f8] dark:bg-[#111214]"
         aria-hidden="true"
       />
-      {!nativePreviewAvailable && makerProjectId ? (
+      {!nativePreviewAvailable && activePreviewProjectId ? (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -968,15 +1130,15 @@ function RemoteMakerPreviewFrame({
           </motion.div>
           <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/90">桌面原生预览未启用</h2>
           <p className="m-0 mt-4 max-w-[420px] text-[15px] leading-relaxed text-white/40">
-            当前页面没有连接到桌面端原生 WebView，无法承载同一个登录会话。
+            当前页面没有连接到桌面端原生命令，无法嵌入{previewTitle}。
           </p>
           <button
             type="button"
-            onClick={openLoginWindow}
+            onClick={previewMode === "cloud" ? openRemotePreview : startPreview}
             className="mt-10 inline-flex h-11 items-center gap-2.5 rounded-full border border-white/10 bg-white/5 px-8 text-[14px] font-medium text-white transition-all hover:bg-white/10 hover:scale-105 active:scale-95"
           >
             <Folder className="h-4.5 w-4.5" />
-            打开 TapTap Maker
+            {previewMode === "cloud" ? "打开网页预览" : "启动本地预览"}
           </button>
         </motion.div>
       ) : previewManuallyHidden ? (
@@ -993,20 +1155,20 @@ function RemoteMakerPreviewFrame({
             <div className="absolute inset-0 scale-150 bg-white/5 blur-[80px] rounded-full" />
             <EyeOff className="h-32 w-32 text-white/30 relative z-10 drop-shadow-2xl" strokeWidth={1} />
           </motion.div>
-          <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/70">预览已隐藏</h2>
+          <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/70">已关闭游戏预览</h2>
           <p className="m-0 mt-4 max-w-[420px] text-[15px] leading-relaxed text-white/30">
-            游戏预览已中断，后台 iframe 不会继续播放声音。
+            点击下方按钮重新加载游戏预览。
           </p>
           <button
             type="button"
             className="mt-10 inline-flex h-11 items-center gap-2.5 rounded-full bg-[#00d1bf] px-8 text-[14px] font-medium text-[#062421] transition-all hover:bg-[#00c6b5] hover:scale-105 active:scale-95 shadow-[0_0_30px_rgba(0,209,191,0.3)]"
-            onClick={confirmLoggedInAndRefreshPreview}
+            onClick={startPreview}
           >
             <RefreshCw className="h-4.5 w-4.5" />
-            重新载入预览
+            重新加载游戏预览
           </button>
         </motion.div>
-      ) : !makerProjectId || previewError ? (
+      ) : !canStartPreview || previewError ? (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -1021,30 +1183,28 @@ function RemoteMakerPreviewFrame({
             <Wrench className="h-32 w-32 text-rose-400/60 relative z-10 drop-shadow-2xl" strokeWidth={1} />
           </motion.div>
           <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/90">
-            {!makerProjectId ? "未绑定 Maker 项目" : "预览未连接"}
+            {!canStartPreview ? (previewMode === "cloud" ? "未绑定云端项目" : "未绑定本地项目") : previewUnavailableTitle}
           </h2>
           <p className="m-0 mt-4 max-w-[560px] text-[15px] leading-relaxed text-white/42">
-            {!makerProjectId
-              ? "当前项目没有 makerProjectId，右侧预览没有可打开的 Maker 地址。"
-              : previewError || "没有获取到游戏预览页面。"}
+            {previewUnavailableMessage}
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
             <button
               type="button"
               className="inline-flex h-11 items-center gap-2.5 rounded-full border border-white/10 bg-white/5 px-8 text-[14px] font-medium text-white transition-all hover:bg-white/10 hover:scale-105 active:scale-95"
-              onClick={makerProjectId ? openLoginWindow : undefined}
+              onClick={canStartPreview ? startPreview : undefined}
             >
               <Folder className="h-4.5 w-4.5" />
-              {makerProjectId ? "打开登录窗口" : "暂无项目"}
+              {canStartPreview ? `启动${previewMode === "cloud" ? "云端" : "本地"}预览` : "暂无项目"}
             </button>
-            {makerProjectId ? (
+            {canStartPreview ? (
               <button
                 type="button"
                 className="inline-flex h-11 items-center gap-2.5 rounded-full bg-[#00d1bf] px-8 text-[14px] font-medium text-[#062421] transition-all hover:bg-[#00c6b5] hover:scale-105 active:scale-95 shadow-[0_0_30px_rgba(0,209,191,0.3)]"
-                onClick={confirmLoggedInAndRefreshPreview}
+                onClick={startPreview}
               >
                 <RefreshCw className="h-4.5 w-4.5" />
-                我已登录，刷新预览
+                重新运行预览
               </button>
             ) : null}
           </div>
@@ -1067,7 +1227,7 @@ function RemoteMakerPreviewFrame({
             </motion.div>
             <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/90">正在刷新预览</h2>
             <p className="m-0 mt-4 max-w-[360px] text-[15px] leading-relaxed text-white/40">
-              正在与游戏引擎建立连接，获取原生画面。
+              正在与{previewMode === "cloud" ? "云端 iframe" : "游戏引擎"}建立连接，获取预览画面。
             </p>
           </motion.div>
         ) : null
@@ -1078,8 +1238,8 @@ function RemoteMakerPreviewFrame({
           className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-[#050608] px-8 text-center text-white pointer-events-auto"
         >
           <div className="pointer-events-none absolute left-4 top-4 rounded-full border border-white/5 bg-white/5 px-4 py-2 text-[12px] font-medium text-white/60 backdrop-blur">
-            {projectName ?? "远程预览"}
-            <span className="ml-2 text-white/30">{runtimeReady ? "Running" : "TapTap Maker"}</span>
+            {projectName ?? "本地预览"}
+            <span className="ml-2 text-white/30">{previewMode === "cloud" ? (gameIframeSrc ? "iframe" : "maker.taptap.cn") : runtimeReady ? "Running" : "UrhoXRuntime"}</span>
           </div>
           <motion.div
             animate={{ y: [-8, 8, -8] }}
@@ -1091,24 +1251,24 @@ function RemoteMakerPreviewFrame({
           </motion.div>
           <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/90">TapTap Maker 预览</h2>
           <p className="m-0 mt-4 max-w-[420px] text-[15px] leading-relaxed text-white/40">
-            如登录态失效，先打开 TapTap Maker 登录窗口；登录完成后刷新预览。
+            {previewMode === "cloud" ? "使用 maker.taptap.cn iframe 预览当前项目。" : "使用本地 UrhoXRuntime 运行当前项目。"}
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
             <button
               type="button"
-              onClick={openLoginWindow}
+              onClick={startPreview}
               className="inline-flex h-11 items-center gap-2.5 rounded-full border border-white/10 bg-white/5 px-8 text-[14px] font-medium text-white transition-all hover:bg-white/10 hover:scale-105 active:scale-95"
             >
               <Folder className="h-4.5 w-4.5" />
-              打开登录窗口
+              启动{previewMode === "cloud" ? "云端" : "本地"}预览
             </button>
             <button
               type="button"
-              onClick={confirmLoggedInAndRefreshPreview}
+              onClick={startPreview}
               className="inline-flex h-9 items-center gap-2 rounded-full bg-[#00d1bf] px-5 text-[13px] font-medium text-[#062421] transition-colors hover:bg-[#00c6b5]"
             >
               <RefreshCw className="h-4 w-4" />
-              我已登录，刷新预览
+              重新运行
             </button>
           </div>
         </motion.div>

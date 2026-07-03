@@ -39,41 +39,122 @@ const SETTINGS_FILE_NAME: &str = "settings.json";
 const MAKER_LOGIN_WEBVIEW_LABEL: &str = "maker-login";
 const MAKER_PREVIEW_WEBVIEW_LABEL: &str = "maker-preview";
 const MAKER_PREVIEW_LOAD_EVENT: &str = "taptap:maker-preview-load";
+const MAKER_PREVIEW_HIDE_REQUESTED_EVENT: &str = "taptap:maker-preview-hide-requested";
+const LOCAL_MAKER_PREVIEW_EVENT: &str = "taptap:local-maker-preview";
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static MAKER_PREVIEW_INIT_SCRIPT: OnceLock<String> = OnceLock::new();
+
+#[cfg(windows)]
+type Hwnd = isize;
+#[cfg(not(windows))]
+type Hwnd = isize;
+
+#[cfg(windows)]
+const SW_HIDE: i32 = 0;
+#[cfg(windows)]
+const SW_SHOW: i32 = 5;
+#[cfg(windows)]
+const GW_OWNER: u32 = 4;
+#[cfg(windows)]
+const GWL_STYLE: i32 = -16;
+#[cfg(windows)]
+const WS_CHILD: isize = 0x40000000;
+#[cfg(windows)]
+const WS_POPUP: isize = 0x80000000_u32 as isize;
+#[cfg(windows)]
+const WS_CAPTION: isize = 0x00C00000;
+#[cfg(windows)]
+const WS_THICKFRAME: isize = 0x00040000;
+#[cfg(windows)]
+const WS_MINIMIZEBOX: isize = 0x00020000;
+#[cfg(windows)]
+const WS_MAXIMIZEBOX: isize = 0x00010000;
+#[cfg(windows)]
+const WS_SYSMENU: isize = 0x00080000;
+#[cfg(windows)]
+const SWP_NOZORDER: u32 = 0x0004;
+#[cfg(windows)]
+const SWP_NOACTIVATE: u32 = 0x0010;
+#[cfg(windows)]
+const SWP_FRAMECHANGED: u32 = 0x0020;
+#[cfg(windows)]
+const SWP_SHOWWINDOW: u32 = 0x0040;
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+  fn EnumWindows(callback: extern "system" fn(Hwnd, isize) -> i32, lparam: isize) -> i32;
+  fn GetWindowThreadProcessId(hwnd: Hwnd, process_id: *mut u32) -> u32;
+  fn IsWindowVisible(hwnd: Hwnd) -> i32;
+  fn GetWindow(hwnd: Hwnd, command: u32) -> Hwnd;
+  fn SetParent(hwnd_child: Hwnd, hwnd_new_parent: Hwnd) -> Hwnd;
+  fn GetWindowLongPtrW(hwnd: Hwnd, index: i32) -> isize;
+  fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
+  fn ShowWindow(hwnd: Hwnd, command: i32) -> i32;
+  fn SetWindowPos(
+    hwnd: Hwnd,
+    hwnd_insert_after: Hwnd,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    flags: u32,
+  ) -> i32;
+}
 
 const MAKER_PREVIEW_SHELL_STYLE_TEMPLATE: &str =
   include_str!("../injected/maker-preview-shell.css");
 
 const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
 (() => {
+  const SCRIPT_VERSION = "2026-07-03-device-wrapper-v27";
   if (window.top !== window) return;
-  if (window.__TAPTAP_MAKER_PREVIEW_ISOLATOR__) {
+  if (window.__TAPTAP_MAKER_PREVIEW_ISOLATOR__ && window.__TAPTAP_MAKER_PREVIEW_ISOLATOR_VERSION__ === SCRIPT_VERSION) {
     const existingShell = document.getElementById("taptap-maker-preview-shell");
     if (existingShell && typeof window.__TAPTAP_MAKER_PREVIEW_SCHEDULE__ === "function") {
       window.__TAPTAP_MAKER_PREVIEW_SCHEDULE__();
       return;
     }
   }
+  if (window.__TAPTAP_MAKER_PREVIEW_ISOLATOR__ && window.__TAPTAP_MAKER_PREVIEW_ISOLATOR_VERSION__ !== SCRIPT_VERSION) {
+    document.getElementById("taptap-maker-preview-shell")?.remove();
+    document.getElementById("taptap-maker-preview-style")?.remove();
+  }
+  if (window.__TAPTAP_MAKER_PREVIEW_INTERVAL__) {
+    window.clearInterval(window.__TAPTAP_MAKER_PREVIEW_INTERVAL__);
+    window.__TAPTAP_MAKER_PREVIEW_INTERVAL__ = null;
+  }
+  if (window.__TAPTAP_MAKER_PREVIEW_OBSERVER__) {
+    window.__TAPTAP_MAKER_PREVIEW_OBSERVER__.disconnect();
+    window.__TAPTAP_MAKER_PREVIEW_OBSERVER__ = null;
+  }
   window.__TAPTAP_MAKER_PREVIEW_ISOLATOR__ = true;
+  window.__TAPTAP_MAKER_PREVIEW_ISOLATOR_VERSION__ = SCRIPT_VERSION;
 
   const SHELL_ID = "taptap-maker-preview-shell";
   const STYLE_ID = "taptap-maker-preview-style";
   const STORAGE_KEY = "taptap.makerPreview.shellSettings";
+  const SETTINGS_OPEN_KEY = "taptap.makerPreview.shellSettingsOpen";
+  const SETTINGS_VERSION = "2026-07-03-v22";
   const state = {
     isolated: false,
     previewRequested: false,
     shell: null,
     stage: null,
+    holder: null,
     frame: null,
     viewport: null,
     chrome: null,
-    settingsOpen: false,
+    settingsOpen: readSettingsOpen(),
     toastTimer: 0,
     theme: "light",
     settings: readSettings(),
+    resizeObserver: null,
+    pickerSequence: 0,
+    device: null,
+    lastStageSize: null,
   };
   window.__TAPTAP_MAKER_PREVIEW_READY__ = false;
 
@@ -95,18 +176,27 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
     try {
       const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
       return {
-        device: ["adaptive", "pc", "phone", "tablet"].includes(value.device) ? value.device : "adaptive",
-        orientation: value.orientation === "portrait" ? "portrait" : "landscape",
-        scale: ["1", "0.89", "0.75", "0.5"].includes(String(value.scale)) ? String(value.scale) : "1",
-        chrome: ["none", "capsule", "island", "capsule+island"].includes(value.chrome) ? value.chrome : "none",
+        version: SETTINGS_VERSION,
+        device: ["adaptive", "pc", "phone", "tablet"].includes(value.device) ? value.device : "phone",
+        orientation: value.orientation === "landscape" ? "landscape" : "portrait",
+        scale: ["1", "0.89", "0.75", "0.5"].includes(String(value.scale)) ? String(value.scale) : "0.89",
+        chrome: ["none", "capsule", "island", "capsule+island"].includes(value.chrome) ? value.chrome : "capsule",
       };
     } catch (_error) {
-      return { device: "adaptive", orientation: "landscape", scale: "1", chrome: "none" };
+      return { version: SETTINGS_VERSION, device: "phone", orientation: "portrait", scale: "0.89", chrome: "capsule" };
     }
   }
 
   function writeSettings() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.settings)); } catch (_error) {}
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state.settings, version: SETTINGS_VERSION })); } catch (_error) {}
+  }
+
+  function readSettingsOpen() {
+    try { return localStorage.getItem(SETTINGS_OPEN_KEY) === "true"; } catch (_error) { return false; }
+  }
+
+  function writeSettingsOpen() {
+    try { localStorage.setItem(SETTINGS_OPEN_KEY, String(state.settingsOpen)); } catch (_error) {}
   }
 
   function normalizeTheme(value) {
@@ -154,7 +244,13 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
 
   function nativeControls() {
     return Array.from(document.querySelectorAll('button, a, [role="button"], [role="tab"]'))
-      .filter((element) => !element.closest(`#${SHELL_ID}`));
+      .filter((element) => {
+        if (element.closest(`#${SHELL_ID}`)) return false;
+        const style = window.getComputedStyle(element);
+        if (style.display === "none" || style.visibility === "hidden" || style.pointerEvents === "none") return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
   }
 
   function clickNativeControlByNames(names) {
@@ -169,6 +265,31 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
     const iframe = findGameIframe();
     if (iframe && iframe.src) return iframe.src;
     return location.href;
+  }
+
+  function emitDebug(action, detail) {
+    if (state.shell) {
+      state.shell.dataset.debugAction = action;
+      state.shell.dataset.debugDetail = JSON.stringify(detail || {});
+    }
+    console.debug("[maker-preview-shell]", action, detail || {});
+    if (action === "settings-toggle" || action === "settings-commit" || action === "settings-commit-after-frame") {
+      try {
+        const signal = document.createElement("iframe");
+        signal.style.display = "none";
+        signal.setAttribute("aria-hidden", "true");
+        signal.src = "https://taptap-maker-preview.local/debug?action=" +
+          encodeURIComponent(action) +
+          "&version=" + encodeURIComponent(SCRIPT_VERSION) +
+          "&detail=" + encodeURIComponent(JSON.stringify(detail || {}));
+        (document.body || document.documentElement).appendChild(signal);
+        window.setTimeout(() => signal.remove(), 1000);
+      } catch (_error) {}
+    }
+    window.__TAPTAP_MAKER_PREVIEW_DEBUG_EVENTS__ = [
+      ...(window.__TAPTAP_MAKER_PREVIEW_DEBUG_EVENTS__ || []).slice(-39),
+      { action, version: SCRIPT_VERSION, detail: detail || {}, time: Date.now() },
+    ];
   }
 
   function showToast(message) {
@@ -217,6 +338,11 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
     showToast(ok ? "已复制当前预览链接" : "复制失败");
   }
 
+  async function requestHidePreview() {
+    closePickers();
+    window.location.href = "https://taptap-maker-preview.local/hide";
+  }
+
   function requestPreviewTab() {
     if (state.previewRequested) return;
     try {
@@ -248,22 +374,317 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
     return button;
   }
 
-  function createSelect(label, value, options, onChange) {
-    const field = document.createElement("label");
+  function createPreviewModeControl() {
+    const control = document.createElement("div");
+    control.className = "tmp-preview-mode";
+    control.setAttribute("aria-label", "预览模式");
+
+    const cloud = document.createElement("button");
+    cloud.className = "tmp-preview-mode-button";
+    cloud.type = "button";
+    cloud.dataset.active = "true";
+    cloud.textContent = "云端";
+    cloud.title = "当前使用云端 iframe 预览";
+    cloud.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+
+    const local = document.createElement("button");
+    local.className = "tmp-preview-mode-button";
+    local.type = "button";
+    local.disabled = true;
+    local.textContent = "本地";
+    local.title = "本地预览敬请期待";
+
+    const badge = document.createElement("span");
+    badge.className = "tmp-preview-mode-badge";
+    badge.textContent = "敬请期待";
+
+    control.append(cloud, local, badge);
+    return control;
+  }
+
+  function runToolbarAction(action, event) {
+    if (!action) return false;
+    if (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    if (action === "reload") {
+      reloadPreview();
+      return true;
+    }
+    if (action === "hide") {
+      void requestHidePreview();
+      return true;
+    }
+    if (action === "settings") {
+      toggleSettingsPanel();
+      return true;
+    }
+    return false;
+  }
+
+  function bindShellToolbarActions() {
+    if (!state.shell) return;
+    const toolbarActions = ["reload", "hide", "settings", "screenshot", "record", "fullscreen"];
+    const buttons = Array.from(state.shell.querySelectorAll(".tmp-toolbar-actions .tmp-button"));
+    buttons.forEach((button, index) => {
+      if (!button.dataset.action && toolbarActions[index]) {
+        button.dataset.action = toolbarActions[index];
+      }
+      button.style.pointerEvents = "auto";
+      button.onclick = (event) => {
+        if (button.disabled) return;
+        emitDebug("toolbar-button-click", {
+          action: button.dataset.action || null,
+          disabled: Boolean(button.disabled),
+          shellExists: Boolean(state.shell),
+        });
+        runToolbarAction(button.dataset.action, event);
+      };
+    });
+    if (state.toolbarActionsBound) return;
+    state.toolbarActionsBound = true;
+    state.shell.dataset.toolbarActionsBound = SCRIPT_VERSION;
+    emitDebug("toolbar-bound", {
+      buttonCount: buttons.length,
+      actions: buttons.map((button) => button.dataset.action || ""),
+      shellExists: Boolean(state.shell),
+      version: SCRIPT_VERSION,
+    });
+    state.shell.addEventListener("click", (event) => {
+      const button = event.target instanceof Element ? event.target.closest(".tmp-toolbar-actions .tmp-button") : null;
+      if (event.defaultPrevented) return;
+      emitDebug("toolbar-shell-click", {
+        targetTag: event.target && event.target.tagName ? event.target.tagName : null,
+        hasButton: Boolean(button),
+        action: button ? button.dataset.action || null : null,
+        disabled: button ? Boolean(button.disabled) : null,
+        shellExists: Boolean(state.shell),
+      });
+      if (!button || !state.shell.contains(button)) return;
+      if (button.disabled) return;
+      runToolbarAction(button.dataset.action, event);
+    });
+  }
+
+  function toggleSettingsPanel() {
+    const panel = state.shell ? state.shell.querySelector(".tmp-settings") : null;
+    const visuallyOpen = panel ? panel.dataset.open === "true" : state.settingsOpen;
+    const beforeOpen = String(visuallyOpen);
+    state.settingsOpen = !visuallyOpen;
+    writeSettingsOpen();
+    applySettingsPanelState();
+    window.requestAnimationFrame(() => {
+      const afterPanel = state.shell ? state.shell.querySelector(".tmp-settings") : null;
+      const settingsButton = state.shell ? state.shell.querySelector('.tmp-button[data-action="settings"]') : null;
+      const panelStyle = afterPanel ? window.getComputedStyle(afterPanel) : null;
+      const panelRect = afterPanel ? afterPanel.getBoundingClientRect() : null;
+      const shellStyle = state.shell ? window.getComputedStyle(state.shell) : null;
+      emitDebug("settings-toggle", {
+        beforeOpen,
+        stateSettingsOpen: state.settingsOpen,
+        panelExists: Boolean(afterPanel),
+        panelOpen: afterPanel ? afterPanel.dataset.open : null,
+        buttonExists: Boolean(settingsButton),
+        buttonActive: settingsButton ? settingsButton.dataset.active : null,
+        shellExists: Boolean(state.shell),
+        stageExists: Boolean(state.stage),
+        frameExists: Boolean(state.frame),
+        viewportExists: Boolean(state.viewport),
+        panelComputedHeight: panelStyle ? panelStyle.height : null,
+        panelComputedDisplay: panelStyle ? panelStyle.display : null,
+        panelComputedOpacity: panelStyle ? panelStyle.opacity : null,
+        panelComputedOverflow: panelStyle ? panelStyle.overflow : null,
+        panelComputedPosition: panelStyle ? panelStyle.position : null,
+        panelComputedZIndex: panelStyle ? panelStyle.zIndex : null,
+        panelRect: panelRect ? { x: panelRect.x, y: panelRect.y, width: panelRect.width, height: panelRect.height } : null,
+        shellGridRows: shellStyle ? shellStyle.gridTemplateRows : null,
+      });
+    });
+  }
+
+  function applySettingsPanelState() {
+    if (!state.shell) return;
+    const panel = state.shell.querySelector(".tmp-settings");
+    const settingsButton = state.shell.querySelector('.tmp-button[data-action="settings"]') ||
+      Array.from(state.shell.querySelectorAll(".tmp-button")).find((button) => button.getAttribute("aria-label") === "打开设备预览设置");
+    if (panel) {
+      panel.dataset.open = String(state.settingsOpen);
+      panel.removeAttribute("style");
+    }
+    if (settingsButton) {
+      settingsButton.dataset.active = String(state.settingsOpen);
+      const label = state.settingsOpen ? "收起设备预览设置" : "打开设备预览设置";
+      settingsButton.setAttribute("aria-label", label);
+      settingsButton.title = label;
+    }
+    state.shell.dataset.settings = String(state.settingsOpen);
+    state.shell.dataset.settingsOpen = String(state.settingsOpen);
+    state.shell.style.gridTemplateRows = "";
+    if (state.stage) state.stage.dataset.settings = String(state.settingsOpen);
+    if (!state.settingsOpen) closePickers();
+  }
+
+  function closePickers(except) {
+    for (const picker of Array.from(document.querySelectorAll(".tmp-picker[data-open='true']"))) {
+      if (picker !== except) {
+        picker.dataset.open = "false";
+        const button = picker.querySelector(".tmp-picker-button");
+        if (button) button.setAttribute("aria-expanded", "false");
+        const menu = picker.dataset.menuId ? document.getElementById(picker.dataset.menuId) : null;
+        if (menu) menu.dataset.open = "false";
+      }
+    }
+  }
+
+  function bindPickerDismiss() {
+    if (state.pickerDismissBound) return;
+    state.pickerDismissBound = true;
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".tmp-picker")) closePickers();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closePickers();
+    });
+  }
+
+  function positionPickerMenu(picker, button, menu) {
+    if (!state.shell || !picker || !button || !menu) return;
+    const shellRect = state.shell.getBoundingClientRect();
+    const buttonRect = button.getBoundingClientRect();
+    const minWidth = Math.max(buttonRect.width, 136);
+    menu.style.minWidth = `${Math.round(minWidth)}px`;
+    menu.style.maxWidth = `${Math.max(160, Math.round(shellRect.width - 16))}px`;
+    const menuRect = menu.getBoundingClientRect();
+    const left = Math.min(
+      Math.max(buttonRect.left - shellRect.left, 8),
+      Math.max(8, shellRect.width - Math.max(menuRect.width, minWidth) - 8),
+    );
+    const bottomTop = buttonRect.bottom - shellRect.top + 6;
+    const top = bottomTop + menuRect.height <= shellRect.height - 8
+      ? bottomTop
+      : Math.max(8, buttonRect.top - shellRect.top - menuRect.height - 6);
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+  }
+
+  function bindShellResizeObserver() {
+    if (state.resizeObserver || typeof ResizeObserver !== "function") return;
+    const target = state.stage || state.shell;
+    if (!target) return;
+    state.resizeObserver = new ResizeObserver(() => {
+      applySettings();
+    });
+    state.resizeObserver.observe(target);
+  }
+
+  function disconnectShellResizeObserver() {
+    if (!state.resizeObserver) return;
+    state.resizeObserver.disconnect();
+    state.resizeObserver = null;
+  }
+
+  function createMenuControl(label, value, options, icon, onChange) {
+    const field = document.createElement("div");
     field.className = "tmp-field";
     const text = document.createElement("span");
+    text.className = "tmp-field-label";
     text.textContent = label;
-    const select = document.createElement("select");
-    select.className = "tmp-select";
-    select.value = value;
+    const picker = document.createElement("div");
+    picker.className = "tmp-picker";
+    picker.dataset.open = "false";
+    picker.dataset.menuId = `tmp-picker-menu-${++state.pickerSequence}`;
+    const button = document.createElement("button");
+    button.className = "tmp-picker-button";
+    button.type = "button";
+    button.setAttribute("aria-haspopup", "listbox");
+    button.setAttribute("aria-expanded", "false");
+    const iconNode = document.createElement("span");
+    iconNode.className = "tmp-control-icon";
+    iconNode.dataset.icon = icon;
+    const valueNode = document.createElement("span");
+    valueNode.className = "tmp-picker-value";
+    valueNode.textContent = options.find((option) => option.value === value)?.label || "";
+    const chevron = document.createElement("span");
+    chevron.className = "tmp-picker-chevron";
+    button.append(iconNode, valueNode, chevron);
+    const menu = document.createElement("div");
+    menu.className = "tmp-picker-menu";
+    menu.id = picker.dataset.menuId;
+    menu.dataset.open = "false";
+    menu.setAttribute("role", "listbox");
     for (const option of options) {
-      const item = document.createElement("option");
+      const item = document.createElement("button");
+      item.className = "tmp-picker-option";
+      item.type = "button";
       item.value = option.value;
+      item.dataset.selected = String(option.value === value);
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(option.value === value));
       item.textContent = option.label;
-      select.appendChild(item);
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        picker.dataset.open = "false";
+        menu.dataset.open = "false";
+        button.setAttribute("aria-expanded", "false");
+        valueNode.textContent = option.label;
+        for (const sibling of Array.from(menu.querySelectorAll(".tmp-picker-option"))) {
+          sibling.dataset.selected = String(sibling === item);
+          sibling.setAttribute("aria-selected", String(sibling === item));
+        }
+        onChange(option.value);
+      });
+      menu.appendChild(item);
     }
-    select.addEventListener("change", () => onChange(select.value));
-    field.append(text, select);
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const nextOpen = picker.dataset.open !== "true";
+      closePickers(picker);
+      picker.dataset.open = String(nextOpen);
+      menu.dataset.open = String(nextOpen);
+      button.setAttribute("aria-expanded", String(nextOpen));
+      if (nextOpen && state.shell && menu.parentElement !== state.shell) {
+        state.shell.appendChild(menu);
+      }
+      if (nextOpen) {
+        positionPickerMenu(picker, button, menu);
+        window.requestAnimationFrame(() => positionPickerMenu(picker, button, menu));
+      }
+    });
+    picker.append(button);
+    field.append(text, picker);
+    return field;
+  }
+
+  function createOrientationToggle(label, onChange) {
+    const field = document.createElement("div");
+    field.className = "tmp-field";
+    const text = document.createElement("span");
+    text.className = "tmp-field-label";
+    text.textContent = label;
+    const button = document.createElement("button");
+    button.className = "tmp-toggle-button";
+    button.type = "button";
+    button.dataset.orientation = state.settings.orientation;
+    button.setAttribute("aria-label", "切换横竖屏");
+    const iconNode = document.createElement("span");
+    iconNode.className = "tmp-control-icon";
+    iconNode.dataset.icon = "orientation";
+    const valueNode = document.createElement("span");
+    valueNode.className = "tmp-picker-value";
+    valueNode.textContent = state.settings.orientation === "portrait" ? "竖屏" : "横屏";
+    button.append(iconNode, valueNode);
+    button.addEventListener("click", () => {
+      closePickers();
+      const next = state.settings.orientation === "landscape" ? "portrait" : "landscape";
+      onChange(next);
+      button.dataset.orientation = next;
+      valueNode.textContent = next === "portrait" ? "竖屏" : "横屏";
+    });
+    field.append(text, button);
     return field;
   }
 
@@ -273,15 +694,23 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
     if (existing) {
       state.shell = existing;
       state.stage = existing.querySelector(".tmp-stage");
+      state.holder = existing.querySelector(".tmp-holder");
       state.frame = existing.querySelector(".tmp-frame");
+      state.device = existing.querySelector(".tmp-device");
       state.viewport = existing.querySelector(".tmp-viewport");
       state.chrome = existing.querySelector(".tmp-host-chrome");
+      bindPickerDismiss();
+      bindShellToolbarActions();
+      bindShellResizeObserver();
+      applySettings();
       return;
     }
 
     const shell = document.createElement("div");
     shell.id = SHELL_ID;
     shell.setAttribute("data-taptap-maker-preview", "shell");
+    shell.dataset.shellActionsNative = "true";
+    shell.dataset.scriptVersion = SCRIPT_VERSION;
 
     const toolbar = document.createElement("div");
     toolbar.className = "tmp-toolbar";
@@ -293,89 +722,85 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
     rightEdge.className = "tmp-toolbar-edge";
 
     const reload = createToolbarButton("重载预览", '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>');
-    reload.addEventListener("click", reloadPreview);
+    reload.dataset.action = "reload";
 
     const hidden = createToolbarButton("隐藏预览", '<svg viewBox="0 0 24 24"><path d="M10.7 5.1A10.94 10.94 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a10.76 10.76 0 0 0 5.39-1.39"/><path d="M2 2l20 20"/><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/></svg>');
-    hidden.disabled = true;
-    hidden.style.opacity = "0.45";
+    hidden.dataset.action = "hide";
 
     const settings = createToolbarButton("打开设备预览设置", '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/><path d="M17 8h1"/></svg>');
-    settings.addEventListener("click", () => {
-      state.settingsOpen = !state.settingsOpen;
-      applySettings();
-    });
+    settings.dataset.action = "settings";
 
     const screenshot = createToolbarButton("截图", '<svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>');
+    screenshot.dataset.action = "screenshot";
     screenshot.disabled = true;
     screenshot.style.opacity = "0.45";
 
     const record = createToolbarButton("录制", '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M17 9l4-2v10l-4-2z"/></svg>');
+    record.dataset.action = "record";
     record.disabled = true;
     record.style.opacity = "0.45";
 
     const fullscreen = createToolbarButton("全屏", '<svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>');
+    fullscreen.dataset.action = "fullscreen";
     fullscreen.disabled = true;
     fullscreen.style.opacity = "0.45";
 
     const share = createToolbarButton("复制预览链接", '<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4"/><path d="M15.4 6.5l-6.8 4"/></svg>');
     share.addEventListener("click", () => { void copyPreviewLink(); });
 
-    actions.append(reload, hidden, settings, screenshot, record, fullscreen, share);
+    actions.append(reload, hidden, settings, screenshot, record, fullscreen);
+    rightEdge.append(createPreviewModeControl());
     toolbar.append(leftEdge, actions, rightEdge);
 
     const settingsPanel = document.createElement("div");
     settingsPanel.className = "tmp-settings";
+    settingsPanel.addEventListener("scroll", () => closePickers());
     settingsPanel.append(
-      createSelect("设备", state.settings.device, [
+      createMenuControl("设备", state.settings.device, [
         { value: "adaptive", label: "自适应" },
         { value: "pc", label: "PC 1920x1080" },
         { value: "phone", label: "手机 390x867" },
         { value: "tablet", label: "平板 820x1180" },
-      ], (value) => {
-        state.settings.device = value;
-        if (value === "adaptive") {
-          state.settings.scale = "1";
-          state.settings.chrome = "none";
-        }
-        if (value === "pc") state.settings.orientation = "landscape";
-        writeSettings();
-        rebuildSettingsPanel(settingsPanel);
-        applySettings();
+      ], "device", (value) => {
+        commitSettingsChange(settingsPanel, "device", () => {
+          state.settings.device = value;
+        });
       }),
-      createSelect("方向", state.settings.orientation, [
-        { value: "landscape", label: "横屏" },
-        { value: "portrait", label: "竖屏" },
-      ], (value) => {
-        state.settings.orientation = value;
-        writeSettings();
-        applySettings();
+      createOrientationToggle("方向", (value) => {
+        commitSettingsChange(settingsPanel, "orientation", () => {
+          state.settings.orientation = value;
+        });
       }),
-      createSelect("缩放", state.settings.scale, [
+      createMenuControl("缩放", state.settings.scale, [
         { value: "1", label: "100%" },
         { value: "0.89", label: "89%" },
         { value: "0.75", label: "75%" },
         { value: "0.5", label: "50%" },
-      ], (value) => {
-        state.settings.scale = value;
-        writeSettings();
-        applySettings();
+      ], "scale", (value) => {
+        commitSettingsChange(settingsPanel, "scale", () => {
+          state.settings.scale = value;
+        });
       }),
-      createSelect("外壳", state.settings.chrome, [
+      createMenuControl("外壳", state.settings.chrome, [
         { value: "none", label: "无" },
         { value: "capsule", label: "小程序按钮" },
         { value: "island", label: "灵动岛" },
         { value: "capsule+island", label: "按钮 + 灵动岛" },
-      ], (value) => {
-        state.settings.chrome = value;
-        writeSettings();
-        applySettings();
+      ], "shell", (value) => {
+        commitSettingsChange(settingsPanel, "shell", () => {
+          state.settings.chrome = value;
+        });
       })
     );
 
     const stage = document.createElement("div");
     stage.className = "tmp-stage";
+    const holder = document.createElement("div");
+    holder.className = "tmp-holder";
     const frame = document.createElement("div");
     frame.className = "tmp-frame";
+    const device = document.createElement("div");
+    device.className = "tmp-device";
     const viewport = document.createElement("div");
     viewport.className = "tmp-viewport";
     const chrome = document.createElement("div");
@@ -387,96 +812,241 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
     const toast = document.createElement("div");
     toast.className = "tmp-toast";
     toast.dataset.open = "false";
-    frame.append(viewport, chrome);
-    stage.append(frame, loading);
+    device.append(viewport, chrome);
+    frame.append(device);
+    holder.append(frame);
+    stage.append(holder, loading);
     shell.append(toolbar, settingsPanel, stage, toast);
     document.body.appendChild(shell);
+    emitDebug("shell-installed", {
+      version: SCRIPT_VERSION,
+      href: location.href,
+      bodyChildCount: document.body.children.length,
+      toolbarButtonCount: actions.querySelectorAll(".tmp-button").length,
+    });
 
     state.shell = shell;
     state.stage = stage;
+    state.holder = holder;
     state.frame = frame;
+    state.device = device;
     state.viewport = viewport;
     state.chrome = chrome;
+    bindPickerDismiss();
+    bindShellToolbarActions();
+    bindShellResizeObserver();
     applyShellTheme(state.theme);
     applySettings();
   }
 
-  function rebuildSettingsPanel(panel) {
-    panel.replaceChildren();
-    panel.append(
-      createSelect("设备", state.settings.device, [
-        { value: "adaptive", label: "自适应" },
-        { value: "pc", label: "PC 1920x1080" },
-        { value: "phone", label: "手机 390x867" },
-        { value: "tablet", label: "平板 820x1180" },
-      ], (value) => {
-        state.settings.device = value;
-        if (value === "adaptive") {
-          state.settings.scale = "1";
-          state.settings.chrome = "none";
-        }
-        if (value === "pc") state.settings.orientation = "landscape";
-        writeSettings();
-        rebuildSettingsPanel(panel);
+  function settingsSnapshot(reason) {
+    const frameRect = state.frame ? state.frame.getBoundingClientRect() : null;
+    const viewportRect = state.viewport ? state.viewport.getBoundingClientRect() : null;
+    const iframe = state.viewport ? state.viewport.querySelector("iframe") : null;
+    const iframeRect = iframe ? iframe.getBoundingClientRect() : null;
+    return {
+      reason,
+      version: SCRIPT_VERSION,
+      settings: { ...state.settings },
+      stageDevice: state.stage ? state.stage.dataset.device || null : null,
+      frameDevice: state.frame ? state.frame.dataset.device || null : null,
+      chromeMode: state.chrome ? state.chrome.dataset.mode || null : null,
+      frameStyle: state.frame ? state.frame.getAttribute("style") : null,
+      frameRect: frameRect ? { width: frameRect.width, height: frameRect.height } : null,
+      viewportRect: viewportRect ? { width: viewportRect.width, height: viewportRect.height } : null,
+      iframeRect: iframeRect ? { width: iframeRect.width, height: iframeRect.height } : null,
+    };
+  }
+
+  function commitSettingsChange(panel, reason, update) {
+    update();
+    state.settingsOpen = true;
+    writeSettings();
+    writeSettingsOpen();
+    applySettings();
+    scheduleViewportReflow();
+    centerStageScroll();
+    emitDebug("settings-commit", settingsSnapshot(reason));
+    window.requestAnimationFrame(() => {
+      state.settingsOpen = true;
+      writeSettingsOpen();
+      applySettings();
+      scheduleViewportReflow();
+      scheduleMeasuredApply();
+      centerStageScroll();
+      emitDebug("settings-commit-after-frame", settingsSnapshot(reason));
+    });
+  }
+
+  function syncViewportChildrenSize() {
+    if (!state.viewport) return;
+    const rect = state.viewport.getBoundingClientRect();
+    const width = Math.max(1, Math.round(state.viewport.clientWidth || rect.width));
+    const height = Math.max(1, Math.round(state.viewport.clientHeight || rect.height));
+    state.viewport.style.setProperty("--tmp-viewport-width", `${width}px`);
+    state.viewport.style.setProperty("--tmp-viewport-height", `${height}px`);
+    for (const child of Array.from(state.viewport.children)) {
+      child.style.setProperty("width", "100%", "important");
+      child.style.setProperty("height", "100%", "important");
+      child.style.setProperty("min-width", "100%", "important");
+      child.style.setProperty("min-height", "100%", "important");
+      child.style.setProperty("max-width", "100%", "important");
+      child.style.setProperty("max-height", "100%", "important");
+      if (child.tagName === "IFRAME") {
+        child.setAttribute("width", String(width));
+        child.setAttribute("height", String(height));
+        try {
+          child.contentWindow?.postMessage({
+            source: "taptap-maker-preview-shell",
+            type: "viewport-resize",
+            width,
+            height,
+          }, "*");
+        } catch (_error) {}
+      }
+    }
+  }
+
+  function scheduleViewportReflow() {
+    if (!state.viewport) return;
+    syncViewportChildrenSize();
+    window.requestAnimationFrame(() => {
+      if (!state.viewport) return;
+      syncViewportChildrenSize();
+      void state.viewport.offsetWidth;
+      window.requestAnimationFrame(() => {
+        if (!state.viewport) return;
+        syncViewportChildrenSize();
+      });
+    });
+  }
+
+  function centerStageScroll() {
+    if (!state.stage) return;
+    window.requestAnimationFrame(() => {
+      if (!state.stage) return;
+      state.stage.scrollLeft = Math.max(0, Math.round((state.stage.scrollWidth - state.stage.clientWidth) / 2));
+      state.stage.scrollTop = Math.max(0, Math.round((state.stage.scrollHeight - state.stage.clientHeight) / 2));
+    });
+  }
+
+  function scheduleMeasuredApply() {
+    window.requestAnimationFrame(() => {
+      if (!state.frame) return;
+      applySettings();
+      window.requestAnimationFrame(() => {
+        if (!state.frame) return;
         applySettings();
-      }),
-      createSelect("方向", state.settings.orientation, [
-        { value: "landscape", label: "横屏" },
-        { value: "portrait", label: "竖屏" },
-      ], (value) => { state.settings.orientation = value; writeSettings(); applySettings(); }),
-      createSelect("缩放", state.settings.scale, [
-        { value: "1", label: "100%" },
-        { value: "0.89", label: "89%" },
-        { value: "0.75", label: "75%" },
-        { value: "0.5", label: "50%" },
-      ], (value) => { state.settings.scale = value; writeSettings(); applySettings(); }),
-      createSelect("外壳", state.settings.chrome, [
-        { value: "none", label: "无" },
-        { value: "capsule", label: "小程序按钮" },
-        { value: "island", label: "灵动岛" },
-        { value: "capsule+island", label: "按钮 + 灵动岛" },
-      ], (value) => { state.settings.chrome = value; writeSettings(); applySettings(); })
-    );
+      });
+    });
+  }
+
+  function stageContentSize() {
+    if (!state.stage) return null;
+    const rect = state.stage.getBoundingClientRect();
+    const shellRect = state.shell ? state.shell.getBoundingClientRect() : null;
+    const shellWidth = shellRect && shellRect.width > 1 ? shellRect.width : 0;
+    const shellHeight = shellRect && shellRect.height > 1 ? shellRect.height : 0;
+    const fallbackWidth = state.stage.clientWidth || shellWidth || window.innerWidth || document.documentElement.clientWidth || 0;
+    const fallbackHeight = state.stage.clientHeight ||
+      Math.max(0, (shellHeight || window.innerHeight || document.documentElement.clientHeight || 0) - 54);
+    const style = window.getComputedStyle(state.stage);
+    const paddingX = Number.parseFloat(style.paddingLeft || "0") + Number.parseFloat(style.paddingRight || "0");
+    const paddingY = Number.parseFloat(style.paddingTop || "0") + Number.parseFloat(style.paddingBottom || "0");
+    const width = Math.max(0, (rect.width > 1 ? rect.width : fallbackWidth) - paddingX);
+    const height = Math.max(0, (rect.height > 1 ? rect.height : fallbackHeight) - paddingY);
+    if (width < 2 || height < 2) return null;
+    return { width, height };
   }
 
   function applySettings() {
-    if (!state.shell || !state.stage || !state.frame || !state.chrome) return;
-    const panel = state.shell.querySelector(".tmp-settings");
-    const settingsButton = Array.from(state.shell.querySelectorAll(".tmp-button")).find((button) => button.getAttribute("aria-label") === "打开设备预览设置");
-    if (panel) panel.dataset.open = String(state.settingsOpen);
-    if (settingsButton) settingsButton.dataset.active = String(state.settingsOpen);
-    state.stage.dataset.settings = String(state.settingsOpen);
+    applySettingsPanelState();
+    if (!state.shell || !state.stage || !state.holder || !state.frame || !state.device || !state.chrome) return;
     state.stage.dataset.device = state.settings.device;
+    state.holder.dataset.device = state.settings.device;
     state.frame.dataset.device = state.settings.device;
+    state.device.dataset.device = state.settings.device;
     state.chrome.dataset.mode = state.settings.chrome;
 
     const dimensions = deviceDimensions();
-    if (!dimensions) {
-      state.frame.style.width = "100%";
-      state.frame.style.height = "100%";
-      state.frame.style.minWidth = "100%";
-      state.frame.style.minHeight = "100%";
-      state.frame.style.maxWidth = "100%";
-      state.frame.style.maxHeight = "100%";
-      state.frame.style.aspectRatio = "auto";
+    const measured = stageContentSize();
+    if (measured) state.lastStageSize = measured;
+    const available = measured || state.lastStageSize;
+    if (!available) {
+      window.requestAnimationFrame(() => {
+        if (state.frame) applySettings();
+      });
       return;
     }
 
-    const scale = Number(state.settings.scale) || 1;
-    state.frame.style.minWidth = "";
-    state.frame.style.minHeight = "";
-    state.frame.style.aspectRatio = `${dimensions[0]} / ${dimensions[1]}`;
-    if (dimensions[0] >= dimensions[1]) {
-      state.frame.style.width = `${Math.round(scale * 100)}%`;
-      state.frame.style.height = "auto";
-      state.frame.style.maxWidth = `${Math.round(scale * 100)}%`;
-      state.frame.style.maxHeight = `${Math.round(scale * 100)}%`;
-    } else {
-      state.frame.style.height = `${Math.round(scale * 100)}%`;
-      state.frame.style.width = "auto";
-      state.frame.style.maxWidth = `${Math.round(scale * 100)}%`;
-      state.frame.style.maxHeight = `${Math.round(scale * 100)}%`;
+    for (const property of ["width", "height", "min-width", "min-height", "max-width", "max-height", "aspect-ratio"]) {
+      state.frame.style.removeProperty(property);
     }
+    for (const property of ["width", "height", "min-width", "min-height", "max-width", "max-height", "padding"]) {
+      state.holder.style.removeProperty(property);
+    }
+    for (const property of ["width", "height", "min-width", "min-height", "max-width", "max-height", "transform", "transform-origin"]) {
+      state.device.style.removeProperty(property);
+    }
+    if (!dimensions) {
+      const width = Math.round(available.width);
+      const height = Math.round(available.height);
+      state.frame.style.width = `${width}px`;
+      state.frame.style.height = `${height}px`;
+      state.frame.style.minWidth = `${width}px`;
+      state.frame.style.minHeight = `${height}px`;
+      state.frame.style.maxWidth = `${width}px`;
+      state.frame.style.maxHeight = `${height}px`;
+      state.device.style.width = `${width}px`;
+      state.device.style.height = `${height}px`;
+      state.device.style.minWidth = `${width}px`;
+      state.device.style.minHeight = `${height}px`;
+      state.device.style.maxWidth = `${width}px`;
+      state.device.style.maxHeight = `${height}px`;
+      state.device.style.transform = "none";
+      state.frame.style.aspectRatio = "auto";
+      state.holder.style.width = "100%";
+      state.holder.style.height = "100%";
+      state.holder.style.minWidth = "100%";
+      state.holder.style.minHeight = "100%";
+      state.holder.style.maxWidth = "100%";
+      state.holder.style.maxHeight = "100%";
+      state.holder.style.padding = "0";
+      state.chrome.style.setProperty("--tmp-chrome-scale", "1");
+      scheduleViewportReflow();
+      return;
+    }
+
+    const selectedScale = Math.max(0.01, Number(state.settings.scale) || 1);
+    const fitPadding = 32;
+    const fitWidth = Math.max(1, available.width - fitPadding);
+    const fitHeight = Math.max(1, available.height - fitPadding);
+    const fitScale = Math.min(fitWidth / dimensions[0], fitHeight / dimensions[1]);
+    const targetScale = Math.max(0.01, Math.min(selectedScale, fitScale));
+    state.frame.style.setProperty("--tmp-scale", String(targetScale));
+    const frameWidth = Math.max(1, Math.round(dimensions[0] * targetScale));
+    const frameHeight = Math.max(1, Math.round(dimensions[1] * targetScale));
+    state.holder.style.minWidth = "100%";
+    state.holder.style.minHeight = "100%";
+    state.holder.style.width = "fit-content";
+    state.holder.style.height = "fit-content";
+    state.frame.style.aspectRatio = `${dimensions[0]} / ${dimensions[1]}`;
+    state.frame.style.width = `${frameWidth}px`;
+    state.frame.style.height = `${frameHeight}px`;
+    state.frame.style.minWidth = `${frameWidth}px`;
+    state.frame.style.minHeight = `${frameHeight}px`;
+    state.frame.style.maxWidth = "none";
+    state.frame.style.maxHeight = "none";
+    state.device.style.width = `${dimensions[0]}px`;
+    state.device.style.height = `${dimensions[1]}px`;
+    state.device.style.minWidth = `${dimensions[0]}px`;
+    state.device.style.minHeight = `${dimensions[1]}px`;
+    state.device.style.maxWidth = `${dimensions[0]}px`;
+    state.device.style.maxHeight = `${dimensions[1]}px`;
+    state.device.style.transformOrigin = "left top";
+    state.device.style.transform = `scale(${targetScale})`;
+    state.chrome.style.setProperty("--tmp-chrome-scale", "1");
+    scheduleViewportReflow();
   }
 
   function hideMakerChrome() {
@@ -504,6 +1074,7 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
       if (loading) loading.dataset.hidden = "true";
       hideMakerChrome();
       applySettings();
+      centerStageScroll();
     }
     window.__TAPTAP_MAKER_PREVIEW_READY__ = true;
     state.isolated = true;
@@ -539,9 +1110,11 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
       if (existingShell && existingShell.parentElement) {
         existingShell.parentElement.removeChild(existingShell);
       }
+      disconnectShellResizeObserver();
       state.shell = null;
       state.stage = null;
       state.frame = null;
+      state.device = null;
       state.viewport = null;
       state.chrome = null;
       requestPreviewTab();
@@ -561,26 +1134,31 @@ const MAKER_PREVIEW_INIT_SCRIPT_TEMPLATE: &str = r##"
   }
 
   window.__TAPTAP_MAKER_PREVIEW_SCHEDULE__ = schedule;
+  window.__TAPTAP_MAKER_PREVIEW_APPLY_SETTINGS__ = applySettings;
 
   schedule();
   window.addEventListener("DOMContentLoaded", schedule, { once: false });
   window.addEventListener("load", schedule, { once: false });
   window.addEventListener("resize", () => { applySettings(); schedule(); });
-  window.setInterval(schedule, 500);
+  window.__TAPTAP_MAKER_PREVIEW_INTERVAL__ = window.setInterval(schedule, 500);
 
-  new MutationObserver((mutations) => {
+  const previewObserver = new MutationObserver((mutations) => {
     const shouldSchedule = mutations.some((mutation) => {
       const target = mutation.target;
       if (target instanceof Element && target.closest(`#${SHELL_ID}`)) return false;
       return true;
     });
     if (shouldSchedule) schedule();
-  }).observe(document.documentElement, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["src", "class", "style"]
   });
+  if (document.documentElement instanceof Node) {
+    previewObserver.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["src", "class", "style"]
+    });
+    window.__TAPTAP_MAKER_PREVIEW_OBSERVER__ = previewObserver;
+  }
 })();
 "##;
 
@@ -709,6 +1287,35 @@ struct MakerPreviewState {
   project_id: Arc<Mutex<Option<String>>>,
   loading: Arc<Mutex<bool>>,
   probe_id: Arc<Mutex<u64>>,
+  bounds: Arc<Mutex<Option<LocalMakerPreviewBounds>>>,
+}
+
+#[derive(Clone, Default)]
+struct LocalMakerPreviewState {
+  runtime: Arc<Mutex<Option<LocalMakerRuntime>>>,
+  bounds: Arc<Mutex<Option<LocalMakerPreviewBounds>>>,
+}
+
+struct LocalMakerRuntime {
+  child: Child,
+  project_id: String,
+  project_root: PathBuf,
+  script_path: PathBuf,
+  hwnd: Option<Hwnd>,
+  hidden: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LocalMakerPreviewBounds {
+  x: i32,
+  y: i32,
+  width: i32,
+  height: i32,
+}
+
+struct LocalMakerEntryScript {
+  path: PathBuf,
+  argument: String,
 }
 
 #[derive(Clone, Default)]
@@ -720,6 +1327,11 @@ struct MakerPreviewReadyProbeSnapshot {
   shell_installed: bool,
   shell_has_viewport: bool,
   shell_child_count: u64,
+  shell_script_version: Option<String>,
+  frame_style: Option<String>,
+  frame_rect: Option<String>,
+  viewport_rect: Option<String>,
+  debug_action: Option<String>,
   raw: String,
 }
 struct LocalPortProbe {
@@ -889,6 +1501,18 @@ fn terminate_child_process_tree(child: &mut Child) {
 
   let _ = child.kill();
   let _ = child.wait();
+}
+
+fn maker_preview_apply_bounds(webview: &Webview, bounds: LocalMakerPreviewBounds) -> Result<(), String> {
+  webview
+    .set_bounds(tauri::Rect {
+      position: tauri::Position::Physical(PhysicalPosition::new(bounds.x, bounds.y)),
+      size: tauri::Size::Physical(PhysicalSize::new(
+        bounds.width.max(1) as u32,
+        bounds.height.max(1) as u32,
+      )),
+    })
+    .map_err(|error| error.to_string())
 }
 
 fn append_log(log_path: &Path, message: &str) {
@@ -1606,6 +2230,396 @@ fn validate_maker_project_id(project_id: &str) -> Result<(), String> {
   }
 }
 
+fn validate_local_project_root(project_root: &str) -> Result<PathBuf, String> {
+  let root = PathBuf::from(project_root);
+  if !root.exists() {
+    return Err(format!("本地 Maker 项目目录不存在：{}", root.display()));
+  }
+  if !root.is_dir() {
+    return Err(format!("本地 Maker 项目路径不是目录：{}", root.display()));
+  }
+  fs::canonicalize(&root).map_err(|error| format!("无法解析项目目录 {}：{error}", root.display()))
+}
+
+fn local_maker_project_file(project_root: &Path) -> PathBuf {
+  project_root.join(".project").join("project.json")
+}
+
+fn resolve_local_maker_entry_script(project_root: &Path) -> Result<LocalMakerEntryScript, String> {
+  let project_file = local_maker_project_file(project_root);
+  if !project_file.exists() {
+    return Err(format!(
+      "未找到 Maker 项目配置文件：{}。请先通过 taptap-maker init 或绑定本地项目。",
+      project_file.display()
+    ));
+  }
+  let raw = fs::read_to_string(&project_file)
+    .map_err(|error| format!("无法读取 {}：{error}", project_file.display()))?;
+  let parsed: serde_json::Value = serde_json::from_str(&raw)
+    .map_err(|error| format!("无法解析 {}：{error}", project_file.display()))?;
+  let Some(entry) = parsed.get("entry").and_then(|item| item.as_str()) else {
+    return Err(format!(
+      "{} 缺少字符串字段 entry，无法确定本地 runtime 入口脚本。",
+      project_file.display()
+    ));
+  };
+  if entry.trim().is_empty() {
+    return Err(format!("{} 的 entry 为空，无法启动本地 runtime。", project_file.display()));
+  }
+  let entry_path = Path::new(entry);
+  if entry_path.is_absolute() {
+    return Err(format!(
+      "{} 的 entry 必须是相对 scripts 目录的路径，当前值为：{}",
+      project_file.display(),
+      entry
+    ));
+  }
+  if entry_path
+    .components()
+    .any(|component| matches!(component, std::path::Component::ParentDir))
+  {
+    return Err(format!(
+      "{} 的 entry 不能包含上级目录片段，当前值为：{}",
+      project_file.display(),
+      entry
+    ));
+  }
+  let script_path = project_root.join("scripts").join(entry_path);
+  if !script_path.exists() {
+    return Err(format!(
+      "入口脚本不存在：{}。该路径来自 {} 的 entry 字段。",
+      script_path.display(),
+      project_file.display()
+    ));
+  }
+  let script_path = fs::canonicalize(&script_path)
+    .map_err(|error| format!("无法解析入口脚本 {}：{error}", script_path.display()))?;
+  let script_argument = Path::new("scripts")
+    .join(entry_path)
+    .to_string_lossy()
+    .replace('\\', "/");
+  Ok(LocalMakerEntryScript {
+    path: script_path,
+    argument: script_argument,
+  })
+}
+
+fn local_maker_runtime_command_path(project_root: &Path) -> PathBuf {
+  #[cfg(windows)]
+  {
+    project_root.join(".cli").join("UrhoXRuntime.cmd")
+  }
+  #[cfg(not(windows))]
+  {
+    project_root.join(".cli").join("UrhoXRuntime")
+  }
+}
+
+fn local_maker_runtime_executable_path(project_root: &Path) -> PathBuf {
+  #[cfg(windows)]
+  {
+    project_root.join(".cli").join("UrhoXRuntime.exe")
+  }
+  #[cfg(not(windows))]
+  {
+    project_root.join(".cli").join("UrhoXRuntime")
+  }
+}
+
+fn install_local_maker_runtime(app: &tauri::AppHandle, project_root: &Path) -> Result<(), String> {
+  let script_path = project_root.join(".cli").join("install-urhox-runtime.py");
+  if !script_path.exists() {
+    return Err(format!(
+      "未找到 runtime 安装脚本：{}。请先运行 taptap-maker dev-kit update。",
+      script_path.display()
+    ));
+  }
+  append_desktop_event_log(
+    app,
+    &format!("local maker runtime install requested: {}", project_root.display()),
+  );
+  let mut command = Command::new("python");
+  command
+    .arg(&script_path)
+    .arg("--dest")
+    .arg(project_root.join(".cli"))
+    .arg("--platform")
+    .arg(if cfg!(windows) {
+      "win32"
+    } else if cfg!(target_os = "macos") {
+      "darwin"
+    } else {
+      "linux"
+    })
+    .current_dir(project_root)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+  #[cfg(windows)]
+  {
+    command.creation_flags(CREATE_NO_WINDOW);
+  }
+  let output = command
+    .output()
+    .map_err(|error| format!("运行 runtime 安装脚本失败：{error}"))?;
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  append_desktop_event_log(
+    app,
+    &format!(
+      "local maker runtime install finished: success={}, stdout={}, stderr={}",
+      output.status.success(),
+      stdout.trim(),
+      stderr.trim()
+    ),
+  );
+  if output.status.success() {
+    Ok(())
+  } else {
+    Err(format!(
+      "runtime 安装脚本失败，退出码：{}。\n{}{}",
+      output
+        .status
+        .code()
+        .map(|item| item.to_string())
+        .unwrap_or_else(|| "unknown".to_string()),
+      stdout.trim(),
+      if stderr.trim().is_empty() {
+        String::new()
+      } else {
+        format!("\n{}", stderr.trim())
+      }
+    ))
+  }
+}
+
+fn ensure_local_maker_runtime(app: &tauri::AppHandle, project_root: &Path) -> Result<PathBuf, String> {
+  let command_path = local_maker_runtime_command_path(project_root);
+  let executable_path = local_maker_runtime_executable_path(project_root);
+  if !command_path.exists() || !executable_path.exists() {
+    install_local_maker_runtime(app, project_root)?;
+  }
+  if executable_path.exists() {
+    ensure_local_maker_runtime_resource_dirs(project_root)?;
+    Ok(executable_path)
+  } else {
+    Err(format!(
+      "runtime 安装后仍未找到启动程序：{}",
+      executable_path.display()
+    ))
+  }
+}
+
+fn ensure_local_maker_runtime_resource_dirs(project_root: &Path) -> Result<(), String> {
+  for relative_path in ["Data", "CoreData", "Data/LuaScripts"] {
+    let path = project_root.join(".cli").join(relative_path);
+    fs::create_dir_all(&path)
+      .map_err(|error| format!("无法创建 runtime 资源目录 {}：{error}", path.display()))?;
+  }
+  Ok(())
+}
+
+fn spawn_log_reader(app: tauri::AppHandle, label: &'static str, reader: impl Read + Send + 'static) {
+  thread::spawn(move || {
+    let mut reader = std::io::BufReader::new(reader);
+    let mut buffer = String::new();
+    loop {
+      buffer.clear();
+      match std::io::BufRead::read_line(&mut reader, &mut buffer) {
+        Ok(0) => break,
+        Ok(_) => {
+          let line = buffer.trim_end();
+          if !line.is_empty() {
+            append_desktop_event_log(&app, &format!("local maker runtime {label}: {line}"));
+          }
+        }
+        Err(error) => {
+          append_desktop_event_log(
+            &app,
+            &format!("local maker runtime {label} reader failed: {error}"),
+          );
+          break;
+        }
+      }
+    }
+  });
+}
+
+#[cfg(windows)]
+struct FindWindowByPid {
+  process_id: u32,
+  hwnd: Hwnd,
+}
+
+#[cfg(windows)]
+extern "system" fn find_window_by_pid_callback(hwnd: Hwnd, lparam: isize) -> i32 {
+  let state = unsafe { &mut *(lparam as *mut FindWindowByPid) };
+  let mut process_id = 0_u32;
+  unsafe {
+    GetWindowThreadProcessId(hwnd, &mut process_id as *mut u32);
+  }
+  if process_id == state.process_id
+    && unsafe { IsWindowVisible(hwnd) } != 0
+    && unsafe { GetWindow(hwnd, GW_OWNER) } == 0
+  {
+    state.hwnd = hwnd;
+    return 0;
+  }
+  1
+}
+
+#[cfg(windows)]
+fn find_runtime_window(process_id: u32) -> Option<Hwnd> {
+  let mut state = FindWindowByPid {
+    process_id,
+    hwnd: 0,
+  };
+  unsafe {
+    EnumWindows(find_window_by_pid_callback, &mut state as *mut FindWindowByPid as isize);
+  }
+  if state.hwnd == 0 {
+    None
+  } else {
+    Some(state.hwnd)
+  }
+}
+
+#[cfg(not(windows))]
+fn find_runtime_window(_process_id: u32) -> Option<Hwnd> {
+  None
+}
+
+#[cfg(windows)]
+fn main_window_hwnd(app: &tauri::AppHandle) -> Result<Hwnd, String> {
+  let window = app
+    .get_webview_window("main")
+    .ok_or_else(|| "无法找到主窗口，不能嵌入本地 runtime。".to_string())?;
+  let hwnd = window
+    .hwnd()
+    .map_err(|error| format!("无法获取主窗口 HWND：{error}"))?;
+  Ok(hwnd.0 as isize)
+}
+
+#[cfg(not(windows))]
+fn main_window_hwnd(_app: &tauri::AppHandle) -> Result<Hwnd, String> {
+  Err("当前平台暂不支持嵌入本地 UrhoXRuntime 窗口。".to_string())
+}
+
+#[cfg(windows)]
+fn embed_runtime_window(app: &tauri::AppHandle, hwnd: Hwnd) -> Result<(), String> {
+  let parent = main_window_hwnd(app)?;
+  unsafe {
+    SetParent(hwnd, parent);
+    let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    let embedded_style = (style | WS_CHILD)
+      & !WS_POPUP
+      & !WS_CAPTION
+      & !WS_THICKFRAME
+      & !WS_MINIMIZEBOX
+      & !WS_MAXIMIZEBOX
+      & !WS_SYSMENU;
+    SetWindowLongPtrW(hwnd, GWL_STYLE, embedded_style);
+    SetWindowPos(
+      hwnd,
+      0,
+      0,
+      0,
+      0,
+      0,
+      SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+    );
+  }
+  Ok(())
+}
+
+#[cfg(not(windows))]
+fn embed_runtime_window(_app: &tauri::AppHandle, _hwnd: Hwnd) -> Result<(), String> {
+  Err("当前平台暂不支持嵌入本地 UrhoXRuntime 窗口。".to_string())
+}
+
+#[cfg(windows)]
+fn apply_runtime_window_bounds(
+  app: &tauri::AppHandle,
+  hwnd: Hwnd,
+  bounds: LocalMakerPreviewBounds,
+) -> Result<(), String> {
+  embed_runtime_window(app, hwnd)?;
+  set_runtime_window_bounds(hwnd, bounds);
+  Ok(())
+}
+
+#[cfg(windows)]
+fn set_runtime_window_bounds(hwnd: Hwnd, bounds: LocalMakerPreviewBounds) {
+  unsafe {
+    SetWindowPos(
+      hwnd,
+      0,
+      bounds.x,
+      bounds.y,
+      bounds.width,
+      bounds.height,
+      SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+    );
+    ShowWindow(hwnd, SW_SHOW);
+  }
+}
+
+#[cfg(not(windows))]
+fn apply_runtime_window_bounds(
+  _app: &tauri::AppHandle,
+  _hwnd: Hwnd,
+  _bounds: LocalMakerPreviewBounds,
+) -> Result<(), String> {
+  Err("当前平台暂不支持嵌入本地 UrhoXRuntime 窗口。".to_string())
+}
+
+#[cfg(not(windows))]
+fn set_runtime_window_bounds(_hwnd: Hwnd, _bounds: LocalMakerPreviewBounds) {}
+
+#[cfg(windows)]
+fn hide_runtime_window(hwnd: Hwnd) {
+  unsafe {
+    ShowWindow(hwnd, SW_HIDE);
+  }
+}
+
+#[cfg(not(windows))]
+fn hide_runtime_window(_hwnd: Hwnd) {}
+
+#[cfg(windows)]
+fn show_runtime_window(hwnd: Hwnd) {
+  unsafe {
+    ShowWindow(hwnd, SW_SHOW);
+  }
+}
+
+#[cfg(not(windows))]
+fn show_runtime_window(_hwnd: Hwnd) {}
+
+fn wait_for_runtime_window(process_id: u32) -> Option<Hwnd> {
+  for _ in 0..80 {
+    if let Some(hwnd) = find_runtime_window(process_id) {
+      return Some(hwnd);
+    }
+    thread::sleep(Duration::from_millis(100));
+  }
+  None
+}
+
+fn local_maker_preview_emit(app: &tauri::AppHandle, event: &str, payload: serde_json::Value) {
+  let _ = app.emit(
+    LOCAL_MAKER_PREVIEW_EVENT,
+    serde_json::json!({
+      "event": event,
+      "payload": payload,
+    }),
+  );
+}
+
+fn local_maker_preview_stop_runtime(runtime: &mut LocalMakerRuntime) {
+  terminate_child_process_tree(&mut runtime.child);
+}
+
 fn maker_preview_url(project_id: &str) -> Result<Url, String> {
   validate_maker_project_id(project_id)?;
   Url::parse(&format!(
@@ -1623,6 +2637,29 @@ fn maker_preview_should_probe_url(url: &Url) -> bool {
   };
   (host == "maker.taptap.cn" && url.path().starts_with("/app/"))
     || host.ends_with("games.tapapps.cn")
+}
+
+fn maker_preview_is_debug_signal_url(url: &Url) -> bool {
+  url.scheme() == "https"
+    && url.host_str() == Some("taptap-maker-preview.local")
+    && url.path() == "/debug"
+}
+
+fn maker_preview_handle_debug_signal(app: &tauri::AppHandle, url: &Url) {
+  let detail = url.query().unwrap_or("");
+  append_desktop_event_log(app, &format!("maker preview shell debug: {detail}"));
+}
+
+fn maker_preview_is_hide_signal_url(url: &Url) -> bool {
+  url.scheme() == "https"
+    && url.host_str() == Some("taptap-maker-preview.local")
+    && url.path() == "/hide"
+}
+
+fn maker_preview_handle_hide_request(app: &tauri::AppHandle) {
+  append_desktop_event_log(app, "maker preview hide requested from shell");
+  let _ = app.emit_to("main", MAKER_PREVIEW_HIDE_REQUESTED_EVENT, ());
+  let _ = maker_preview_close(app.clone());
 }
 
 fn maker_home_url() -> Result<Url, String> {
@@ -1648,6 +2685,23 @@ fn maker_preview_webview(app: &tauri::AppHandle) -> Result<Webview, String> {
   Err("Maker preview webview has not been opened".to_string())
 }
 
+fn maker_preview_inject_current_shell_script(
+  app: &tauri::AppHandle,
+  webview: &Webview,
+  reason: &str,
+) {
+  match webview.eval(maker_preview_init_script()) {
+    Ok(()) => append_desktop_event_log(
+      app,
+      &format!("maker preview shell script injected: {reason}"),
+    ),
+    Err(error) => append_desktop_event_log(
+      app,
+      &format!("maker preview shell script injection failed: {reason}: {error}"),
+    ),
+  }
+}
+
 fn maker_preview_ready_probe_script() -> String {
   format!(
     r#"(() => {{
@@ -1666,8 +2720,14 @@ fn maker_preview_ready_probe_script() -> String {
         const iframe = document.querySelector('iframe[src*="games.tapapps.cn"], iframe[src*=".games.tapapps.cn"], iframe[src*="tapapps.cn"]');
         const shell = document.getElementById('taptap-maker-preview-shell');
         const shellViewport = shell ? shell.querySelector('.tmp-viewport') : null;
+        const shellFrame = shell ? shell.querySelector('.tmp-frame') : null;
         const shellChildCount = shellViewport ? shellViewport.children.length : 0;
         const shellReady = Boolean(shell && shellViewport && shellChildCount > 0);
+        const rectText = (element) => {{
+          if (!element) return null;
+          const rect = element.getBoundingClientRect();
+          return Math.round(rect.width) + 'x' + Math.round(rect.height) + '@' + Math.round(rect.x) + ',' + Math.round(rect.y);
+        }};
         return {{
           ready: shellReady && Boolean(window.__TAPTAP_MAKER_PREVIEW_READY__),
           href: location.href,
@@ -1683,7 +2743,12 @@ fn maker_preview_ready_probe_script() -> String {
           shellInstalled: Boolean(shell),
           shellHasViewport: Boolean(shellViewport),
           shellChildCount,
-          isolatorInstalled: Boolean(window.__TAPTAP_MAKER_PREVIEW_ISOLATOR__)
+          isolatorInstalled: Boolean(window.__TAPTAP_MAKER_PREVIEW_ISOLATOR__),
+          shellScriptVersion: shell ? shell.dataset.scriptVersion || null : null,
+          frameStyle: shellFrame ? shellFrame.getAttribute('style') || '' : null,
+          frameRect: rectText(shellFrame),
+          viewportRect: rectText(shellViewport),
+          debugAction: shell ? shell.dataset.debugAction || null : null
         }};
       }} catch (error) {{
         return {{
@@ -1734,6 +2799,26 @@ fn maker_preview_ready_probe_value(value: &str) -> MakerPreviewReadyProbeSnapsho
     .get("shellChildCount")
     .and_then(|item| item.as_u64())
     .unwrap_or(0);
+  let shell_script_version = parsed
+    .get("shellScriptVersion")
+    .and_then(|item| item.as_str())
+    .map(str::to_string);
+  let frame_style = parsed
+    .get("frameStyle")
+    .and_then(|item| item.as_str())
+    .map(str::to_string);
+  let frame_rect = parsed
+    .get("frameRect")
+    .and_then(|item| item.as_str())
+    .map(str::to_string);
+  let viewport_rect = parsed
+    .get("viewportRect")
+    .and_then(|item| item.as_str())
+    .map(str::to_string);
+  let debug_action = parsed
+    .get("debugAction")
+    .and_then(|item| item.as_str())
+    .map(str::to_string);
   MakerPreviewReadyProbeSnapshot {
     ready,
     href,
@@ -1742,6 +2827,11 @@ fn maker_preview_ready_probe_value(value: &str) -> MakerPreviewReadyProbeSnapsho
     shell_installed,
     shell_has_viewport,
     shell_child_count,
+    shell_script_version,
+    frame_style,
+    frame_rect,
+    viewport_rect,
+    debug_action,
     raw,
   }
 }
@@ -1782,17 +2872,28 @@ fn start_maker_preview_ready_probe(app: tauri::AppHandle, webview: Webview, prob
               if let Ok(mut loading) = state.loading.lock() {
                 *loading = false;
               }
+              if let Ok(bounds) = state.bounds.lock().map(|item| *item) {
+                if let Some(bounds) = bounds {
+                  let _ = maker_preview_apply_bounds(&webview, bounds);
+                }
+              }
             }
+            let _ = webview.show();
             append_desktop_event_log(
               &app,
               &format!(
-                "maker preview ready: href={}, gameIframeSrc={}, gamePage={}, shellInstalled={}, shellHasViewport={}, shellChildCount={}",
+                "maker preview ready: href={}, gameIframeSrc={}, gamePage={}, shellInstalled={}, shellHasViewport={}, shellChildCount={}, shellScriptVersion={}, frameRect={}, viewportRect={}, frameStyle={}, debugAction={}",
                 snapshot.href.as_deref().unwrap_or(""),
                 snapshot.game_iframe_src.as_deref().unwrap_or(""),
                 snapshot.game_page,
                 snapshot.shell_installed,
                 snapshot.shell_has_viewport,
                 snapshot.shell_child_count,
+                snapshot.shell_script_version.as_deref().unwrap_or(""),
+                snapshot.frame_rect.as_deref().unwrap_or(""),
+                snapshot.viewport_rect.as_deref().unwrap_or(""),
+                snapshot.frame_style.as_deref().unwrap_or(""),
+                snapshot.debug_action.as_deref().unwrap_or(""),
               ),
             );
             let _ = app.emit(
@@ -1887,11 +2988,9 @@ async fn maker_preview_open(app: tauri::AppHandle, project_id: String) -> Result
       .map_err(|error| error.to_string())?
       .clone();
     if current_project_id.as_deref() == Some(project_id.as_str()) {
-      append_desktop_event_log(&app, "maker preview reused with navigation");
-      *state.loading.lock().map_err(|error| error.to_string())? = true;
-      next_maker_preview_probe_id(&state)?;
-      webview.hide().map_err(|error| error.to_string())?;
-      webview.navigate(url).map_err(|error| error.to_string())?;
+      append_desktop_event_log(&app, "maker preview reused without navigation");
+      maker_preview_inject_current_shell_script(&app, &webview, "reuse-same-project");
+      webview.show().map_err(|error| error.to_string())?;
       return Ok(());
     }
     *state.loading.lock().map_err(|error| error.to_string())? = true;
@@ -1910,12 +3009,10 @@ async fn maker_preview_open(app: tauri::AppHandle, project_id: String) -> Result
       .map_err(|error| error.to_string())?
       .clone();
     if current_project_id.as_deref() == Some(project_id.as_str()) {
-      append_desktop_event_log(&app, "maker preview webview recovered with navigation");
-      *state.loading.lock().map_err(|error| error.to_string())? = true;
-      next_maker_preview_probe_id(&state)?;
-      webview.hide().map_err(|error| error.to_string())?;
-      webview.navigate(url).map_err(|error| error.to_string())?;
+      append_desktop_event_log(&app, "maker preview webview recovered without navigation");
+      maker_preview_inject_current_shell_script(&app, &webview, "recover-same-project");
       *state.webview.lock().map_err(|error| error.to_string())? = Some(webview);
+      maker_preview_show(app)?;
       return Ok(());
     }
     *state.loading.lock().map_err(|error| error.to_string())? = true;
@@ -1933,13 +3030,22 @@ async fn maker_preview_open(app: tauri::AppHandle, project_id: String) -> Result
   *state.loading.lock().map_err(|error| error.to_string())? = true;
   next_maker_preview_probe_id(&state)?;
   let app_for_load = app.clone();
+  let app_for_navigation = app.clone();
   append_desktop_event_log(&app, "maker preview child webview build starting");
   let webview_builder = WebviewBuilder::new(
     MAKER_PREVIEW_WEBVIEW_LABEL,
     tauri::WebviewUrl::App("desktop-loading.html".into()),
   )
-  .on_navigation(|url| {
+  .on_navigation(move |url| {
     eprintln!("[maker-preview-navigation] {url}");
+    if maker_preview_is_debug_signal_url(url) {
+      maker_preview_handle_debug_signal(&app_for_navigation, url);
+      return false;
+    }
+    if maker_preview_is_hide_signal_url(url) {
+      maker_preview_handle_hide_request(&app_for_navigation);
+      return false;
+    }
     true
   })
   .initialization_script(maker_preview_init_script())
@@ -1988,6 +3094,9 @@ async fn maker_preview_open(app: tauri::AppHandle, project_id: String) -> Result
     )
     .map_err(|error| error.to_string())?;
   append_desktop_event_log(&app, "maker preview child webview built");
+  if let Some(bounds) = *state.bounds.lock().map_err(|error| error.to_string())? {
+    let _ = maker_preview_apply_bounds(&webview, bounds);
+  }
   webview.hide().map_err(|error| error.to_string())?;
   webview.navigate(url).map_err(|error| error.to_string())?;
   *state.webview.lock().map_err(|error| error.to_string())? = Some(webview);
@@ -2091,14 +3200,31 @@ fn maker_preview_set_bounds(
   let webview = maker_preview_webview(&app)?;
   let x = (x * scale_factor).round() as i32;
   let y = (y * scale_factor).round() as i32;
-  let width = (width * scale_factor).round().max(1.0) as u32;
-  let height = (height * scale_factor).round().max(1.0) as u32;
-  webview
-    .set_bounds(tauri::Rect {
-      position: tauri::Position::Physical(PhysicalPosition::new(x, y)),
-      size: tauri::Size::Physical(PhysicalSize::new(width, height)),
-    })
-    .map_err(|error| error.to_string())?;
+  let width = (width * scale_factor).round().max(1.0) as i32;
+  let height = (height * scale_factor).round().max(1.0) as i32;
+  let bounds = LocalMakerPreviewBounds { x, y, width, height };
+  *app
+    .state::<MakerPreviewState>()
+    .bounds
+    .lock()
+    .map_err(|error| error.to_string())? = Some(bounds);
+  maker_preview_apply_bounds(&webview, bounds)?;
+  let _ = webview.eval(
+    r#"(() => {
+      const apply = () => {
+        if (typeof window.__TAPTAP_MAKER_PREVIEW_APPLY_SETTINGS__ === "function") {
+          window.__TAPTAP_MAKER_PREVIEW_APPLY_SETTINGS__();
+        }
+      };
+      apply();
+      window.requestAnimationFrame(() => {
+        apply();
+        window.requestAnimationFrame(apply);
+      });
+      window.setTimeout(apply, 80);
+      window.setTimeout(apply, 180);
+    })()"#,
+  );
   if *app
     .state::<MakerPreviewState>()
     .loading
@@ -2115,6 +3241,12 @@ fn maker_preview_hide(app: tauri::AppHandle) -> Result<(), String> {
   if let Ok(webview) = maker_preview_webview(&app) {
     webview.hide().map_err(|error| error.to_string())?;
   }
+  Ok(())
+}
+
+#[tauri::command]
+fn maker_preview_request_hide(app: tauri::AppHandle) -> Result<(), String> {
+  maker_preview_handle_hide_request(&app);
   Ok(())
 }
 
@@ -2140,6 +3272,75 @@ fn maker_preview_set_theme(app: tauri::AppHandle, theme: String) -> Result<(), S
 }
 
 #[tauri::command]
+fn maker_preview_debug_snapshot(app: tauri::AppHandle) -> Result<(), String> {
+  let webview = maker_preview_webview(&app)?;
+  let script = r#"(() => {
+    const shell = document.getElementById("taptap-maker-preview-shell");
+    const panel = shell ? shell.querySelector(".tmp-settings") : null;
+    const button = shell ? shell.querySelector('.tmp-button[data-action="settings"]') : null;
+    const stage = shell ? shell.querySelector(".tmp-stage") : null;
+    const frame = shell ? shell.querySelector(".tmp-frame") : null;
+    const viewport = shell ? shell.querySelector(".tmp-viewport") : null;
+    const iframe = viewport ? viewport.querySelector("iframe") : null;
+    const chrome = shell ? shell.querySelector(".tmp-host-chrome") : null;
+    const capsule = shell ? shell.querySelector(".tmp-capsule") : null;
+    const island = shell ? shell.querySelector(".tmp-island") : null;
+    const style = panel ? window.getComputedStyle(panel) : null;
+    const frameStyle = frame ? window.getComputedStyle(frame) : null;
+    const chromeStyle = chrome ? window.getComputedStyle(chrome) : null;
+    const rect = (element) => {
+      if (!element) return null;
+      const item = element.getBoundingClientRect();
+      return { x: item.x, y: item.y, width: item.width, height: item.height };
+    };
+    return JSON.stringify({
+      href: location.href,
+      shellExists: Boolean(shell),
+      shellSettings: shell ? shell.dataset.settings : null,
+      shellScriptVersion: shell ? shell.dataset.scriptVersion : null,
+      shellDebugAction: shell ? shell.dataset.debugAction : null,
+      shellDebugDetail: shell ? shell.dataset.debugDetail : null,
+      panelExists: Boolean(panel),
+      panelOpen: panel ? panel.dataset.open : null,
+      panelClass: panel ? panel.className : null,
+      panelHeight: style ? style.height : null,
+      panelDisplay: style ? style.display : null,
+      panelOpacity: style ? style.opacity : null,
+      panelOverflow: style ? style.overflow : null,
+      panelPointerEvents: style ? style.pointerEvents : null,
+      panelRect: rect(panel),
+      buttonExists: Boolean(button),
+      buttonActive: button ? button.dataset.active : null,
+      stageExists: Boolean(stage),
+      stageDevice: stage ? stage.dataset.device : null,
+      stageRect: rect(stage),
+      frameExists: Boolean(frame),
+      frameDevice: frame ? frame.dataset.device : null,
+      frameStyle: frame ? frame.getAttribute("style") : null,
+      frameComputedWidth: frameStyle ? frameStyle.width : null,
+      frameComputedHeight: frameStyle ? frameStyle.height : null,
+      frameComputedBorderRadius: frameStyle ? frameStyle.borderRadius : null,
+      frameRect: rect(frame),
+      viewportExists: Boolean(viewport),
+      viewportRect: rect(viewport),
+      iframeExists: Boolean(iframe),
+      iframeSrc: iframe ? iframe.src : null,
+      iframeRect: rect(iframe),
+      chromeExists: Boolean(chrome),
+      chromeMode: chrome ? chrome.dataset.mode : null,
+      chromeDisplay: chromeStyle ? chromeStyle.display : null,
+      chromeScale: chromeStyle ? chromeStyle.getPropertyValue("--tmp-chrome-scale").trim() : null,
+      capsuleRect: rect(capsule),
+      islandRect: rect(island),
+      debugEvents: window.__TAPTAP_MAKER_PREVIEW_DEBUG_EVENTS__ || [],
+    });
+  })()"#;
+  let snapshot = webview.eval(script).map_err(|error| error.to_string())?;
+  append_desktop_event_log(&app, &format!("maker preview debug snapshot requested: {snapshot:?}"));
+  Ok(())
+}
+
+#[tauri::command]
 fn maker_preview_reload_shell_style(app: tauri::AppHandle) -> Result<(), String> {
   let webview = maker_preview_webview(&app)?;
   let shell_style = serde_json::to_string(&maker_preview_shell_style(Some(&app)))
@@ -2149,6 +3350,9 @@ fn maker_preview_reload_shell_style(app: tauri::AppHandle) -> Result<(), String>
       const style = document.getElementById("taptap-maker-preview-style");
       if (!style) return false;
       style.textContent = {};
+      if (typeof window.__TAPTAP_MAKER_PREVIEW_SCHEDULE__ === "function") {{
+        window.__TAPTAP_MAKER_PREVIEW_SCHEDULE__();
+      }}
       return true;
     }})()"#,
     shell_style
@@ -2190,6 +3394,207 @@ fn maker_preview_close(app: tauri::AppHandle) -> Result<(), String> {
   }
   *state.project_id.lock().map_err(|error| error.to_string())? = None;
   *state.loading.lock().map_err(|error| error.to_string())? = false;
+  Ok(())
+}
+
+#[tauri::command]
+fn local_maker_preview_open(
+  app: tauri::AppHandle,
+  project_id: String,
+  project_root: String,
+) -> Result<(), String> {
+  validate_maker_project_id(&project_id)?;
+  let project_root = validate_local_project_root(&project_root)?;
+  let entry_script = resolve_local_maker_entry_script(&project_root)?;
+  let runtime_command = ensure_local_maker_runtime(&app, &project_root)?;
+  append_desktop_event_log(
+    &app,
+    &format!(
+      "local maker preview open requested: projectId={}, root={}, script={}, scriptArg={}, runtime={}",
+      project_id,
+      project_root.display(),
+      entry_script.path.display(),
+      entry_script.argument,
+      runtime_command.display()
+    ),
+  );
+
+  local_maker_preview_close(app.clone())?;
+
+  let mut command = Command::new(&runtime_command);
+  command
+    .arg(&entry_script.argument)
+    .arg("-tapcode_dir=.")
+    .arg("-skip_login")
+    .current_dir(&project_root)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+
+  let mut child = command
+    .spawn()
+    .map_err(|error| format!("启动 UrhoXRuntime 失败：{error}"))?;
+  let process_id = child.id();
+  if let Some(stdout) = child.stdout.take() {
+    spawn_log_reader(app.clone(), "stdout", stdout);
+  }
+  if let Some(stderr) = child.stderr.take() {
+    spawn_log_reader(app.clone(), "stderr", stderr);
+  }
+
+  let Some(hwnd) = wait_for_runtime_window(process_id) else {
+    terminate_child_process_tree(&mut child);
+    return Err(format!(
+      "UrhoXRuntime 已启动但没有找到可嵌入窗口，进程 ID：{process_id}。"
+    ));
+  };
+  let state = app.state::<LocalMakerPreviewState>();
+  let bounds = *state.bounds.lock().map_err(|error| error.to_string())?;
+  if let Some(bounds) = bounds {
+    apply_runtime_window_bounds(&app, hwnd, bounds)?;
+  } else {
+    embed_runtime_window(&app, hwnd)?;
+    show_runtime_window(hwnd);
+  }
+  *state.runtime.lock().map_err(|error| error.to_string())? = Some(LocalMakerRuntime {
+    child,
+    project_id: project_id.clone(),
+    project_root: project_root.clone(),
+    script_path: entry_script.path.clone(),
+    hwnd: Some(hwnd),
+    hidden: false,
+  });
+  append_desktop_event_log(
+    &app,
+    &format!("local maker preview child pid {process_id}, hwnd={hwnd}"),
+  );
+  local_maker_preview_emit(
+    &app,
+    "ready",
+    serde_json::json!({
+      "projectId": project_id,
+      "projectRoot": project_root,
+      "scriptPath": entry_script.path,
+      "processId": process_id,
+      "hwnd": hwnd,
+    }),
+  );
+  Ok(())
+}
+
+#[tauri::command]
+fn local_maker_preview_reload(app: tauri::AppHandle) -> Result<(), String> {
+  let state = app.state::<LocalMakerPreviewState>();
+  let (project_id, project_root) = {
+    let runtime = state.runtime.lock().map_err(|error| error.to_string())?;
+    let Some(runtime) = runtime.as_ref() else {
+      return Err("本地 Maker runtime 尚未启动，无法刷新。".to_string());
+    };
+    (
+      runtime.project_id.clone(),
+      runtime.project_root.to_string_lossy().to_string(),
+    )
+  };
+  local_maker_preview_open(app, project_id, project_root)
+}
+
+#[tauri::command]
+fn local_maker_preview_set_bounds(
+  app: tauri::AppHandle,
+  x: f64,
+  y: f64,
+  width: f64,
+  height: f64,
+  scale_factor: f64,
+) -> Result<(), String> {
+  if width <= 0.0 || height <= 0.0 || scale_factor <= 0.0 {
+    return local_maker_preview_hide(app);
+  }
+  let bounds = LocalMakerPreviewBounds {
+    x: (x * scale_factor).round() as i32,
+    y: (y * scale_factor).round() as i32,
+    width: (width * scale_factor).round().max(1.0) as i32,
+    height: (height * scale_factor).round().max(1.0) as i32,
+  };
+  let state = app.state::<LocalMakerPreviewState>();
+  let previous_bounds = {
+    let mut stored_bounds = state.bounds.lock().map_err(|error| error.to_string())?;
+    let previous_bounds = *stored_bounds;
+    *stored_bounds = Some(bounds);
+    previous_bounds
+  };
+  let mut runtime = state.runtime.lock().map_err(|error| error.to_string())?;
+  if let Some(runtime) = runtime.as_mut() {
+    let hwnd = runtime
+      .hwnd
+      .or_else(|| find_runtime_window(runtime.child.id()));
+    runtime.hwnd = hwnd;
+    if let Some(hwnd) = hwnd {
+      if runtime.hidden {
+        hide_runtime_window(hwnd);
+      } else if previous_bounds != Some(bounds) {
+        set_runtime_window_bounds(hwnd, bounds);
+      }
+    }
+  }
+  Ok(())
+}
+
+#[tauri::command]
+fn local_maker_preview_hide(app: tauri::AppHandle) -> Result<(), String> {
+  let state = app.state::<LocalMakerPreviewState>();
+  let mut runtime = state.runtime.lock().map_err(|error| error.to_string())?;
+  if let Some(runtime) = runtime.as_mut() {
+    let hwnd = runtime
+      .hwnd
+      .or_else(|| find_runtime_window(runtime.child.id()));
+    runtime.hwnd = hwnd;
+    runtime.hidden = true;
+    if let Some(hwnd) = hwnd {
+      hide_runtime_window(hwnd);
+    }
+  }
+  Ok(())
+}
+
+#[tauri::command]
+fn local_maker_preview_show(app: tauri::AppHandle) -> Result<(), String> {
+  let state = app.state::<LocalMakerPreviewState>();
+  let bounds = *state.bounds.lock().map_err(|error| error.to_string())?;
+  let mut runtime = state.runtime.lock().map_err(|error| error.to_string())?;
+  if let Some(runtime) = runtime.as_mut() {
+    let hwnd = runtime
+      .hwnd
+      .or_else(|| find_runtime_window(runtime.child.id()));
+    runtime.hwnd = hwnd;
+    runtime.hidden = false;
+    if let Some(hwnd) = hwnd {
+      if let Some(bounds) = bounds {
+        set_runtime_window_bounds(hwnd, bounds);
+      } else {
+        embed_runtime_window(&app, hwnd)?;
+        show_runtime_window(hwnd);
+      }
+    }
+  }
+  Ok(())
+}
+
+#[tauri::command]
+fn local_maker_preview_close(app: tauri::AppHandle) -> Result<(), String> {
+  let state = app.state::<LocalMakerPreviewState>();
+  let runtime = state.runtime.lock().map_err(|error| error.to_string())?.take();
+  if let Some(mut runtime) = runtime {
+    append_desktop_event_log(
+      &app,
+      &format!(
+        "local maker preview close requested: projectId={}, script={}",
+        runtime.project_id,
+        runtime.script_path.display()
+      ),
+    );
+    local_maker_preview_stop_runtime(&mut runtime);
+  }
   Ok(())
 }
 
@@ -2328,6 +3733,7 @@ pub fn run() {
       })?;
       app.manage(server.clone());
       app.manage(MakerPreviewState::default());
+      app.manage(LocalMakerPreviewState::default());
       #[cfg(debug_assertions)]
       start_maker_preview_shell_style_dev_watcher(app.handle().clone());
 
@@ -2400,6 +3806,12 @@ pub fn run() {
     })
     .invoke_handler(tauri::generate_handler![
       desktop_window_action,
+      local_maker_preview_close,
+      local_maker_preview_hide,
+      local_maker_preview_open,
+      local_maker_preview_reload,
+      local_maker_preview_set_bounds,
+      local_maker_preview_show,
       maker_preview_close,
       maker_preview_close_login,
       maker_preview_confirm_logged_in,
@@ -2407,7 +3819,9 @@ pub fn run() {
       maker_preview_open_login,
       maker_preview_open,
       maker_preview_reload,
+      maker_preview_debug_snapshot,
       maker_preview_reload_shell_style,
+      maker_preview_request_hide,
       maker_preview_set_bounds,
       maker_preview_set_theme,
       maker_preview_show,
@@ -2436,10 +3850,12 @@ pub fn run() {
     }
     RunEvent::ExitRequested { code, .. } => {
       append_desktop_event_log(&app_handle, &format!("app exit requested: {code:?}"));
+      let _ = local_maker_preview_close(app_handle.clone());
       app_handle.state::<DesktopServer>().stop();
     }
     RunEvent::Exit => {
       append_desktop_event_log(&app_handle, "app event loop exit");
+      let _ = local_maker_preview_close(app_handle.clone());
       app_handle.state::<DesktopServer>().stop();
     }
     _ => {}

@@ -26,6 +26,10 @@ export async function openMakerPreview(projectId: string) {
   return invokeMakerPreview("maker_preview_open", { projectId });
 }
 
+export async function openLocalMakerPreview(projectId: string, projectRoot: string) {
+  return invokeMakerPreview("local_maker_preview_open", { projectId, projectRoot });
+}
+
 export async function openMakerPreviewLogin(projectId: string) {
   return invokeMakerPreview("maker_preview_open_login", { projectId });
 }
@@ -48,6 +52,16 @@ export async function setMakerPreviewBounds(bounds: MakerPreviewBounds) {
   });
 }
 
+export async function setLocalMakerPreviewBounds(bounds: MakerPreviewBounds) {
+  return invokeMakerPreview("local_maker_preview_set_bounds", {
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    scaleFactor: bounds.scaleFactor,
+  });
+}
+
 export async function setMakerPreviewTheme(theme: "light" | "dark") {
   return invokeMakerPreview("maker_preview_set_theme", { theme });
 }
@@ -56,14 +70,30 @@ export async function hideMakerPreview() {
   return invokeMakerPreview("maker_preview_hide");
 }
 
+export async function hideLocalMakerPreview() {
+  return invokeMakerPreview("local_maker_preview_hide");
+}
+
 export async function showMakerPreview() {
   return invokeMakerPreview("maker_preview_show");
+}
+
+export async function showLocalMakerPreview() {
+  return invokeMakerPreview("local_maker_preview_show");
 }
 
 export async function closeMakerPreview() {
   return invokeMakerPreview("maker_preview_close");
 }
 
+export async function closeLocalMakerPreview() {
+  return invokeMakerPreview("local_maker_preview_close");
+}
+
 export async function reloadMakerPreview() {
   return invokeMakerPreview("maker_preview_reload");
+}
+
+export async function reloadLocalMakerPreview() {
+  return invokeMakerPreview("local_maker_preview_reload");
 }

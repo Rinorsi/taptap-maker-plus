@@ -14,6 +14,7 @@ import {
   Save,
 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
+import { loadMonacoEditorComponent } from "../../../lib/monacoLoader";
 import { cn } from "../../../lib/utils";
 import {
   getAgentGitDiffSnapshot,
@@ -24,7 +25,7 @@ import {
   type AgentMessageRecord,
 } from "../api";
 
-const MonacoEditor = lazy(() => import("@monaco-editor/react").then((module) => ({ default: module.Editor })));
+const MonacoEditor = lazy(loadMonacoEditorComponent);
 
 type DiffMetric = {
   label: string;

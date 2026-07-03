@@ -120,7 +120,7 @@ import {
 import { FirstRunOnboarding } from "../features/onboarding/FirstRunOnboarding";
 import { useAppUpdateUi } from "../features/updates/appUpdateUi";
 import { AnnouncementDialog, useAppAnnouncements } from "../features/announcements/appAnnouncements";
-import { hideMakerPreview } from "../features/agent/remoteMakerPreview";
+import { hideLocalMakerPreview, hideMakerPreview } from "../features/agent/remoteMakerPreview";
 
 const DEFAULT_PROJECT_MODULE: WorkbenchModule = defaultWorkspaceToModule("assets");
 const DEFAULT_SETTINGS_TAB: SettingsTab = "general";
@@ -417,6 +417,7 @@ export function AppShell() {
     if (nextTheme === theme && !cinemaThemeState.active) return;
     if (makerPreviewInstance.active) {
       void hideMakerPreview().catch(() => undefined);
+      void hideLocalMakerPreview().catch(() => undefined);
     }
     themeCinemaTargetRef.current = nextTheme;
     setCinemaThemeState({ active: true, toTheme: nextTheme });

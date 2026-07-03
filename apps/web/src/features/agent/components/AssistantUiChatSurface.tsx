@@ -90,6 +90,7 @@ function toAssistantUiMessages(messages: AgentMessageRecord[]): ThreadMessageLik
       continue;
     }
     result.push({
+      id: message.id.trim() || `${message.sessionId}:${message.createdAt}:${message.role}:${i}`,
       role: message.role,
       content: [{ type: "text", text: message.content }]
     });

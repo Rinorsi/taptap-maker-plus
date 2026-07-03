@@ -688,6 +688,11 @@ function sendAssetFile(reply: FastifyReply, filePath: string, range?: string) {
 }
 
 export async function registerApiRoutes(app: FastifyInstance) {
+  app.get("/api/maker-preview/shell-debug", async (request, reply) => {
+    request.log.info({ query: request.query }, "maker preview shell debug");
+    return reply.status(204).send();
+  });
+
   app.get("/api/health", async () => ({ ok: true, name: appVersion.appId, version: appVersion.displayVersion, packageVersion: appVersion.packageVersion }));
 
   app.get<{ Querystring: { force?: string } }>("/api/app/releases", async (request) => {

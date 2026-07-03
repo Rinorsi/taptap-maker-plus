@@ -81,8 +81,8 @@ export const Thread: FC<ThreadProps> = ({
 
         <div className="mb-10 flex flex-col gap-y-5 empty:hidden">
           <AnimatePresence mode="popLayout">
-            <ThreadPrimitive.Messages>{() => <ThreadMessage />}</ThreadPrimitive.Messages>
-            <ThinkingIndicator activeRunCount={activeRunCount} />
+            <ThreadPrimitive.Messages key="messages">{() => <ThreadMessage />}</ThreadPrimitive.Messages>
+            <ThinkingIndicator key="thinking" activeRunCount={activeRunCount} />
           </AnimatePresence>
         </div>
 

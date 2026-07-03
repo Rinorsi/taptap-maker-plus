@@ -269,11 +269,11 @@ export async function saveAgentRuntimeSettings(input: AgentRuntimeSettingsUpdate
   }));
 }
 
-export async function listAgentRuntimeModels(): Promise<AgentModelListResult> {
+export async function listAgentRuntimeModels(input: { forceRefresh?: boolean } = {}): Promise<AgentModelListResult> {
   const data = await json<{ result: AgentModelListResult }>(await apiFetch("/api/agent/runtime/models", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: "{}"
+    body: JSON.stringify(input)
   }));
   return data.result;
 }

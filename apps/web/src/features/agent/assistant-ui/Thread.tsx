@@ -10,8 +10,6 @@ import {
   useAuiState,
 } from "@assistant-ui/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -38,15 +36,20 @@ import {
   ClipboardListIcon,
   BookOpenIcon,
   MessageCircleQuestionIcon,
+  X,
 } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type FC, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/utils";
 import type { AgentWorkspaceTab } from "../types";
 import type { AgentMessageRecord, AgentMessageIndex, AgentMessagePage, AgentReasoningEffort, AgentRuntimeSettings } from "../api";
-import { getAgentRuntimeSettings, saveAgentRuntimeSettings } from "../api";
+import { getAgentRuntimeSettings, listAgentRuntimeModels, saveAgentRuntimeSettings } from "../api";
 import { MarkdownText } from "./MarkdownText";
+import { buildAgentRuntimeParts, getAgentRuntimeErrorDetail, getAgentRuntimeErrorSummary, isAgentRuntimeErrorMessage, isAgentRuntimePendingMessage, type AgentRuntimePart } from "../components/agentRuntimeParts";
+import { AgentRuntimeStatusParts } from "../components/AgentRuntimeStatusParts";
 import { ToolFallback } from "./ToolFallback";
+import { AgentMarkdownPart, AgentRichParts, getAgentRichPartsFromMetadata } from "../components/AgentRichParts";
 import { TooltipIconButton } from "./TooltipIconButton";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -89,6 +92,7 @@ export const Thread: FC<ThreadProps> = ({
   const showEmptyWelcome = showWelcome && isEmpty;
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
   const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(() => new Set());
+  const [showScrollToBottomButton, setShowScrollToBottomButton] = useState(false);
   const visibleMessages = useMemo(
     () => messages.filter((message) => message.role !== "system"),
     [messages],
@@ -132,6 +136,7 @@ export const Thread: FC<ThreadProps> = ({
     if (!element) return;
     window.requestAnimationFrame(() => {
       element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
+      setShowScrollToBottomButton(false);
     });
   }, [messagePage?.window.direction, sessionId, showEmptyWelcome, visibleMessages.length]);
 
@@ -140,7 +145,8 @@ export const Thread: FC<ThreadProps> = ({
     const element = scrollParentRef.current;
     if (!element) return;
     window.requestAnimationFrame(() => {
-      element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+      element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
+      setShowScrollToBottomButton(false);
     });
   }, [activeRunCount]);
 
@@ -166,7 +172,15 @@ export const Thread: FC<ThreadProps> = ({
   const scrollToBottom = () => {
     const element = scrollParentRef.current;
     if (!element) return;
-    element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+    element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
+    setShowScrollToBottomButton(false);
+  };
+
+  const updateScrollToBottomButton = () => {
+    const element = scrollParentRef.current;
+    if (!element) return;
+    const distanceToBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
+    setShowScrollToBottomButton(distanceToBottom > 180);
   };
 
   return (
@@ -184,7 +198,6 @@ export const Thread: FC<ThreadProps> = ({
           index={messageIndex}
           activeMessageId={activeMessage?.id ?? messagePage?.window.anchorMessageId}
           activeTurnIndex={activeTurnIndex}
-          loadedCount={visibleMessages.filter((message) => message.role === "user").length}
           onJumpToMessage={onJumpToMessage}
         />
       ) : null}
@@ -194,6 +207,7 @@ export const Thread: FC<ThreadProps> = ({
           "relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-4 [scroll-behavior:auto]",
           showEmptyWelcome && "flex flex-col justify-center pb-[12vh]"
         )}
+        onScroll={updateScrollToBottomButton}
       >
         {showEmptyWelcome ? (
           <ThreadWelcome onOpenWorkspaceTab={onOpenWorkspaceTab} />
@@ -228,7 +242,7 @@ export const Thread: FC<ThreadProps> = ({
                           className="rounded-full border border-black/10 bg-white/80 px-3 py-1.5 text-[12px] font-medium text-agent-muted shadow-sm backdrop-blur transition-colors hover:bg-white hover:text-agent-text dark:border-white/10 dark:bg-[#2b2c30]/80 dark:hover:bg-[#34363c]"
                           onClick={() => void onLoadEarlierMessages()}
                         >
-                          加载更早对?
+                          加载更早对话
                         </button>
                       </div>
                     ) : row.kind === "message" ? (
@@ -253,7 +267,7 @@ export const Thread: FC<ThreadProps> = ({
           showEmptyWelcome ? "mt-7" : "mt-auto"
         )}
       >
-        <ThreadScrollToBottom onClick={scrollToBottom} />
+        <ThreadScrollToBottom visible={showScrollToBottomButton} onClick={scrollToBottom} />
         <div className="relative w-full">
           <ComposerStatusLine activeRunCount={activeRunCount} pendingPreviewCount={pendingPreviewCount} error={error} />
           <Composer onOpenWorkspaceTab={onOpenWorkspaceTab} />
@@ -301,14 +315,16 @@ const ConversationIndexRail: FC<{
   index: AgentMessageIndex;
   activeMessageId?: string;
   activeTurnIndex?: number;
-  loadedCount: number;
   onJumpToMessage: (messageId: string) => Promise<void>;
-}> = ({ index, activeMessageId, activeTurnIndex, loadedCount, onJumpToMessage }) => {
+}> = ({ index, activeMessageId, activeTurnIndex, onJumpToMessage }) => {
   const entries = index.entries;
   const railRef = useRef<HTMLDivElement | null>(null);
   const [hoveredEntry, setHoveredEntry] = useState<{ entry: AgentMessageIndex["entries"][number]; top: number }>();
   if (entries.length === 0) return null;
   const activeEntryId = resolveActiveIndexEntryId(entries, activeMessageId, activeTurnIndex);
+  const activeEntry = activeEntryId ? entries.find((entry) => entry.messageId === activeEntryId) : undefined;
+  const displayedTurnIndex = hoveredEntry?.entry.turnIndex ?? activeEntry?.turnIndex ?? activeTurnIndex ?? 1;
+  const displayedTurnLabel = Math.min(index.total, Math.max(1, Math.round(displayedTurnIndex)));
 
   const showEntryPreview = (entry: AgentMessageIndex["entries"][number], element: HTMLElement) => {
     const railRect = railRef.current?.getBoundingClientRect();
@@ -318,18 +334,22 @@ const ConversationIndexRail: FC<{
   };
 
   return (
-    <div ref={railRef} className="pointer-events-none absolute left-2 top-[calc(50%_-_88px)] z-30 hidden max-h-[46vh] w-9 -translate-y-1/2 flex-col items-center overflow-visible md:flex">
-      <div className="mb-1 rounded-full border border-agent-border bg-agent-panel/85 px-1.5 py-0.5 text-[9px] font-semibold text-agent-muted shadow-sm backdrop-blur">
-        {loadedCount}/{index.total}
+    <div
+      ref={railRef}
+      className="pointer-events-none absolute left-2 top-1/2 z-[120] flex max-h-[min(390px,calc(100%_-_220px))] min-h-[96px] w-4 -translate-y-[calc(50%+44px)] flex-col items-center overflow-visible"
+    >
+      <div className="mb-1 text-[8px] font-semibold text-agent-muted/80">
+        {displayedTurnLabel}/{index.total}
       </div>
-      <div className="custom-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto overflow-x-visible py-1 pr-1">
+      <div className="pointer-events-none h-2 text-[9px] leading-none text-agent-muted/45">⌃</div>
+      <div className="scrollbar-none relative flex min-h-0 w-4 flex-1 flex-col items-center gap-1 overflow-y-auto overflow-x-visible py-1">
         {entries.map((entry) => {
           const active = activeEntryId === entry.messageId;
           return (
             <button
               key={`${entry.messageId}:${entry.turnIndex}`}
               type="button"
-              className="group pointer-events-auto relative flex h-3 w-7 shrink-0 items-center justify-center rounded-full"
+              className="group pointer-events-auto relative flex h-2.5 w-4 shrink-0 items-center justify-start rounded-full"
               onMouseEnter={(event) => showEntryPreview(entry, event.currentTarget)}
               onMouseLeave={() => setHoveredEntry(undefined)}
               onFocus={(event) => showEntryPreview(entry, event.currentTarget)}
@@ -340,21 +360,22 @@ const ConversationIndexRail: FC<{
                 className={cn(
                   "block rounded-full transition-all",
                   active
-                    ? "h-[3px] w-7 bg-[#00d1bf] shadow-[0_0_10px_rgba(0,209,191,0.65)]"
-                    : "h-[2px] w-2.5 bg-agent-muted/45 group-hover:w-6 group-hover:bg-[#00d1bf]/80"
+                    ? "h-[2px] w-4 bg-[#00d1bf] shadow-[0_0_8px_rgba(0,209,191,0.55)]"
+                    : "h-[2px] w-2.5 bg-agent-muted/45 group-hover:w-4 group-hover:bg-agent-muted/75"
                 )}
               />
             </button>
           );
         })}
       </div>
+      <div className="pointer-events-none h-2 text-[9px] leading-none text-agent-muted/45">⌄</div>
       {hoveredEntry ? (
         <div
-          className="pointer-events-none absolute left-9 z-[60] w-80 -translate-y-1/2 rounded-2xl border border-agent-border bg-agent-panel/95 p-3 text-left text-[12px] text-agent-text shadow-2xl backdrop-blur"
+          className="pointer-events-none absolute left-7 z-[90] w-80 -translate-y-1/2 rounded-2xl border border-agent-border bg-agent-panel/95 p-3 text-left text-[12px] text-agent-text shadow-2xl backdrop-blur"
           style={{ top: hoveredEntry.top }}
         >
           <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-agent-muted">
-            {hoveredEntry.entry.bucketLabel} · #{hoveredEntry.entry.turnIndex}
+            {formatMessageTime(hoveredEntry.entry.createdAt)} · #{hoveredEntry.entry.turnIndex}
           </span>
           <span className="block truncate text-[13px] font-semibold text-agent-text">
             {hoveredEntry.entry.title || "对话片段"}
@@ -471,34 +492,48 @@ const VirtualAgentMessage = memo(function VirtualAgentMessage({
     return <VirtualUserMessage message={message} expanded={expanded} onToggleExpanded={onToggleExpanded} />;
   }
   if (message.role === "assistant") {
+    if (isAgentRuntimePendingMessage(message)) return <VirtualRuntimePendingMessage message={message} />;
     if (!message.content.trim()) return null;
-    if (isRuntimeErrorMessage(message)) return <VirtualRuntimeErrorMessage message={message} />;
+    if (isAgentRuntimeErrorMessage(message)) return <VirtualRuntimeErrorMessage message={message} />;
     return <VirtualAssistantMessage message={message} expanded={expanded} onToggleExpanded={onToggleExpanded} />;
   }
   return null;
 });
 
 
-function isRuntimeErrorMessage(message: AgentMessageRecord) {
-  return message.metadata?.runtimeError === true;
-}
-
-function getMetadataString(metadata: Record<string, unknown>, key: string) {
-  const value = metadata[key];
-  return typeof value === "string" ? value : "";
-}
-
-function getRuntimeErrorSummary(message: AgentMessageRecord) {
-  const detail = getMetadataString(message.metadata, "errorMessage").trim();
-  if (detail) return detail.split("\n")[0] || "Agent 运行失败";
-  const contentLine = message.content.split("\n").map((line) => line.trim()).find((line) => line.startsWith("原因："));
-  return contentLine?.replace(/^原因：/, "").trim() || "Agent 运行失败";
-}
+const VirtualRuntimePendingMessage: FC<{ message: AgentMessageRecord }> = ({ message }) => {
+  const parts = buildAgentRuntimeParts(message);
+  return (
+    <div
+      id={`agent-message-${message.id}`}
+      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] gap-3 px-5 [contain-intrinsic-size:auto_120px] [content-visibility:auto]"
+      data-role="assistant"
+      data-message-id={message.id}
+    >
+      <button type="button" className="relative flex h-8 w-8 shrink-0 items-center justify-center cursor-pointer group/avatar">
+        <img src="/taptap-maker/tap-BM8wfTgR.webp" alt="Bot Avatar" className="h-full w-full rounded-full object-cover shadow-sm ring-1 ring-black/5 dark:ring-white/10 group-hover/avatar:ring-[#00a99a] transition-all" />
+        <div className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover/avatar:opacity-100 transition-opacity flex items-center justify-center text-white">
+          <PencilIcon className="h-3.5 w-3.5" />
+        </div>
+      </button>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
+          <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Assistant</span>
+            <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
+          </div>
+          <span>{formatMessageTime(message.createdAt)}</span>
+        </div>
+        <AgentRuntimeStatusParts parts={parts} />
+      </div>
+    </div>
+  );
+};
 
 const VirtualRuntimeErrorMessage: FC<{ message: AgentMessageRecord }> = ({ message }) => {
   const [expanded, setExpanded] = useState(false);
-  const summary = getRuntimeErrorSummary(message);
-  const rawDetail = getMetadataString(message.metadata, "errorMessage") || message.content;
+  const summary = getAgentRuntimeErrorSummary(message);
+  const rawDetail = getAgentRuntimeErrorDetail(message);
   return (
     <div
       id={`agent-message-${message.id}`}
@@ -506,36 +541,45 @@ const VirtualRuntimeErrorMessage: FC<{ message: AgentMessageRecord }> = ({ messa
       data-role="assistant"
       data-message-id={message.id}
     >
-      <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+      <button type="button" className="relative flex h-8 w-8 shrink-0 items-center justify-center cursor-pointer group/avatar">
         <img
           src="/taptap-maker/tap-BM8wfTgR.webp"
           alt="Bot Avatar"
-          className="h-full w-full rounded-full object-cover"
+          className="h-full w-full rounded-full object-cover shadow-sm ring-1 ring-black/5 dark:ring-white/10 group-hover/avatar:ring-[#00a99a] transition-all"
         />
-      </div>
-      <div className="min-w-0 flex-1 pt-1">
-        <div className="rounded-2xl border border-[#ff6b6b]/25 bg-[#ff4d4f]/10 p-4 text-[#ffd6d6] shadow-sm dark:border-[#ff6b6b]/25 dark:bg-[#ff4d4f]/10">
+        <div className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover/avatar:opacity-100 transition-opacity flex items-center justify-center text-white">
+          <PencilIcon className="h-3.5 w-3.5" />
+        </div>
+      </button>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
+          <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Assistant</span>
+            <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
+          </div>
+          <span>{formatMessageTime(message.createdAt)}</span>
+        </div>
+        <div className="rounded-2xl border border-[#d43f3a]/25 bg-[#fff1f0] p-4 text-[#7a1f1f] shadow-sm dark:border-[#ff6b6b]/25 dark:bg-[#ff4d4f]/10 dark:text-[#ffd6d6]">
           <div className="flex items-start gap-3">
             <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#ff6b6b] shadow-[0_0_10px_rgba(255,107,107,0.6)]" />
             <div className="min-w-0 flex-1">
-              <div className="text-[14px] font-semibold text-[#ffb4b4]">Agent 运行失败</div>
-              <div className="mt-1 break-words text-[13px] leading-5 text-[#ffd6d6]">{summary}</div>
+              <div className="text-[14px] font-semibold text-[#9f2f2f] dark:text-[#ffb4b4]">Agent 运行失败</div>
+              <div className="mt-1 break-words text-[13px] leading-5 text-[#7a1f1f] dark:text-[#ffd6d6]">{summary}</div>
               <button
                 type="button"
-                className="mt-3 rounded-full border border-[#ff6b6b]/25 px-2.5 py-1 text-[12px] font-medium text-[#ffb4b4] transition-colors hover:bg-[#ff6b6b]/10"
+                className="mt-3 rounded-full border border-[#d43f3a]/25 px-2.5 py-1 text-[12px] font-medium text-[#9f2f2f] transition-colors hover:bg-[#d43f3a]/10 dark:border-[#ff6b6b]/25 dark:text-[#ffb4b4] dark:hover:bg-[#ff6b6b]/10"
                 onClick={() => setExpanded((value) => !value)}
               >
                 {expanded ? "收起详情" : "展开详情"}
               </button>
               {expanded ? (
-                <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/25 p-3 text-[12px] leading-5 text-[#ffe2e2] custom-scrollbar">{rawDetail}</pre>
+                <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-white/70 p-3 text-[12px] leading-5 text-[#5f1a1a] custom-scrollbar dark:bg-black/25 dark:text-[#ffe2e2]">{rawDetail}</pre>
               ) : null}
             </div>
           </div>
         </div>
         <VirtualMessageFooter
           content={message.content}
-          createdAt={message.createdAt}
           isLong={false}
           expanded={false}
           onToggleExpanded={() => undefined}
@@ -552,6 +596,7 @@ const VirtualAssistantMessage: FC<{
 }> = ({ message, expanded, onToggleExpanded }) => {
   const isLong = message.content.length > LONG_MESSAGE_TEXT_LENGTH;
   const visibleContent = getVisibleMessageContent(message.content, expanded);
+  const richParts = getAgentRichPartsFromMetadata(message.metadata);
   return (
     <div
       id={`agent-message-${message.id}`}
@@ -559,23 +604,36 @@ const VirtualAssistantMessage: FC<{
       data-role="assistant"
       data-message-id={message.id}
     >
-      <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+      <button type="button" className="relative flex h-8 w-8 shrink-0 items-center justify-center cursor-pointer group/avatar">
         <img
           src="/taptap-maker/tap-BM8wfTgR.webp"
           alt="Bot Avatar"
-          className="h-full w-full rounded-full object-cover"
+          className="h-full w-full rounded-full object-cover shadow-sm ring-1 ring-black/5 dark:ring-white/10 group-hover/avatar:ring-[#00a99a] transition-all"
         />
-      </div>
-      <div className="min-w-0 flex-1 pt-1">
+        <div className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover/avatar:opacity-100 transition-opacity flex items-center justify-center text-white">
+          <PencilIcon className="h-3.5 w-3.5" />
+        </div>
+      </button>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
+          <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Assistant</span>
+            <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
+          </div>
+          <span>{formatMessageTime(message.createdAt)}</span>
+        </div>
         <div className="min-w-0 max-w-full break-words text-[15px] leading-7 text-[#1f2328] dark:text-agent-text">
           <RawMarkdownText>{visibleContent}</RawMarkdownText>
         </div>
+        <AgentRuntimeStatusParts parts={buildAgentRuntimeParts(message)} />
+        <AgentRichParts parts={richParts} />
         <VirtualMessageFooter
           content={message.content}
-          createdAt={message.createdAt}
           isLong={isLong}
           expanded={expanded}
           onToggleExpanded={onToggleExpanded}
+          metadata={message.metadata}
+          isUser={false}
         />
       </div>
     </div>
@@ -592,37 +650,48 @@ const VirtualUserMessage: FC<{
   return (
     <div
       id={`agent-message-${message.id}`}
-      className="group mx-auto grid w-full max-w-[var(--thread-max-width)] grid-cols-[minmax(42px,1fr)_auto] gap-y-1.5 px-5 [contain-intrinsic-size:auto_120px] [content-visibility:auto] [&:where(>*)]:col-start-2"
+      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] justify-end px-5 [contain-intrinsic-size:auto_120px] [content-visibility:auto]"
       data-role="user"
       data-message-id={message.id}
     >
-      <div className="relative col-start-2 min-w-0">
-        <div className="peer relative ml-auto w-fit max-w-[min(520px,80%)] rounded-[18px] rounded-br-[4px] border border-[#a7eae2] bg-gradient-to-br from-[#e6fcf9] to-[#d0f5f1] px-4 py-2 text-[15px] leading-6 text-[#093530] shadow-sm empty:hidden dark:border-white/5 dark:from-[#21242d] dark:to-[#262a35] dark:text-[#f4f6fb]">
-          <div className="min-w-0 max-w-full whitespace-pre-wrap break-words">
+      <div className="relative flex max-w-[min(560px,72%)] min-w-0 flex-col items-end">
+        <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
+          <span>{formatMessageTime(message.createdAt)}</span>
+          <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">You</span>
+            <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
+          </div>
+        </div>
+        <div className="peer relative inline-block max-w-full rounded-[18px] rounded-br-[4px] border border-[#a7eae2] bg-gradient-to-br from-[#e6fcf9] to-[#d0f5f1] px-4 py-2 text-[15px] leading-6 text-[#093530] text-left shadow-sm empty:hidden dark:border-white/5 dark:from-[#21242d] dark:to-[#262a35] dark:text-[#f4f6fb]">
+          <div className="max-w-full whitespace-pre-wrap break-words">
             {visibleContent}
           </div>
         </div>
         <VirtualMessageFooter
           align="right"
           content={message.content}
-          createdAt={message.createdAt}
           isLong={isLong}
           expanded={expanded}
           onToggleExpanded={onToggleExpanded}
+          metadata={message.metadata}
+          isUser={true}
         />
       </div>
     </div>
   );
 };
 
+
+
 const VirtualMessageFooter: FC<{
   content: string;
-  createdAt: string;
   isLong: boolean;
   expanded: boolean;
   align?: "left" | "right";
   onToggleExpanded: () => void;
-}> = ({ content, createdAt, isLong, expanded, align = "left", onToggleExpanded }) => {
+  metadata?: Record<string, unknown>;
+  isUser?: boolean;
+}> = ({ content, isLong, expanded, align = "left", onToggleExpanded, metadata, isUser }) => {
   const [copied, setCopied] = useState(false);
 
   async function copyMessage() {
@@ -632,6 +701,12 @@ const VirtualMessageFooter: FC<{
     window.setTimeout(() => setCopied(false), 1200);
   }
 
+  const modelId = typeof metadata?.modelId === "string" ? metadata.modelId : null;
+  const reasoning = typeof metadata?.reasoningEffort === "string" ? metadata.reasoningEffort : null;
+  const tokens = typeof metadata?.usage === "object" && metadata.usage !== null ? metadata.usage as Record<string, unknown> : null;
+  const inputTokens = typeof tokens?.prompt_tokens === "number" ? tokens.prompt_tokens : null;
+  const outputTokens = typeof tokens?.completion_tokens === "number" ? tokens.completion_tokens : null;
+
   return (
     <div
       className={cn(
@@ -639,18 +714,45 @@ const VirtualMessageFooter: FC<{
         align === "right" ? "justify-end" : "justify-start"
       )}
     >
-      <span>{formatMessageTime(createdAt)}</span>
+      {!isUser && (modelId || reasoning || inputTokens !== null) && (
+        <div className="flex items-center gap-1.5 text-[#656d76] dark:text-[#8a94a6] mr-1">
+          {modelId && <span>{modelId}</span>}
+          {modelId && (reasoning || inputTokens !== null) && <span className="text-black/20 dark:text-white/20">|</span>}
+          {reasoning && <span>思考: {reasoning}</span>}
+          {reasoning && inputTokens !== null && <span className="text-black/20 dark:text-white/20">|</span>}
+          {inputTokens !== null && <span>Tokens: {inputTokens}{outputTokens !== null ? `+${outputTokens}` : ''}</span>}
+        </div>
+      )}
       <button
         type="button"
-        className="rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
+        className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
         onClick={() => void copyMessage()}
       >
+        {copied ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}
         {copied ? "已复制" : "复制"}
       </button>
+      {!isUser && (
+        <button
+          type="button"
+          className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
+        >
+          <RefreshCwIcon className="h-3 w-3" />
+          重试
+        </button>
+      )}
+      {isUser && (
+        <button
+          type="button"
+          className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
+        >
+          <PencilIcon className="h-3 w-3" />
+          编辑
+        </button>
+      )}
       {isLong ? (
         <button
           type="button"
-          className="rounded-full px-2 py-1 font-medium text-[#00a99a] transition-colors hover:bg-[#00d1bf]/10 dark:text-[#00d1bf]"
+          className="flex items-center gap-1 rounded-full px-2 py-1 font-medium text-[#00a99a] transition-colors hover:bg-[#00d1bf]/10 dark:text-[#00d1bf]"
           onClick={onToggleExpanded}
         >
           {expanded ? "收起" : "展开完整内容"}
@@ -661,9 +763,7 @@ const VirtualMessageFooter: FC<{
 };
 
 const RawMarkdownText: FC<{ children: ReactNode }> = ({ children }) => (
-  <div className="min-w-0 max-w-full break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_a]:text-[#008f84] [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-agent-border [&_blockquote]:pl-3 [&_blockquote]:text-agent-muted [&_code]:rounded-md [&_code]:bg-black/5 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.92em] [&_li]:my-1 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-3 [&_pre]:my-3 [&_pre]:max-h-[440px] [&_pre]:overflow-auto [&_pre]:rounded-2xl [&_pre]:bg-[#111318] [&_pre]:p-4 [&_pre]:text-[13px] [&_pre]:leading-6 [&_pre]:text-[#f4f6fb] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-3 [&_table]:block [&_table]:max-w-full [&_table]:overflow-auto [&_td]:border [&_td]:border-agent-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-agent-border [&_th]:px-2 [&_th]:py-1 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-5">
-    <ReactMarkdown remarkPlugins={[remarkGfm]}>{String(children ?? "")}</ReactMarkdown>
-  </div>
+  <AgentMarkdownPart>{String(children ?? "")}</AgentMarkdownPart>
 );
 
 const ThreadMessage: FC = () => {
@@ -682,16 +782,19 @@ const ThreadMessage: FC = () => {
   );
 };
 
-const ThreadScrollToBottom: FC<{ onClick: () => void }> = ({ onClick }) => (
+const ThreadScrollToBottom: FC<{ visible: boolean; onClick: () => void }> = ({ visible, onClick }) => {
+  if (!visible) return null;
+  return (
   <TooltipIconButton
     tooltip="滚动到底部"
     variant="outline"
-    className="absolute -top-14 z-20 self-center !h-10 !w-10 !p-2.5 rounded-full border border-[#00d1bf]/20 bg-[#f4f6fb]/90 text-[#00d1bf] shadow-xl backdrop-blur-xl hover:bg-white hover:text-[#00c6b5] transition-all dark:bg-[#27292f]/80 dark:border-white/10"
+    className="absolute -top-11 right-7 z-20 !h-8 !w-8 rounded-full border border-[#00d1bf]/20 bg-[#f4f6fb]/90 !p-2 text-[#00d1bf] shadow-xl backdrop-blur-xl transition-all hover:bg-white hover:text-[#00c6b5] dark:border-white/10 dark:bg-[#27292f]/80"
     onClick={onClick}
   >
-    <ArrowDownIcon className="h-5 w-5" />
+    <ArrowDownIcon className="h-4 w-4" />
   </TooltipIconButton>
-);
+  );
+};
 
 const ThreadWelcome: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = ({ onOpenWorkspaceTab }) => (
   <div className="pointer-events-none mx-auto flex w-full max-w-[var(--thread-max-width)] flex-col items-center justify-center px-4">
@@ -778,16 +881,15 @@ const ThinkingIndicator: FC<{ activeRunCount: number }> = ({ activeRunCount }) =
 };
 
 type PermissionMode = "ask" | "auto-risk" | "full-access";
-type WorkStatusMode = "readonly" | "ask" | "plan" | "goal" | "learn";
+type WorkStatusMode = "default" | "readonly" | "ask" | "plan" | "goal" | "learn";
 
-type AgentModelId = "gpt-5.5" | "gpt-5.4" | "gpt-5.4-mini" | "gpt-5.3-codex-spark";
-
-const agentModelOptions: Array<{ value: AgentModelId; label: string; description: string }> = [
-  { value: "gpt-5.5", label: "GPT-5.5", description: "复杂编码、长链路修复和深度规划" },
-  { value: "gpt-5.4", label: "GPT-5.4", description: "通用 Agent 工作" },
-  { value: "gpt-5.4-mini", label: "GPT-5.4-Mini", description: "轻量任务和更快响应" },
-  { value: "gpt-5.3-codex-spark", label: "GPT-5.3-Codex-Spark", description: "快速文本迭代" },
-];
+const agentModelMetadata: Record<string, { label: string; description: string }> = {
+  "gpt-5.5": { label: "GPT-5.5", description: "复杂编码、长链路修复和深度规划" },
+  "gpt-5.4": { label: "GPT-5.4", description: "通用 Agent 工作" },
+  "gpt-5.4-mini": { label: "GPT-5.4-Mini", description: "轻量任务和更快响应" },
+  "gpt-5.3-codex": { label: "GPT-5.3-Codex", description: "Codex 兼容模型" },
+  "gpt-5.3-codex-spark": { label: "GPT-5.3-Codex-Spark", description: "快速文本迭代" },
+};
 
 const reasoningEffortOptions: Array<{ value: AgentReasoningEffort; label: string; displayLabel: string; description: string }> = [
   { value: "low", label: "低", displayLabel: "低", description: "更快响应，适合简单改动" },
@@ -808,7 +910,7 @@ const permissionModes: Array<{
 ];
 
 const workStatusModes: Array<{
-  value: WorkStatusMode;
+  value: Exclude<WorkStatusMode, "default">;
   label: string;
   description: string;
   icon: FC<{ className?: string }>;
@@ -820,17 +922,28 @@ const workStatusModes: Array<{
   { value: "learn", label: "学习模式", description: "把项目经验沉淀为可复用知识", icon: BookOpenIcon },
 ];
 
+const defaultWorkStatusMode = {
+  value: "default" as const,
+  label: "默认模式",
+  description: "不指定工作流；完全访问则直接做，否则按批准设置处理",
+  icon: CheckIcon,
+};
+
 const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = ({ onOpenWorkspaceTab }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("full-access");
-  const [workStatusMode, setWorkStatusMode] = useState<WorkStatusMode>("goal");
+  const [workStatusMode, setWorkStatusMode] = useState<WorkStatusMode>("default");
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
   const [workStatusMenuOpen, setWorkStatusMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSettings, setModelSettings] = useState<AgentRuntimeSettings>();
+  const [runtimeModelIds, setRuntimeModelIds] = useState<string[]>([]);
+  const [runtimeModelListError, setRuntimeModelListError] = useState("");
+  const [runtimeModelListLoading, setRuntimeModelListLoading] = useState(false);
   const [modelSettingsBusy, setModelSettingsBusy] = useState(false);
+  const composerControlsRef = useRef<HTMLDivElement | null>(null);
   const selectedPermissionMode = permissionModes.find((mode) => mode.value === permissionMode) ?? permissionModes[0];
-  const selectedWorkStatusMode = workStatusModes.find((mode) => mode.value === workStatusMode) ?? workStatusModes[0];
+  const selectedWorkStatusMode = workStatusModes.find((mode) => mode.value === workStatusMode) ?? defaultWorkStatusMode;
 
   useEffect(() => {
     let cancelled = false;
@@ -844,13 +957,84 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
     };
   }, []);
 
+  useEffect(() => {
+    if (!isExpanded && !permissionMenuOpen && !workStatusMenuOpen && !modelMenuOpen) return;
+    const closeMenusOnOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Node && composerControlsRef.current?.contains(target)) return;
+      setIsExpanded(false);
+      setPermissionMenuOpen(false);
+      setWorkStatusMenuOpen(false);
+      setModelMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeMenusOnOutsidePointerDown, true);
+    return () => document.removeEventListener("pointerdown", closeMenusOnOutsidePointerDown, true);
+  }, [isExpanded, modelMenuOpen, permissionMenuOpen, workStatusMenuOpen]);
+
+  useEffect(() => {
+    if (!modelMenuOpen) return;
+    if (runtimeModelIds.length > 0) return;
+    let cancelled = false;
+    setRuntimeModelListLoading(true);
+    setRuntimeModelListError("");
+    void listAgentRuntimeModels()
+      .then((result) => {
+        if (cancelled) return;
+        if (result.ok) {
+          setRuntimeModelIds(result.models);
+          setRuntimeModelListError("");
+        } else {
+          setRuntimeModelIds([]);
+          setRuntimeModelListError(result.error || "模型列表获取失败");
+        }
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setRuntimeModelIds([]);
+        setRuntimeModelListError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        if (!cancelled) setRuntimeModelListLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [modelMenuOpen, runtimeModelIds.length]);
+
+  async function refreshRuntimeModels(forceRefresh = false) {
+    setRuntimeModelListLoading(true);
+    setRuntimeModelListError("");
+    try {
+      const result = await listAgentRuntimeModels({ forceRefresh });
+      if (result.ok) {
+        setRuntimeModelIds(result.models);
+        setRuntimeModelListError(result.error || "");
+      } else {
+        if (forceRefresh) setRuntimeModelIds([]);
+        setRuntimeModelListError(result.error || "模型列表获取失败");
+      }
+    } catch (error) {
+      if (forceRefresh) setRuntimeModelIds([]);
+      setRuntimeModelListError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRuntimeModelListLoading(false);
+    }
+  }
+
   async function updateModelSettings(input: { modelId?: string; reasoningEffort?: AgentReasoningEffort }) {
     const nextModelId = input.modelId ?? modelSettings?.modelId ?? "gpt-5.5";
     const nextReasoningEffort = input.reasoningEffort ?? modelSettings?.reasoningEffort ?? "high";
+    setModelSettings((current) => ({
+      provider: current?.provider ?? "openai-compatible",
+      apiProtocol: current?.apiProtocol ?? "responses",
+      baseUrl: current?.baseUrl ?? "",
+      modelId: nextModelId,
+      reasoningEffort: nextReasoningEffort,
+      apiKeyConfigured: current?.apiKeyConfigured ?? false
+    }));
     setModelSettingsBusy(true);
     try {
       const result = await saveAgentRuntimeSettings({
-        provider: "codex-cli",
         modelId: nextModelId,
         reasoningEffort: nextReasoningEffort,
       });
@@ -870,7 +1054,7 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
           autoFocus
           aria-label="Agent Message Input"
         />
-        <div className="flex items-center justify-between gap-2 px-4 pb-3">
+        <div ref={composerControlsRef} className="flex items-center justify-between gap-2 px-4 pb-3">
           <div className="flex min-w-0 items-center gap-2">
             <div className="relative flex shrink-0 items-center">
               <TooltipIconButton
@@ -883,9 +1067,8 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
               <AnimatePresence>
                 {isExpanded && (
                   <>
-                    <div className="fixed inset-0 z-40" onClick={() => setIsExpanded(false)} />
                     <motion.div
-                      className="absolute bottom-full left-0 z-50 mb-2 flex w-36 flex-col overflow-hidden rounded-xl border border-black/10 bg-white p-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.12)] dark:border-white/10 dark:bg-[#2b2c30]"
+                      className="absolute bottom-full left-0 z-[10000] mb-2 flex w-36 flex-col overflow-hidden rounded-xl border border-black/10 bg-white p-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.12)] dark:border-white/10 dark:bg-[#2b2c30]"
                       initial={{ opacity: 0, y: 10, scale: 0.95 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 10, scale: 0.95 }}
@@ -939,9 +1122,8 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
               <AnimatePresence>
                 {permissionMenuOpen && (
                   <>
-                    <div className="fixed inset-0 z-40" onClick={() => setPermissionMenuOpen(false)} />
                     <motion.div
-                      className="absolute bottom-full left-0 z-50 mb-2 w-[330px] overflow-hidden rounded-2xl border border-black/10 bg-white p-2 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
+                      className="absolute bottom-full left-0 z-[10000] mb-2 w-[330px] overflow-hidden rounded-2xl border border-black/10 bg-white p-2 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
                       initial={{ opacity: 0, y: 8, scale: 0.97 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 8, scale: 0.97 }}
@@ -973,25 +1155,36 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
                 )}
               </AnimatePresence>
             </div>
+            {workStatusMode !== "default" ? (
             <div className="relative">
-              <button
-                type="button"
-                className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-agent-muted transition-colors hover:bg-black/5 dark:hover:bg-white/5"
-                onClick={() => {
-                  setWorkStatusMenuOpen((open) => !open);
-                  setPermissionMenuOpen(false);
-                  setModelMenuOpen(false);
-                }}
-              >
-                <selectedWorkStatusMode.icon className="h-3.5 w-3.5 shrink-0" />
-                {selectedWorkStatusMode.label}
-              </button>
+              <div className="flex h-7 items-center overflow-hidden rounded-full bg-black/[0.04] text-agent-muted transition-colors hover:bg-black/[0.06] dark:bg-white/[0.06] dark:hover:bg-white/[0.08]">
+                <button
+                  type="button"
+                  className="flex h-full items-center gap-1.5 px-2.5 text-[12px] font-medium"
+                  onClick={() => {
+                    setWorkStatusMenuOpen((open) => !open);
+                    setPermissionMenuOpen(false);
+                    setModelMenuOpen(false);
+                  }}
+                >
+                  <selectedWorkStatusMode.icon className="h-3.5 w-3.5 shrink-0" />
+                  {selectedWorkStatusMode.label}
+                </button>
+                <button
+                  type="button"
+                  className="flex h-full w-6 items-center justify-center border-l border-black/5 text-agent-subtle transition-colors hover:bg-black/5 hover:text-agent-text dark:border-white/5 dark:hover:bg-white/5"
+                  aria-label="恢复默认模式"
+                  title="恢复默认模式"
+                  onClick={() => setWorkStatusMode("default")}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
               <AnimatePresence>
                 {workStatusMenuOpen && (
                   <>
-                    <div className="fixed inset-0 z-40" onClick={() => setWorkStatusMenuOpen(false)} />
                     <motion.div
-                      className="absolute bottom-full left-0 z-50 mb-2 w-[300px] overflow-hidden rounded-2xl border border-black/10 bg-white p-2 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
+                      className="absolute bottom-full left-0 z-[10000] mb-2 max-h-[310px] w-[286px] overflow-hidden rounded-2xl border border-black/10 bg-white p-1.5 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
                       initial={{ opacity: 0, y: 8, scale: 0.97 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 8, scale: 0.97 }}
@@ -1000,35 +1193,42 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
                       <div className="px-3 py-2 text-[12px] font-semibold text-agent-muted">
                         工作状态
                       </div>
-                      {workStatusModes.map((mode) => (
-                        <button
-                          key={mode.value}
-                          type="button"
-                          className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
-                          onClick={() => {
-                            setWorkStatusMode(mode.value);
-                            setWorkStatusMenuOpen(false);
-                          }}
-                        >
-                          <mode.icon className="mt-0.5 h-4 w-4 shrink-0 text-agent-muted" />
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-[13px] font-semibold text-agent-text">{mode.label}</span>
-                            <span className="mt-0.5 block text-[12px] leading-snug text-agent-muted">{mode.description}</span>
-                          </span>
-                          {workStatusMode === mode.value ? <CheckIcon className="mt-1 h-4 w-4 shrink-0 text-[#00d1bf]" /> : null}
-                        </button>
-                      ))}
+                      <div className="custom-scrollbar max-h-[252px] overflow-y-auto pr-1">
+                        {workStatusModes.map((mode) => (
+                          <button
+                            key={mode.value}
+                            type="button"
+                            className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                            onClick={() => {
+                              setWorkStatusMode(mode.value);
+                              setWorkStatusMenuOpen(false);
+                            }}
+                          >
+                            <mode.icon className="mt-0.5 h-4 w-4 shrink-0 text-agent-muted" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-[13px] font-semibold text-agent-text">{mode.label}</span>
+                              <span className="mt-0.5 block text-[12px] leading-snug text-agent-muted">{mode.description}</span>
+                            </span>
+                            {workStatusMode === mode.value ? <CheckIcon className="mt-1 h-4 w-4 shrink-0 text-[#00d1bf]" /> : null}
+                          </button>
+                        ))}
+                      </div>
                     </motion.div>
                   </>
                 )}
               </AnimatePresence>
             </div>
+            ) : null}
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
             <AgentModelMenu
               settings={modelSettings}
               busy={modelSettingsBusy}
+              modelIds={runtimeModelIds}
+              modelListLoading={runtimeModelListLoading}
+              modelListError={runtimeModelListError}
+              onRefreshModels={() => refreshRuntimeModels(true)}
               open={modelMenuOpen}
               onOpenChange={(open) => {
                 setModelMenuOpen(open);
@@ -1064,7 +1264,7 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
 
 function formatModelLabel(modelId?: string) {
   if (!modelId?.trim()) return "GPT-5.5";
-  return agentModelOptions.find((model) => model.value === modelId)?.label ?? modelId.trim();
+  return agentModelMetadata[modelId.trim()]?.label ?? modelId.trim();
 }
 
 function formatCompactModelLabel(modelId?: string) {
@@ -1083,25 +1283,42 @@ function formatReasoningLabel(value?: AgentReasoningEffort) {
 const AgentModelMenu: FC<{
   settings?: AgentRuntimeSettings;
   busy: boolean;
+  modelIds: string[];
+  modelListLoading: boolean;
+  modelListError: string;
+  onRefreshModels: () => void | Promise<void>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSelectModel: (modelId: string) => Promise<void>;
   onSelectReasoningEffort: (reasoningEffort: AgentReasoningEffort) => Promise<void>;
-}> = ({ settings, busy, open, onOpenChange, onSelectModel, onSelectReasoningEffort }) => {
+}> = ({ settings, busy, modelIds, modelListLoading, modelListError, onRefreshModels, open, onOpenChange, onSelectModel, onSelectReasoningEffort }) => {
   const selectedModelId = settings?.modelId?.trim() || "gpt-5.5";
   const selectedReasoningEffort = settings?.reasoningEffort ?? "high";
-  const modelRows = agentModelOptions.some((model) => model.value === selectedModelId)
-    ? agentModelOptions
-    : [{ value: selectedModelId, label: selectedModelId, description: "当前已保存模型" }, ...agentModelOptions];
+  const [reasoningPanelOpen, setReasoningPanelOpen] = useState(false);
+  const modelRows = useMemo(() => {
+    const ids = modelIds.length ? modelIds : [selectedModelId];
+    const uniqueIds = ids.includes(selectedModelId) ? ids : [selectedModelId, ...ids];
+    return uniqueIds.map((modelId) => ({
+      value: modelId,
+      label: formatModelLabel(modelId),
+      description: agentModelMetadata[modelId]?.description ?? "由 /models 接口返回"
+    }));
+  }, [modelIds, selectedModelId]);
 
-  async function selectModel(modelId: string) {
-    await onSelectModel(modelId);
-    onOpenChange(false);
+  function selectModel(modelId: string) {
+    flushSync(() => {
+      onOpenChange(false);
+      setReasoningPanelOpen(false);
+    });
+    void onSelectModel(modelId).catch(() => undefined);
   }
 
-  async function selectReasoningEffort(reasoningEffort: AgentReasoningEffort) {
-    await onSelectReasoningEffort(reasoningEffort);
-    onOpenChange(false);
+  function selectReasoningEffort(reasoningEffort: AgentReasoningEffort) {
+    flushSync(() => {
+      onOpenChange(false);
+      setReasoningPanelOpen(false);
+    });
+    void onSelectReasoningEffort(reasoningEffort).catch(() => undefined);
   }
 
   return (
@@ -1111,10 +1328,13 @@ const AgentModelMenu: FC<{
         className={cn(
           "flex h-7 w-[86px] items-center gap-1 rounded-full border px-2 text-[12px] font-medium transition-colors",
           "border-black/5 bg-gray-50/50 text-agent-muted hover:bg-black/5 hover:text-agent-text dark:border-white/5 dark:bg-[#323337]/50 dark:hover:bg-white/5",
-          open && "border-[#00d1bf]/30 bg-[#00d1bf]/10 text-[#00d1bf]"
+          open && "border-[#00d1bf]/30 bg-[#00d1bf]/10 text-[#00d1bf]",
+          busy && "opacity-80"
         )}
-        disabled={busy}
-        onClick={() => onOpenChange(!open)}
+        onClick={() => {
+          setReasoningPanelOpen(false);
+          onOpenChange(!open);
+        }}
         title={`模型：${formatModelLabel(selectedModelId)}，推理：${formatReasoningLabel(selectedReasoningEffort)}`}
       >
         <span className="min-w-0 flex-1 truncate text-left">{formatCompactModelLabel(selectedModelId)}</span>
@@ -1124,41 +1344,78 @@ const AgentModelMenu: FC<{
       <AnimatePresence>
         {open && (
           <>
-            <div className="fixed inset-0 z-40" onClick={() => onOpenChange(false)} />
             <motion.div
-              className="absolute bottom-full right-0 z-[10000] mb-2 grid w-[254px] grid-cols-[minmax(0,1fr)_76px] gap-2 overflow-hidden rounded-2xl border border-black/10 bg-white p-2 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
+              className="absolute bottom-full right-0 z-[10000] mb-2 flex w-[220px] flex-col overflow-hidden rounded-2xl border border-black/10 bg-white p-1.5 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
               initial={{ opacity: 0, y: 8, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.97 }}
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
             >
-              <div className="min-w-0">
-                <div className="px-2 py-1.5 text-[11px] font-semibold text-agent-muted">模型</div>
-                <div className="max-h-[162px] overflow-y-auto overscroll-contain pr-1 custom-scrollbar">
-                  {modelRows.map((model) => {
-                    const selected = selectedModelId === model.value;
-                    return (
-                      <button
-                        key={model.value}
-                        type="button"
-                        className={cn(
-                          "flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/5",
-                          selected ? "text-[#00a99b] dark:text-[#00d1bf]" : "text-agent-text"
-                        )}
-                        onClick={() => void selectModel(model.value)}
-                        title={`${model.label} · ${model.description}`}
-                      >
-                        <span className="min-w-0 flex-1 truncate">{model.label}</span>
-                        {selected ? <CheckIcon className="h-3.5 w-3.5 shrink-0" /> : null}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold text-agent-muted">
+                <span>{modelIds.length ? "模型" : "当前模型"}</span>
+                <button
+                  type="button"
+                  className="flex h-6 w-6 items-center justify-center rounded-lg text-agent-muted transition-colors hover:bg-black/5 hover:text-agent-text disabled:opacity-60 dark:hover:bg-white/5"
+                  title="刷新模型列表"
+                  disabled={modelListLoading}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRefreshModels();
+                  }}
+                >
+                  <RefreshCwIcon className={cn("h-3.5 w-3.5", modelListLoading && "animate-spin")} />
+                </button>
               </div>
-
-              <div className="min-w-0 border-l border-black/10 pl-2 dark:border-white/10">
-                <div className="px-1 py-1.5 text-[11px] font-semibold text-agent-muted">思考</div>
-                <div className="grid gap-1">
+              <div className="scrollbar-none max-h-[230px] overflow-y-auto pb-1">
+                {modelListError ? (
+                  <div className="mx-1 mb-1 rounded-xl border border-[#ff6b6b]/20 bg-[#ff4d4f]/10 px-2.5 py-2 text-[12px] leading-5 text-[#ffb4b4]">
+                    {modelListError}
+                  </div>
+                ) : null}
+                {modelRows.map((model) => {
+                  const selected = selectedModelId === model.value;
+                  return (
+                    <button
+                      key={model.value}
+                      type="button"
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded-xl px-2.5 py-2.5 text-left text-[13px] transition-colors hover:bg-black/5 dark:hover:bg-white/5",
+                        selected ? "text-[#00a99b] dark:text-[#00d1bf]" : "text-agent-text"
+                      )}
+                      onMouseEnter={() => setReasoningPanelOpen(false)}
+                      onFocus={() => setReasoningPanelOpen(false)}
+                      onClick={() => selectModel(model.value)}
+                      title={`${model.label} · ${model.description}`}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{model.label}</span>
+                      {selected ? <CheckIcon className="h-3.5 w-3.5 shrink-0" /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="border-t border-black/10 pt-1 dark:border-white/10">
+                <button
+                  type="button"
+                  className="flex h-9 w-full items-center gap-2 rounded-xl px-2.5 text-left text-[12px] text-agent-muted transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
+                  onMouseEnter={() => setReasoningPanelOpen(true)}
+                  onFocus={() => setReasoningPanelOpen(true)}
+                  onClick={() => setReasoningPanelOpen((value) => !value)}
+                >
+                  <span className="min-w-0 flex-1">思考程度</span>
+                  <span className="shrink-0 font-medium text-agent-text">{formatReasoningLabel(selectedReasoningEffort)}</span>
+                  <ChevronLeftIcon className="h-3.5 w-3.5 shrink-0 text-agent-subtle" />
+                </button>
+              </div>
+            </motion.div>
+            <AnimatePresence>
+              {reasoningPanelOpen ? (
+                <motion.div
+                  className="absolute bottom-full right-[228px] z-[10001] mb-2 w-[108px] overflow-hidden rounded-2xl border border-black/10 bg-white p-1.5 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
+                  initial={{ opacity: 0, x: 8, y: 8, scale: 0.97 }}
+                  animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: 8, y: 8, scale: 0.97 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 28 }}
+                >
                   {reasoningEffortOptions.map((option) => {
                     const selected = selectedReasoningEffort === option.value;
                     return (
@@ -1166,20 +1423,20 @@ const AgentModelMenu: FC<{
                         key={option.value}
                         type="button"
                         className={cn(
-                          "flex w-full items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-black/5 dark:hover:bg-white/5",
-                          selected ? "bg-[#00d1bf]/10 text-[#00a99b] dark:text-[#00d1bf]" : "text-agent-text"
+                          "flex w-full items-center gap-2 rounded-xl px-2.5 py-2.5 text-left text-[13px] transition-colors hover:bg-black/5 dark:hover:bg-white/5",
+                          selected ? "text-[#00a99b] dark:text-[#00d1bf]" : "text-agent-text"
                         )}
-                        onClick={() => void selectReasoningEffort(option.value)}
+                        onClick={() => selectReasoningEffort(option.value)}
                         title={option.description}
                       >
-                        <span className="truncate">{option.displayLabel}</span>
+                        <span className="min-w-0 flex-1 truncate">{option.displayLabel}</span>
                         {selected ? <CheckIcon className="h-3.5 w-3.5 shrink-0" /> : null}
                       </button>
                     );
                   })}
-                </div>
-              </div>
-            </motion.div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </>
         )}
       </AnimatePresence>

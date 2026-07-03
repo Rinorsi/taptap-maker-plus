@@ -112,6 +112,10 @@ const agentRuntimeProjectSchema = z.object({
   projectId: z.string().min(1).optional()
 });
 
+const agentRuntimeModelsSchema = z.object({
+  forceRefresh: z.boolean().optional()
+});
+
 function pageStateFromQuery(query: z.infer<typeof agentContextQuerySchema>) {
   const page = {
     activeTab: query.activeTab,
@@ -159,7 +163,11 @@ export function registerAgentRoutes(app: FastifyInstance) {
     return { settings: saveAgentRuntimeSettings(parsed.data), status: await getAgentRuntimeStatus() };
   });
 
-  app.post("/api/agent/runtime/models", async () => ({ result: await listOpenAiCompatibleModels() }));
+  app.post<{ Body: unknown }>("/api/agent/runtime/models", async (request, reply) => {
+    const parsed = agentRuntimeModelsSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    return { result: await listOpenAiCompatibleModels({ forceRefresh: parsed.data.forceRefresh }) };
+  });
 
   app.post("/api/agent/runtime/test-first-byte", async () => ({ result: await testOpenAiCompatibleFirstByte() }));
 

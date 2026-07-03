@@ -1,6 +1,12 @@
+import { useEffect, useState } from "react";
 import type { AgentActionPreviewRecord, AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
 import type { AgentWorkspaceTab } from "../types";
 import { AssistantUiChatSurface } from "./AssistantUiChatSurface";
+import { AgentDebugConversationGallery } from "./AgentDebugConversationGallery";
+
+function readDebugGalleryEnabled() {
+  return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("agentUiDebug") === "1";
+}
 
 export function AgentChatPanel({
   projectId,
@@ -44,6 +50,26 @@ export function AgentChatPanel({
   showWelcome: boolean;
   onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
 }) {
+  const [debugGalleryEnabled, setDebugGalleryEnabled] = useState(readDebugGalleryEnabled);
+
+  useEffect(() => {
+    const syncDebugGalleryEnabled = () => setDebugGalleryEnabled(readDebugGalleryEnabled());
+    window.addEventListener("popstate", syncDebugGalleryEnabled);
+    window.addEventListener("taptap:agent-ui-debug-change", syncDebugGalleryEnabled);
+    return () => {
+      window.removeEventListener("popstate", syncDebugGalleryEnabled);
+      window.removeEventListener("taptap:agent-ui-debug-change", syncDebugGalleryEnabled);
+    };
+  }, []);
+
+  if (debugGalleryEnabled) {
+    return (
+      <aside className="relative flex h-full min-h-0 flex-col bg-transparent">
+        <AgentDebugConversationGallery />
+      </aside>
+    );
+  }
+
   return (
     <aside className="flex h-full min-h-0 flex-col bg-transparent relative">
       <div className="min-h-0 flex-1 overflow-hidden relative">

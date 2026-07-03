@@ -1,4 +1,4 @@
-import { Archive, Calendar, Check, Search, MessageSquare, AtSign, ChevronLeft, ChevronRight, FolderOpen, Loader2, Pencil, Plus, X } from "lucide-react";
+import { Archive, Bug, Calendar, Check, Search, MessageSquare, AtSign, ChevronLeft, ChevronRight, FolderOpen, Loader2, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { ComponentType } from "react";
 import type { AgentSessionRecord } from "../api";
@@ -51,14 +51,29 @@ export function AgentSessionSidebar({
     setEditingTitle("");
   }
 
-  function submitRename(sessionId: string) {
+  async function submitRename(sessionId: string) {
     const title = editingTitle.trim();
     if (!title) {
       cancelRename();
       return;
     }
     cancelRename();
-    void Promise.resolve(onRenameSession(sessionId, title));
+    setBusySessionId(sessionId);
+    setBusyAction("rename");
+    try {
+      await onRenameSession(sessionId, title);
+    } finally {
+      setBusySessionId(undefined);
+      setBusyAction(undefined);
+    }
+  }
+
+
+  function openDebugGallery() {
+    const url = new URL(window.location.href);
+    url.searchParams.set("agentUiDebug", "1");
+    window.history.pushState(null, "", url);
+    window.dispatchEvent(new Event("taptap:agent-ui-debug-change"));
   }
 
   async function submitArchive(sessionId: string) {
@@ -91,6 +106,7 @@ export function AgentSessionSidebar({
         <SidebarItem icon={Search} label="搜索" badge="待接入" collapsed={collapsed} disabled />
         <SidebarItem icon={Calendar} label="已安排" badge="待接入" collapsed={collapsed} disabled />
         <SidebarItem icon={AtSign} label="插件" badge="待接入" collapsed={collapsed} disabled />
+        <SidebarItem icon={Bug} label="UI调试" badge="debug" collapsed={collapsed} onClick={openDebugGallery} />
       </div>
 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -172,7 +188,7 @@ export function AgentSessionSidebar({
                           onChange={(event) => setEditingTitle(event.target.value)}
                           onClick={(event) => event.stopPropagation()}
                           onKeyDown={(event) => {
-                            if (event.key === "Enter") submitRename(session.id);
+                            if (event.key === "Enter") void submitRename(session.id);
                             if (event.key === "Escape") cancelRename();
                           }}
                           className="min-w-0 flex-1 rounded-control border border-black/10 bg-white px-2 py-1 text-[13px] font-medium text-[#111827] shadow-inner outline-none placeholder:text-[#8b8f97] focus:border-agent-accent dark:border-white/10 dark:bg-[#15161a] dark:text-agent-text"
@@ -180,7 +196,7 @@ export function AgentSessionSidebar({
                         />
                         <button
                           type="button"
-                          onClick={() => submitRename(session.id)}
+                          onClick={() => void submitRename(session.id)}
                           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-agent-muted hover:bg-black/5 hover:text-agent-text dark:hover:bg-agent-panel"
                           title="保存名称"
                         >
@@ -205,7 +221,7 @@ export function AgentSessionSidebar({
                           {session.title}
                         </button>
                         <span className="shrink-0 text-[10px] text-agent-subtle group-hover/session:hidden">
-                          {formatShortTime(session.updatedAt)}
+                          {busySessionId === session.id && busyAction === "rename" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : formatShortTime(session.updatedAt)}
                         </span>
                         <span className="hidden shrink-0 items-center gap-0.5 group-hover/session:flex">
                           <button

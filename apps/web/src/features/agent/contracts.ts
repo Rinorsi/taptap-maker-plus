@@ -345,6 +345,9 @@ export type AgentModelListResult = {
   models: string[];
   baseUrl: string;
   checkedAt: string;
+  cached?: boolean;
+  stale?: boolean;
+  cacheUpdatedAt?: string;
   error?: string;
 };
 

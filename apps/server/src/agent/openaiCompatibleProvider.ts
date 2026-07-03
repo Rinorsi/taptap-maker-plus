@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import type { AgentMessageRecord } from "../types.js";
+import { getAppSetting, setAppSetting } from "../lib/db.js";
 import { compressAgentContext, serializeCompressedAgentContext } from "./contextCompressor.js";
 import type { AgentProjectInstruction } from "./agentInstructionLoader.js";
 import { getMissingOpenAiCompatibleFields, getOpenAiCompatibleConfig } from "./agentRuntimeSettings.js";
@@ -9,9 +10,11 @@ import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 
 const REQUEST_TIMEOUT_MS = 60_000;
 const FIRST_BYTE_TIMEOUT_MS = 45_000;
+const MODEL_LIST_TIMEOUT_MS = 10_000;
 const RESPONSES_SUFFIX = "/responses";
 const CHAT_COMPLETIONS_SUFFIX = "/chat/completions";
 const MODELS_SUFFIX = "/models";
+const MODEL_LIST_CACHE_SETTING = "taptap.agent.model.modelListCache";
 
 type ChatMessage = {
   role: "system" | "user" | "assistant";
@@ -38,6 +41,12 @@ type ResponsesApiResponse = {
     }>;
   }>;
   error?: { message?: unknown };
+};
+
+type CachedModelList = {
+  baseUrl: string;
+  models: string[];
+  checkedAt: string;
 };
 
 function normalizeBaseUrl(baseUrl: string) {
@@ -71,7 +80,15 @@ function responseErrorText(status: number, statusText: string, body: string) {
   } catch {
     // keep raw body below
   }
+  const htmlTitle = extractHtmlTitle(body);
+  if (htmlTitle) return `${status} ${statusText}: ${htmlTitle}`;
   return `${status} ${statusText}: ${body.slice(0, 500)}`;
+}
+
+function extractHtmlTitle(body: string) {
+  if (!/^\s*(?:<!doctype\s+html|<html[\s>])/i.test(body)) return "";
+  const match = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  return match?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240) ?? "HTML error response";
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number) {
@@ -84,24 +101,52 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
   }
 }
 
-export async function listOpenAiCompatibleModels(): Promise<AgentModelListResult> {
+function readModelListCache(baseUrl: string): CachedModelList | undefined {
+  const raw = getAppSetting(MODEL_LIST_CACHE_SETTING);
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedModelList>;
+    const normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+    if (parsed.baseUrl !== normalizedBaseUrl) return undefined;
+    if (!Array.isArray(parsed.models) || !parsed.models.every((model) => typeof model === "string")) return undefined;
+    if (typeof parsed.checkedAt !== "string") return undefined;
+    return { baseUrl: parsed.baseUrl, models: parsed.models, checkedAt: parsed.checkedAt };
+  } catch {
+    return undefined;
+  }
+}
+
+function writeModelListCache(cache: CachedModelList) {
+  setAppSetting(MODEL_LIST_CACHE_SETTING, JSON.stringify(cache));
+}
+
+export async function listOpenAiCompatibleModels(input: { forceRefresh?: boolean } = {}): Promise<AgentModelListResult> {
   const cfg = getOpenAiCompatibleConfig();
   const checkedAt = new Date().toISOString();
+  const normalizedBaseUrl = normalizeBaseUrl(cfg.baseUrl);
+  const cached = readModelListCache(cfg.baseUrl);
+  if (cached && !input.forceRefresh) {
+    return { ok: true, models: cached.models, baseUrl: cfg.baseUrl, checkedAt, cached: true, cacheUpdatedAt: cached.checkedAt };
+  }
   const missing = getMissingOpenAiCompatibleFields().filter((item) => !item.includes("模型 ID"));
   if (missing.length) {
+    if (cached) return { ok: true, models: cached.models, baseUrl: cfg.baseUrl, checkedAt, cached: true, stale: true, cacheUpdatedAt: cached.checkedAt, error: `缺少配置：${missing.join("、")}` };
     return { ok: false, models: [], baseUrl: cfg.baseUrl, checkedAt, error: `缺少配置：${missing.join("、")}` };
   }
   try {
-    const response = await fetchWithTimeout(modelsUrl(cfg.baseUrl), { method: "GET", headers: authHeaders(cfg.apiKey) }, REQUEST_TIMEOUT_MS);
+    const response = await fetchWithTimeout(modelsUrl(cfg.baseUrl), { method: "GET", headers: authHeaders(cfg.apiKey) }, MODEL_LIST_TIMEOUT_MS);
     const text = await response.text();
     if (!response.ok) {
+      if (cached) return { ok: true, models: cached.models, baseUrl: cfg.baseUrl, checkedAt, cached: true, stale: true, cacheUpdatedAt: cached.checkedAt, error: responseErrorText(response.status, response.statusText, text) };
       return { ok: false, models: [], baseUrl: cfg.baseUrl, checkedAt, error: responseErrorText(response.status, response.statusText, text) };
     }
     const parsed = JSON.parse(text) as { data?: Array<{ id?: unknown }>; models?: Array<{ id?: unknown }>; };
     const rows = Array.isArray(parsed.data) ? parsed.data : Array.isArray(parsed.models) ? parsed.models : [];
     const models = rows.map((item) => item.id).filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+    writeModelListCache({ baseUrl: normalizedBaseUrl, models, checkedAt });
     return { ok: true, models, baseUrl: cfg.baseUrl, checkedAt };
   } catch (error) {
+    if (cached) return { ok: true, models: cached.models, baseUrl: cfg.baseUrl, checkedAt, cached: true, stale: true, cacheUpdatedAt: cached.checkedAt, error: error instanceof Error ? error.message : String(error) };
     return { ok: false, models: [], baseUrl: cfg.baseUrl, checkedAt, error: error instanceof Error ? error.message : String(error) };
   }
 }

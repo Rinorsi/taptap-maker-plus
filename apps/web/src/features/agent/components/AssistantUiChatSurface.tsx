@@ -1,9 +1,8 @@
 import {
   AssistantRuntimeProvider,
-  type ChatModelAdapter,
-  type ThreadMessage,
+  type AppendMessage,
   type ThreadMessageLike,
-  useLocalRuntime
+  useExternalStoreRuntime
 } from "@assistant-ui/react";
 import { useMemo } from "react";
 import type { AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
@@ -43,30 +42,18 @@ export function AssistantUiChatSurface({
   showWelcome: boolean;
   onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
 }) {
-  const initialMessages = useMemo(() => toAssistantUiMessages(messages), [messages]);
-  const adapter = useMemo<ChatModelAdapter>(() => ({
-    async *run(options) {
-      const latestUserText = readLatestUserText(options.messages);
-      if (!latestUserText) {
-        yield { content: [{ type: "text", text: "没有读取到用户输入。" }] };
-        return;
-      }
-      
-      try {
-        await onSendMessage(latestUserText);
-      } catch (e) {
-        yield { content: [{ type: "text", text: `发送失败: ${e instanceof Error ? e.message : String(e)}` }] };
-        return;
-      }
-      
+  const externalMessages = useMemo(() => toAssistantUiMessages(messages), [messages]);
+  const runtime = useExternalStoreRuntime<ThreadMessageLike>({
+    messages: externalMessages,
+    setMessages: () => undefined,
+    isRunning: activeRunCount > 0,
+    onNew: async (message: AppendMessage) => {
+      const text = readAppendMessageText(message);
+      if (!text) throw new Error("没有读取到用户输入。");
+      await onSendMessage(text);
       await onSynced();
-      // the actual response will be populated when onSynced updates the messages state
-      // but we need to yield something to finish the run, assistant-ui handles external state updates gracefully
-    }
-  }), [onSendMessage, onSynced]);
-  const runtime = useLocalRuntime(adapter, {
-    initialMessages,
-    unstable_enableMessageQueue: true
+    },
+    convertMessage: (message) => message
   });
 
   return (
@@ -112,14 +99,9 @@ function toAssistantUiMessages(messages: AgentMessageRecord[]): ThreadMessageLik
   return result;
 }
 
-function readLatestUserText(messages: readonly ThreadMessage[]) {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message.role !== "user") continue;
-    return message.content
-      .map((part) => (part.type === "text" ? part.text : ""))
-      .join("\n")
-      .trim();
-  }
-  return "";
+function readAppendMessageText(message: AppendMessage) {
+  return message.content
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("\n")
+    .trim();
 }

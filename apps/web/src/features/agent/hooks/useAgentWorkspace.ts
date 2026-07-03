@@ -202,14 +202,21 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     setDraft("");
     setSending(true);
     setError("");
+    let targetSessionId = activeSession?.id;
+    const optimisticSessionId = targetSessionId ?? createOptimisticSessionId();
+    const optimisticMessage = createOptimisticUserMessage(optimisticSessionId, content, project?.id);
+    const optimisticAssistantMessage = createOptimisticAssistantRuntimeMessage(optimisticSessionId, project?.id);
+    setMessages((current) => mergeMessages(current, [optimisticMessage, optimisticAssistantMessage]));
+    setMessagePage((current) => appendOptimisticMessagePage(appendOptimisticMessagePage(current, optimisticMessage), optimisticAssistantMessage));
     try {
-      let targetSessionId = activeSession?.id;
       if (!targetSessionId) {
         const created = await createAgentSession({
           title: project?.name ? `${project.name} Agent 会话` : "新 Agent 会话",
           projectId: project?.id
         });
         targetSessionId = created.session.id;
+        setActiveSession(created.session);
+        setSessions((items) => items.some((item) => item.id === created.session.id) ? items : [created.session, ...items]);
       }
       const result = await sendAgentMessage(targetSessionId, { content, projectId: project?.id, page });
       if (result.session) setActiveSession(result.session);
@@ -234,7 +241,9 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
       setCompressedContext(compressed.compressedContext);
       setCompressedContextSnapshotId(compressed.sourceSnapshotId);
     } catch (caught) {
-      setDraft(content);
+      const errorMessage = createOptimisticRuntimeErrorMessage(targetSessionId ?? optimisticSessionId, caught, project?.id);
+      setMessages((current) => mergeMessages(current.filter((message) => message.id !== optimisticAssistantMessage.id), [errorMessage]));
+      setMessagePage((current) => appendOptimisticMessagePage(removeOptimisticMessagePage(current, optimisticAssistantMessage.id), errorMessage));
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setSending(false);
@@ -418,4 +427,104 @@ function mergeMessages(...groups: AgentMessageRecord[][]) {
     if (byDate !== 0) return byDate;
     return a.id.localeCompare(b.id);
   });
+}
+
+function createOptimisticUserMessage(sessionId: string, content: string, projectId?: string): AgentMessageRecord {
+  const createdAt = new Date().toISOString();
+  const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return {
+    id: `optimistic:user:${id}`,
+    sessionId,
+    role: "user",
+    content,
+    createdAt,
+    metadata: {
+      optimistic: true,
+      projectId
+    }
+  };
+}
+
+
+function createOptimisticAssistantRuntimeMessage(sessionId: string, projectId?: string): AgentMessageRecord {
+  const createdAt = new Date().toISOString();
+  const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return {
+    id: `optimistic:assistant:runtime:${id}`,
+    sessionId,
+    role: "assistant",
+    content: "",
+    createdAt,
+    metadata: {
+      optimistic: true,
+      runtimeStatus: "running",
+      runtimeStage: "Agent 正在思考和执行",
+      runtimeProvider: "codex-cli",
+      projectId
+    }
+  };
+}
+
+function createOptimisticRuntimeErrorMessage(sessionId: string, error: unknown, projectId?: string): AgentMessageRecord {
+  const createdAt = new Date().toISOString();
+  const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  return {
+    id: `optimistic:assistant:error:${id}`,
+    sessionId,
+    role: "assistant",
+    content: [
+      "这次 Agent 运行失败了。",
+      "",
+      `原因：${errorMessage || "未知错误"}`,
+      "",
+      "可以调整模型/思考程度后重试。"
+    ].join("\n"),
+    createdAt,
+    metadata: {
+      optimistic: true,
+      runtimeError: true,
+      errorMessage,
+      runtimeStatus: "failed",
+      projectId
+    }
+  };
+}
+
+function createOptimisticSessionId() {
+  const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `optimistic:session:${id}`;
+}
+
+function appendOptimisticMessagePage(page: AgentMessagePage | undefined, message: AgentMessageRecord): AgentMessagePage | undefined {
+  if (!page) return undefined;
+  const messages = mergeMessages(page.messages, [message]);
+  const newestCursor = { id: message.id, createdAt: message.createdAt };
+  return {
+    ...page,
+    messages,
+    total: page.total + 1,
+    hasMoreAfter: false,
+    newestCursor
+  };
+}
+
+function removeOptimisticMessagePage(page: AgentMessagePage | undefined, messageId: string): AgentMessagePage | undefined {
+  if (!page) return undefined;
+  const messages = page.messages.filter((message) => message.id !== messageId);
+  const newest = messages[messages.length - 1];
+  return {
+    ...page,
+    messages,
+    total: Math.max(0, page.total - (messages.length === page.messages.length ? 0 : 1)),
+    newestCursor: newest ? { id: newest.id, createdAt: newest.createdAt } : undefined
+  };
 }

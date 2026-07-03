@@ -27,6 +27,13 @@ import {
   UploadIcon,
   FileUpIcon,
   FolderUpIcon,
+  HandIcon,
+  ShieldCheckIcon,
+  TargetIcon,
+  EyeIcon,
+  ClipboardListIcon,
+  BookOpenIcon,
+  MessageCircleQuestionIcon,
 } from "lucide-react";
 import { useState, type FC } from "react";
 import { Button } from "../../../components/ui/Button";
@@ -192,8 +199,41 @@ const ThinkingIndicator: FC<{ activeRunCount: number }> = ({ activeRunCount }) =
   );
 };
 
+type PermissionMode = "ask" | "auto-risk" | "full-access";
+type WorkStatusMode = "readonly" | "ask" | "plan" | "goal" | "learn";
+
+const permissionModes: Array<{
+  value: PermissionMode;
+  label: string;
+  description: string;
+  icon: FC<{ className?: string }>;
+}> = [
+  { value: "ask", label: "请求批准", description: "编辑外部文件和使用互联网时始终询问", icon: HandIcon },
+  { value: "auto-risk", label: "替我批准", description: "仅对检测到的风险操作请求批准", icon: ShieldCheckIcon },
+  { value: "full-access", label: "完全访问权限", description: "在项目沙箱内默认完全访问", icon: ShieldCheckIcon },
+];
+
+const workStatusModes: Array<{
+  value: WorkStatusMode;
+  label: string;
+  description: string;
+  icon: FC<{ className?: string }>;
+}> = [
+  { value: "readonly", label: "只读模式", description: "只分析和回答，不主动修改文件", icon: EyeIcon },
+  { value: "ask", label: "询问模式", description: "围绕你的建议给出 A/B/C/D 选项", icon: MessageCircleQuestionIcon },
+  { value: "plan", label: "计划模式", description: "先拆计划和验收点，再等待执行确认", icon: ClipboardListIcon },
+  { value: "goal", label: "目标模式", description: "持续推进一个明确目标直到完成", icon: TargetIcon },
+  { value: "learn", label: "学习模式", description: "把项目经验沉淀为可复用知识", icon: BookOpenIcon },
+];
+
 const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = ({ onOpenWorkspaceTab }) => {
   const [isExpanded, setIsExpanded] = useState(false);
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>("full-access");
+  const [workStatusMode, setWorkStatusMode] = useState<WorkStatusMode>("goal");
+  const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
+  const [workStatusMenuOpen, setWorkStatusMenuOpen] = useState(false);
+  const selectedPermissionMode = permissionModes.find((mode) => mode.value === permissionMode) ?? permissionModes[0];
+  const selectedWorkStatusMode = workStatusModes.find((mode) => mode.value === workStatusMode) ?? workStatusModes[0];
 
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col px-4">
@@ -253,17 +293,109 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
                 )}
               </AnimatePresence>
             </div>
-            <div className="flex h-7 items-center gap-1.5 rounded-full border border-black/5 bg-gray-50/50 px-2.5 text-[12px] font-medium text-agent-muted dark:border-white/5 dark:bg-[#323337]/50">
-              <span className="flex h-1.5 w-1.5 rounded-full bg-[#00d1bf]"></span>
-              TapTap Engine
+            <div className="relative">
+              <button
+                type="button"
+                className={cn(
+                  "flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-colors",
+                  permissionMode === "full-access"
+                    ? "border-[#ff7a2f]/20 bg-[#ff7a2f]/10 text-[#ff7a2f] hover:bg-[#ff7a2f]/15"
+                    : "border-black/5 bg-gray-50/50 text-agent-muted hover:bg-black/5 dark:border-white/5 dark:bg-[#323337]/50 dark:hover:bg-white/5"
+                )}
+                onClick={() => {
+                  setPermissionMenuOpen((open) => !open);
+                  setWorkStatusMenuOpen(false);
+                }}
+              >
+                <selectedPermissionMode.icon className="h-3.5 w-3.5 shrink-0" />
+                {selectedPermissionMode.label}
+              </button>
+              <AnimatePresence>
+                {permissionMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setPermissionMenuOpen(false)} />
+                    <motion.div
+                      className="absolute bottom-full left-0 z-50 mb-2 w-[330px] overflow-hidden rounded-2xl border border-black/10 bg-white p-2 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
+                      initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 8, scale: 0.97 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 28 }}
+                    >
+                      <div className="px-3 py-2 text-[12px] font-semibold text-agent-muted">
+                        应如何批准 Agent 操作？
+                      </div>
+                      {permissionModes.map((mode) => (
+                        <button
+                          key={mode.value}
+                          type="button"
+                          className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                          onClick={() => {
+                            setPermissionMode(mode.value);
+                            setPermissionMenuOpen(false);
+                          }}
+                        >
+                          <mode.icon className="mt-0.5 h-4 w-4 shrink-0 text-agent-muted" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[13px] font-semibold text-agent-text">{mode.label}</span>
+                            <span className="mt-0.5 block text-[12px] leading-snug text-agent-muted">{mode.description}</span>
+                          </span>
+                          {permissionMode === mode.value ? <CheckIcon className="mt-1 h-4 w-4 shrink-0 text-[#ff7a2f]" /> : null}
+                        </button>
+                      ))}
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
             </div>
-            <button
-              className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-agent-muted transition-colors hover:bg-black/5 dark:hover:bg-white/5"
-              onClick={() => onOpenWorkspaceTab("files")}
-            >
-              <FolderUpIcon className="h-3.5 w-3.5 shrink-0" />
-              工作区已连接
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium text-agent-muted transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                onClick={() => {
+                  setWorkStatusMenuOpen((open) => !open);
+                  setPermissionMenuOpen(false);
+                }}
+              >
+                <selectedWorkStatusMode.icon className="h-3.5 w-3.5 shrink-0" />
+                {selectedWorkStatusMode.label}
+              </button>
+              <AnimatePresence>
+                {workStatusMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setWorkStatusMenuOpen(false)} />
+                    <motion.div
+                      className="absolute bottom-full left-0 z-50 mb-2 w-[300px] overflow-hidden rounded-2xl border border-black/10 bg-white p-2 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
+                      initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 8, scale: 0.97 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 28 }}
+                    >
+                      <div className="px-3 py-2 text-[12px] font-semibold text-agent-muted">
+                        工作状态
+                      </div>
+                      {workStatusModes.map((mode) => (
+                        <button
+                          key={mode.value}
+                          type="button"
+                          className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                          onClick={() => {
+                            setWorkStatusMode(mode.value);
+                            setWorkStatusMenuOpen(false);
+                          }}
+                        >
+                          <mode.icon className="mt-0.5 h-4 w-4 shrink-0 text-agent-muted" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[13px] font-semibold text-agent-text">{mode.label}</span>
+                            <span className="mt-0.5 block text-[12px] leading-snug text-agent-muted">{mode.description}</span>
+                          </span>
+                          {workStatusMode === mode.value ? <CheckIcon className="mt-1 h-4 w-4 shrink-0 text-[#00d1bf]" /> : null}
+                        </button>
+                      ))}
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center">
@@ -416,3 +548,4 @@ const BranchPicker: FC<BranchPickerPrimitive.Root.Props> = ({ className, ...rest
     </BranchPickerPrimitive.Next>
   </BranchPickerPrimitive.Root>
 );
+

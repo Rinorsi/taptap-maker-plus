@@ -20,6 +20,7 @@ import { CanvasAssetsSettingsSection } from "./sections/CanvasAssetsSettingsSect
 import { GeneralSettingsSection } from "./sections/GeneralSettingsSection";
 import { GameDevelopmentSettingsSection } from "./sections/GameDevelopmentSettingsSection";
 import { GenerationDefaultsSettingsSection } from "./sections/GenerationDefaultsSettingsSection";
+import { ModelIntegrationSettingsSection } from "./sections/ModelIntegrationSettingsSection";
 import { ProjectWorkspaceSettingsSection } from "./sections/ProjectWorkspaceSettingsSection";
 import { RuntimeSettingsSection } from "./sections/RuntimeSettingsSection";
 import { ShortcutsSettingsSection } from "./sections/ShortcutsSettingsSection";
@@ -165,6 +166,7 @@ export function SettingsView({
             <CanvasAssetsSettingsSection prefs={prefs} setPref={setPref} />
             <TasksNotificationsSettingsSection prefs={prefs} setPref={setPref} />
             <GameDevelopmentSettingsSection prefs={prefs} setPref={setPref} />
+            <ModelIntegrationSettingsSection project={project} />
             <RuntimeSettingsSection
               prefs={prefs}
               setPref={setPref}
@@ -200,3 +202,6 @@ export function SettingsView({
     </section>
   );
 }
+
+
+

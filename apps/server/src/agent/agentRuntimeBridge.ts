@@ -1,0 +1,20 @@
+import type { AgentContextSnapshot, AgentMessageRecord } from "../types.js";
+import { loadAgentProjectInstruction } from "./agentInstructionLoader.js";
+import { getAgentRuntimeSettings } from "./agentRuntimeSettings.js";
+import type { AgentRuntimeReply } from "./agentRuntimeTypes.js";
+import { runCodexCliChat } from "./codexRuntimeBridge.js";
+import { runOpenAiCompatibleChat } from "./openaiCompatibleProvider.js";
+
+export async function runAgentRuntime(input: {
+  context: AgentContextSnapshot;
+  messages: AgentMessageRecord[];
+  projectId?: string;
+}): Promise<AgentRuntimeReply> {
+  const settings = getAgentRuntimeSettings();
+  const instruction = loadAgentProjectInstruction(input.projectId ?? input.context.project?.id);
+  const payload = { context: input.context, messages: input.messages, instruction };
+  if (settings.provider === "codex-cli") {
+    return runCodexCliChat(payload);
+  }
+  return runOpenAiCompatibleChat(payload);
+}

@@ -13,7 +13,13 @@ import type {
   AgentTerminalSnapshotCommandId,
   CompressedAgentContext,
   PiAgentRuntimeStatus,
-  AgentMessageRecord
+  AgentMessageRecord,
+  AgentRuntimeApiProtocol,
+  AgentRuntimeStatus,
+  AgentRuntimeSettings,
+  AgentRuntimeSettingsUpdate,
+  AgentModelListResult,
+  AgentFirstByteTestResult
 } from "./contracts";
 
 export type {
@@ -23,6 +29,7 @@ export type {
   AgentContextSnapshot,
   AgentContextSnapshotRecord,
   AgentMessageRecord,
+  AgentRuntimeApiProtocol,
   AgentGitDiffSnapshot,
   AgentGitDiffScope,
   AgentMode,
@@ -33,7 +40,12 @@ export type {
   AgentTerminalSnapshot,
   AgentTerminalSnapshotCommandId,
   CompressedAgentContext,
-  PiAgentRuntimeStatus
+  PiAgentRuntimeStatus,
+  AgentRuntimeStatus,
+  AgentRuntimeSettings,
+  AgentRuntimeSettingsUpdate,
+  AgentModelListResult,
+  AgentFirstByteTestResult
 } from "./contracts";
 
 type AgentSessionDetailResponse = Omit<AgentControlSurfaceResponse, "sessions" | "activeSession"> & { session: AgentSessionRecord };
@@ -179,3 +191,58 @@ export async function getAgentGitDiffSnapshot(input: { scope?: AgentGitDiffScope
   );
   return data.snapshot;
 }
+
+export async function getAgentRuntimeStatus(projectId?: string): Promise<AgentRuntimeStatus> {
+  const params = new URLSearchParams();
+  if (projectId) params.set("projectId", projectId);
+  const data = await json<{ status: AgentRuntimeStatus }>(await apiFetch(`/api/agent/runtime/status${params.toString() ? `?${params.toString()}` : ""}`));
+  return data.status;
+}
+
+export async function checkAgentRuntime(projectId?: string): Promise<AgentRuntimeStatus> {
+  const data = await json<{ status: AgentRuntimeStatus }>(await apiFetch("/api/agent/runtime/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ projectId })
+  }));
+  return data.status;
+}
+
+export async function getAgentRuntimeSettings(): Promise<AgentRuntimeSettings> {
+  const data = await json<{ settings: AgentRuntimeSettings }>(await apiFetch("/api/agent/runtime/settings"));
+  return data.settings;
+}
+
+export async function saveAgentRuntimeSettings(input: AgentRuntimeSettingsUpdate): Promise<{ settings: AgentRuntimeSettings; status: AgentRuntimeStatus }> {
+  return json<{ settings: AgentRuntimeSettings; status: AgentRuntimeStatus }>(await apiFetch("/api/agent/runtime/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input)
+  }));
+}
+
+export async function listAgentRuntimeModels(): Promise<AgentModelListResult> {
+  const data = await json<{ result: AgentModelListResult }>(await apiFetch("/api/agent/runtime/models", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}"
+  }));
+  return data.result;
+}
+
+export async function testAgentRuntimeFirstByte(): Promise<AgentFirstByteTestResult> {
+  const data = await json<{ result: AgentFirstByteTestResult }>(await apiFetch("/api/agent/runtime/test-first-byte", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{}"
+  }));
+  return data.result;
+}
+
+export async function setupAgentCodexRuntime(): Promise<{ result: { ok: boolean; command: string; stdout: string; stderr: string; exitCode?: number }; status: AgentRuntimeStatus }> {
+  return json<{ result: { ok: boolean; command: string; stdout: string; stderr: string; exitCode?: number }; status: AgentRuntimeStatus }>(await apiFetch("/api/agent/runtime/open-setup", { method: "POST" }));
+}
+
+
+
+

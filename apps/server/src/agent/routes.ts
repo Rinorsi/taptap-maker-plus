@@ -16,6 +16,10 @@ import {
   startAgentSession
 } from "./sessionStore.js";
 import { runAgentTerminalSnapshot } from "./terminalSnapshot.js";
+import { getAgentRuntimeSettings, saveAgentRuntimeSettings } from "./agentRuntimeSettings.js";
+import { getAgentRuntimeStatus } from "./agentRuntimeStatus.js";
+import { listOpenAiCompatibleModels, testOpenAiCompatibleFirstByte } from "./openaiCompatibleProvider.js";
+import { setupBundledCodexCli } from "./codexRuntimeBridge.js";
 
 const agentContextQuerySchema = z.object({
   projectId: z.string().min(1).optional(),
@@ -79,6 +83,18 @@ const agentActionCreateSchema = z.object({
   projectId: z.string().min(1).optional(),
   args: z.record(z.string(), z.unknown()).optional()
 });
+const agentRuntimeSettingsSchema = z.object({
+  provider: z.enum(["openai-compatible", "codex-cli"]).optional(),
+  apiProtocol: z.enum(["responses", "chat-completions"]).optional(),
+  baseUrl: z.string().max(1000).optional(),
+  modelId: z.string().max(240).optional(),
+  apiKey: z.string().max(4000).optional(),
+  clearApiKey: z.boolean().optional()
+});
+
+const agentRuntimeProjectSchema = z.object({
+  projectId: z.string().min(1).optional()
+});
 
 function pageStateFromQuery(query: z.infer<typeof agentContextQuerySchema>) {
   const page = {
@@ -107,6 +123,31 @@ export function registerAgentRoutes(app: FastifyInstance) {
     return { context: buildAgentContext({ projectId: parsed.data.projectId, page: pageStateFromQuery(parsed.data) }) };
   });
 
+  app.get<{ Querystring: unknown }>("/api/agent/runtime/status", async (request, reply) => {
+    const parsed = agentRuntimeProjectSchema.safeParse(request.query ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    return { status: await getAgentRuntimeStatus(parsed.data.projectId) };
+  });
+
+  app.post<{ Body: unknown }>("/api/agent/runtime/check", async (request, reply) => {
+    const parsed = agentRuntimeProjectSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    return { status: await getAgentRuntimeStatus(parsed.data.projectId) };
+  });
+
+  app.get("/api/agent/runtime/settings", async () => ({ settings: getAgentRuntimeSettings() }));
+
+  app.put<{ Body: unknown }>("/api/agent/runtime/settings", async (request, reply) => {
+    const parsed = agentRuntimeSettingsSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    return { settings: saveAgentRuntimeSettings(parsed.data), status: await getAgentRuntimeStatus() };
+  });
+
+  app.post("/api/agent/runtime/models", async () => ({ result: await listOpenAiCompatibleModels() }));
+
+  app.post("/api/agent/runtime/test-first-byte", async () => ({ result: await testOpenAiCompatibleFirstByte() }));
+
+  app.post("/api/agent/runtime/open-setup", async () => ({ result: await setupBundledCodexCli(), status: await getAgentRuntimeStatus() }));
   app.get("/api/agent/sessions", async () => getAgentControlSurface());
 
   app.post<{ Body: unknown }>("/api/agent/sessions", async (request, reply) => {
@@ -116,7 +157,7 @@ export function registerAgentRoutes(app: FastifyInstance) {
   });
 
   app.get<{ Params: { sessionId: string } }>("/api/agent/sessions/:sessionId", async (request, reply) => {
-    const result = readAgentSession(request.params.sessionId);
+    const result = await readAgentSession(request.params.sessionId);
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
     return result;
   });
@@ -124,7 +165,7 @@ export function registerAgentRoutes(app: FastifyInstance) {
   app.patch<{ Params: { sessionId: string }; Body: unknown }>("/api/agent/sessions/:sessionId", async (request, reply) => {
     const parsed = agentSessionUpdateSchema.safeParse(request.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
-    const result = reviseAgentSession({ id: request.params.sessionId, ...parsed.data });
+    const result = await reviseAgentSession({ id: request.params.sessionId, ...parsed.data });
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
     return result;
   });
@@ -132,11 +173,11 @@ export function registerAgentRoutes(app: FastifyInstance) {
   app.delete<{ Params: { sessionId: string } }>("/api/agent/sessions/:sessionId", async (request, reply) => {
     const session = removeAgentSession(request.params.sessionId);
     if (!session) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
-    return { ok: true, session, ...getAgentControlSurface() };
+    return { ok: true, session, ...await getAgentControlSurface() };
   });
 
   app.get<{ Params: { sessionId: string } }>("/api/agent/sessions/:sessionId/messages", async (request, reply) => {
-    const result = readAgentSession(request.params.sessionId);
+    const result = await readAgentSession(request.params.sessionId);
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
     return { messages: result.messages };
   });
@@ -151,18 +192,18 @@ export function registerAgentRoutes(app: FastifyInstance) {
       page: parsed.data.page
     });
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
-    const session = readAgentSession(request.params.sessionId);
+    const session = await readAgentSession(request.params.sessionId);
     return { ...result, session: session?.session, messages: session?.messages ?? [], pi: session?.pi };
   });
 
   app.get<{ Params: { sessionId: string } }>("/api/agent/sessions/:sessionId/context-snapshots", async (request, reply) => {
-    const result = readAgentSession(request.params.sessionId);
+    const result = await readAgentSession(request.params.sessionId);
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
     return { contextSnapshots: result.contextSnapshots };
   });
 
   app.get<{ Params: { sessionId: string } }>("/api/agent/sessions/:sessionId/action-previews", async (request, reply) => {
-    const result = readAgentSession(request.params.sessionId);
+    const result = await readAgentSession(request.params.sessionId);
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
     return { actionPreviews: result.actionPreviews };
   });
@@ -170,7 +211,7 @@ export function registerAgentRoutes(app: FastifyInstance) {
   app.post<{ Params: { sessionId: string }; Body: unknown }>("/api/agent/sessions/:sessionId/action-previews", async (request, reply) => {
     const parsed = agentActionCreateSchema.safeParse(request.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
-    const result = createAgentSessionAction({
+    const result = await createAgentSessionAction({
       sessionId: request.params.sessionId,
       actionKind: parsed.data.actionKind,
       projectId: parsed.data.projectId,
@@ -183,7 +224,7 @@ export function registerAgentRoutes(app: FastifyInstance) {
   app.post<{ Params: { sessionId: string; previewId: string }; Body: unknown }>("/api/agent/sessions/:sessionId/action-previews/:previewId/decision", async (request, reply) => {
     const parsed = agentActionDecisionSchema.safeParse(request.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
-    const result = decideAgentSessionActionPreview({
+    const result = await decideAgentSessionActionPreview({
       sessionId: request.params.sessionId,
       previewId: request.params.previewId,
       decision: parsed.data.decision,
@@ -242,3 +283,5 @@ export function registerAgentRoutes(app: FastifyInstance) {
     }
   });
 }
+
+

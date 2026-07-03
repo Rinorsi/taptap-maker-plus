@@ -220,3 +220,69 @@ export type AgentGitDiffSnapshot = {
   stderr: string;
   durationMs: number;
 };
+
+export type AgentRuntimeProvider = "openai-compatible" | "codex-cli";
+export type AgentRuntimeApiProtocol = "responses" | "chat-completions";
+
+export type AgentRuntimeSettings = {
+  provider: AgentRuntimeProvider;
+  apiProtocol: AgentRuntimeApiProtocol;
+  baseUrl: string;
+  modelId: string;
+  apiKeyConfigured: boolean;
+};
+
+export type AgentRuntimeSettingsUpdate = {
+  provider?: AgentRuntimeProvider;
+  apiProtocol?: AgentRuntimeApiProtocol;
+  baseUrl?: string;
+  modelId?: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+};
+
+export type AgentRuntimeStatus = {
+  selectedProvider: AgentRuntimeProvider;
+  ready: boolean;
+  openaiCompatible: {
+    configured: boolean;
+    apiProtocol: AgentRuntimeApiProtocol;
+    baseUrl?: string;
+    modelId?: string;
+    apiKeyConfigured: boolean;
+  };
+  codex: {
+    cliAvailable: boolean;
+    authDetected: boolean;
+    command?: string;
+    version?: string;
+    setupRequired: boolean;
+    lastError?: string;
+  };
+  project: {
+    projectId?: string;
+    rootPath?: string;
+    agentsMdPath?: string;
+    agentsMdDetected: boolean;
+  };
+  checkedAt: string;
+};
+
+export type AgentModelListResult = {
+  ok: boolean;
+  models: string[];
+  baseUrl: string;
+  checkedAt: string;
+  error?: string;
+};
+
+export type AgentFirstByteTestResult = {
+  ok: boolean;
+  firstByteMs?: number;
+  status?: number;
+  statusText?: string;
+  modelId: string;
+  baseUrl: string;
+  checkedAt: string;
+  error?: string;
+};

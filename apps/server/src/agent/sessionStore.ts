@@ -14,27 +14,36 @@ import {
 import { createAgentSessionActionPreview, executeAgentSessionActionPreview, type AgentActionKind } from "./actionExecutor.js";
 import { buildAgentContext, type BuildAgentContextInput } from "./contextBuilder.js";
 import { compressAgentContext } from "./contextCompressor.js";
-import { getPiAgentRuntimeStatus } from "./piRuntimeBridge.js";
+import { getAgentRuntimeStatus } from "./agentRuntimeStatus.js";
+import { runAgentRuntime } from "./agentRuntimeBridge.js";
 import type { AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
 
-const DEFAULT_ASSISTANT_REPLY = [
-  "已收到。Pi Runtime Bridge 还未接入真实 Agent 后端，本阶段只会整理上下文并生成可审查的动作预览。",
-  "工作区上下文已经刷新；涉及文件变更、命令执行或外部探测时，会先进入动作预览。"
-].join("\n");
-
-export function getAgentControlSurface() {
-  const sessions = listAgentSessions();
+function toCompatPiStatus(connected: boolean) {
   return {
-    sessions,
-    activeSession: sessions[0],
-    messages: sessions[0] ? listAgentMessages(sessions[0].id) : [],
-    contextSnapshots: sessions[0] ? listAgentContextSnapshots(sessions[0].id) : [],
-    actionPreviews: sessions[0] ? listAgentActionPreviews(sessions[0].id) : [],
-    pi: getPiAgentRuntimeStatus()
+    connected,
+    integrationMode: "rpc" as const,
+    packageName: "@openai/codex",
+    sdkPreferred: false,
+    rpcFallbackAvailable: true
   };
 }
 
-export function startAgentSession(input: { title?: string; mode?: AgentMode; projectId?: string }) {
+export async function getAgentControlSurface() {
+  const sessions = listAgentSessions();
+  const activeSession = sessions[0];
+  const runtime = await getAgentRuntimeStatus(activeSession?.projectId);
+  return {
+    sessions,
+    activeSession,
+    messages: activeSession ? listAgentMessages(activeSession.id) : [],
+    contextSnapshots: activeSession ? listAgentContextSnapshots(activeSession.id) : [],
+    actionPreviews: activeSession ? listAgentActionPreviews(activeSession.id) : [],
+    runtime,
+    pi: toCompatPiStatus(runtime.ready)
+  };
+}
+
+export async function startAgentSession(input: { title?: string; mode?: AgentMode; projectId?: string }) {
   const session = createAgentSession(input);
   addAgentMessage({
     sessionId: session.id,
@@ -47,11 +56,12 @@ export function startAgentSession(input: { title?: string; mode?: AgentMode; pro
     messages: listAgentMessages(session.id),
     contextSnapshots: listAgentContextSnapshots(session.id),
     actionPreviews: listAgentActionPreviews(session.id),
-    pi: getPiAgentRuntimeStatus()
+    runtime: await getAgentRuntimeStatus(session.projectId),
+    pi: toCompatPiStatus(false)
   };
 }
 
-export function readAgentSession(sessionId: string) {
+export async function readAgentSession(sessionId: string) {
   const session = getAgentSession(sessionId);
   if (!session) return undefined;
   return {
@@ -59,7 +69,8 @@ export function readAgentSession(sessionId: string) {
     messages: listAgentMessages(session.id),
     contextSnapshots: listAgentContextSnapshots(session.id),
     actionPreviews: listAgentActionPreviews(session.id),
-    pi: getPiAgentRuntimeStatus()
+    runtime: await getAgentRuntimeStatus(session.projectId),
+    pi: toCompatPiStatus(false)
   };
 }
 
@@ -74,7 +85,7 @@ export function readCompressedAgentContext(sessionId: string) {
   };
 }
 
-export function reviseAgentSession(input: { id: string; title?: string; mode?: AgentMode; projectId?: string | null }) {
+export async function reviseAgentSession(input: { id: string; title?: string; mode?: AgentMode; projectId?: string | null }) {
   const session = updateAgentSession(input);
   if (!session) return undefined;
   return readAgentSession(session.id);
@@ -84,7 +95,7 @@ export function removeAgentSession(sessionId: string) {
   return archiveAgentSession(sessionId);
 }
 
-export function decideAgentSessionActionPreview(input: {
+export async function decideAgentSessionActionPreview(input: {
   sessionId: string;
   previewId: string;
   decision: "approved" | "rejected";
@@ -111,7 +122,7 @@ export function decideAgentSessionActionPreview(input: {
   return readAgentSession(input.sessionId);
 }
 
-export function createAgentSessionAction(input: {
+export async function createAgentSessionAction(input: {
   sessionId: string;
   actionKind: AgentActionKind;
   projectId?: string;
@@ -188,17 +199,22 @@ export async function appendUserAgentMessage(input: {
       counts: snapshot.counts
     }
   });
-  const piStatus = getPiAgentRuntimeStatus();
+  const runtimeReply = await runAgentRuntime({
+    context: snapshot,
+    messages: listAgentMessages(session.id),
+    projectId: snapshot.project?.id ?? input.projectId ?? session.projectId
+  });
   const assistantMessage = addAgentMessage({
     sessionId: session.id,
     role: "assistant",
-    content: DEFAULT_ASSISTANT_REPLY,
+    content: runtimeReply.content,
     contextSnapshotId: contextRecord.id,
     metadata: {
-      runtime: "pi-not-connected",
-      requiresApprovalBeforeExecution: true,
-      pi: piStatus
+      ...runtimeReply.metadata,
+      requiresApprovalBeforeExecution: session.mode !== "execute"
     }
   });
   return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
 }
+
+

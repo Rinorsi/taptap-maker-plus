@@ -30,6 +30,7 @@ const requiredNativeRuntimeFiles = [
 ];
 
 const defaultMakerPackage = "@taptap/maker";
+const defaultCodexPackage = "@openai/codex";
 
 function run(command, args) {
   const usesCmdShim = process.platform === "win32" && command === "npm";
@@ -112,9 +113,46 @@ function prepareMakerNpmCacheSeed() {
     throw new Error(`Failed to seed bundled ${defaultMakerPackage} npm cache${details ? `\n${details}` : ""}`);
   }
 
-  const packageJsonPath = findMakerPackageJson(seededCacheRoot);
+  const packageJsonPath = findPackageJson(seededCacheRoot, defaultMakerPackage);
   if (!packageJsonPath) {
     throw new Error(`Seeded npm cache does not contain ${defaultMakerPackage}`);
+  }
+  return packageJsonPath;
+}
+
+function prepareCodexNpmCacheSeed() {
+  const seededCacheRoot = path.join(outputRoot, "data", "npm-cache");
+  fs.mkdirSync(seededCacheRoot, { recursive: true });
+  const npmCommand = process.platform === "win32" ? path.join(outputRoot, "node-runtime", "npm.cmd") : path.join(outputRoot, "node-runtime", "npm");
+  const npmArgs = [
+    "exec",
+    "--yes",
+    "--package",
+    defaultCodexPackage,
+    "--",
+    "codex",
+    "--version"
+  ];
+  const executable = process.platform === "win32" ? "cmd.exe" : npmCommand;
+  const spawnArgs = process.platform === "win32" ? ["/d", "/s", "/c", npmCommand, ...npmArgs] : npmArgs;
+  const result = spawnSync(executable, spawnArgs, {
+    cwd: outputRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      npm_config_cache: seededCacheRoot,
+      NPM_CONFIG_CACHE: seededCacheRoot
+    }
+  });
+  if (result.status !== 0) {
+    const details = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+    throw new Error(`Failed to seed bundled ${defaultCodexPackage} npm cache${details ? `\n${details}` : ""}`);
+  }
+
+  const packageJsonPath = findPackageJson(seededCacheRoot, defaultCodexPackage);
+  if (!packageJsonPath) {
+    throw new Error(`Seeded npm cache does not contain ${defaultCodexPackage}`);
   }
   return packageJsonPath;
 }
@@ -129,12 +167,13 @@ function runBundledRuntimeCommand(commandPath, args) {
   return run(executable, spawnArgs);
 }
 
-function writeDesktopRuntimeManifest(seededMakerPackageJson, dependencyCount) {
+function writeDesktopRuntimeManifest(seededMakerPackageJson, seededCodexPackageJson, dependencyCount) {
   const nodeRuntimeRoot = path.join(outputRoot, "node-runtime");
   const nodeCommand = path.join(nodeRuntimeRoot, process.platform === "win32" ? "node.exe" : "node");
   const npmCommand = path.join(nodeRuntimeRoot, process.platform === "win32" ? "npm.cmd" : "npm");
   const npxCommand = path.join(nodeRuntimeRoot, process.platform === "win32" ? "npx.cmd" : "npx");
   const makerPackage = readJson(seededMakerPackageJson);
+  const codexPackage = readJson(seededCodexPackageJson);
   const manifest = {
     generatedAt: new Date().toISOString(),
     nodeRuntime: {
@@ -150,6 +189,12 @@ function writeDesktopRuntimeManifest(seededMakerPackageJson, dependencyCount) {
       version: makerPackage.version,
       packageJson: path.relative(outputRoot, seededMakerPackageJson).replaceAll(path.sep, "/")
     },
+    codexPackage: {
+      name: codexPackage.name,
+      version: codexPackage.version,
+      packageJson: path.relative(outputRoot, seededCodexPackageJson).replaceAll(path.sep, "/"),
+      command: "node-runtime/npm.cmd exec --offline --yes --package @openai/codex -- codex"
+    },
     npmCache: "data/npm-cache",
     productionDependencyCount: dependencyCount
   };
@@ -158,7 +203,7 @@ function writeDesktopRuntimeManifest(seededMakerPackageJson, dependencyCount) {
   return manifestPath;
 }
 
-function findMakerPackageJson(cacheRoot) {
+function findPackageJson(cacheRoot, packageName) {
   const npxRoot = path.join(cacheRoot, "_npx");
   if (!fs.existsSync(npxRoot)) return undefined;
   const stack = [npxRoot];
@@ -174,7 +219,7 @@ function findMakerPackageJson(cacheRoot) {
       if (!entry.isFile() || entry.name !== "package.json") continue;
       try {
         const parsed = readJson(entryPath);
-        if (parsed.name === defaultMakerPackage) return entryPath;
+        if (parsed.name === packageName) return entryPath;
       } catch {
         continue;
       }
@@ -211,6 +256,7 @@ for (const relativePath of requiredRuntimePaths) {
 copyBundledNodeRuntime();
 writeDiagnosticsCommand();
 const seededMakerPackageJson = prepareMakerNpmCacheSeed();
+const seededCodexPackageJson = prepareCodexNpmCacheSeed();
 
 const bundledReadOnlyPaths = [];
 const skippedReadOnlyPaths = [];
@@ -239,8 +285,9 @@ for (const relativePath of requiredNativeRuntimeFiles) {
   }
 }
 
-const runtimeManifest = writeDesktopRuntimeManifest(seededMakerPackageJson, dependencyPaths.length);
+const runtimeManifest = writeDesktopRuntimeManifest(seededMakerPackageJson, seededCodexPackageJson, dependencyPaths.length);
 const seededMakerPackageVersion = readJson(seededMakerPackageJson).version;
+const seededCodexPackageVersion = readJson(seededCodexPackageJson).version;
 
 console.log(JSON.stringify({
   ok: true,
@@ -249,8 +296,13 @@ console.log(JSON.stringify({
   seededNpmCache: path.relative(workspaceRoot, path.join(outputRoot, "data", "npm-cache")).replaceAll(path.sep, "/"),
   seededMakerPackageJson: path.relative(workspaceRoot, seededMakerPackageJson).replaceAll(path.sep, "/"),
   seededMakerPackageVersion,
+  seededCodexPackageJson: path.relative(workspaceRoot, seededCodexPackageJson).replaceAll(path.sep, "/"),
+  seededCodexPackageVersion,
   runtimeManifest: path.relative(workspaceRoot, runtimeManifest).replaceAll(path.sep, "/"),
   dependencies: dependencyPaths.length,
   bundledReadOnlyPaths,
   skippedReadOnlyPaths
 }, null, 2));
+
+
+

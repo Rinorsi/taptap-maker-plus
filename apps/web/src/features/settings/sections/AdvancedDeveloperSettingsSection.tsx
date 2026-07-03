@@ -1,7 +1,7 @@
-import { Bell, Bot, Bug, CheckCircle2, Download, MonitorCog, Shield, Terminal, Trash2 } from "lucide-react";
+import { Bell, Bug, CheckCircle2, Download, MonitorCog, Shield, Terminal, Trash2 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import type { SettingsPreferences } from "../preferences";
-import { PreferenceNote, SectionHeader, SegmentedSetting, SettingContainer, SettingsGroup, SwitchSetting } from "../settingsUi";
+import { SectionHeader, SegmentedSetting, SettingContainer, SettingsGroup, SwitchSetting, PreferenceNote } from "../settingsUi";
 
 export type DiagnosticExportState = {
   status: "idle" | "working" | "done" | "error";
@@ -44,27 +44,9 @@ export function AdvancedDeveloperSettingsSection({
 }) {
   return (
     <div id="settings-advanced" className="scroll-mt-12 flex flex-col gap-6">
-      <SectionHeader title="高级" icon={<Bug />} description="诊断日志、开发者功能，以及未接入的高级配置入口。" />
+      <SectionHeader title="高级" icon={<Bug />} description="诊断日志、开发者功能与实验性开关。" />
 
       <div className="pointer-events-none flex flex-col gap-6 opacity-60 grayscale">
-        <SectionHeader title="个性化" icon={<Bot />} badge="未接入" description="AI 智能助手的偏好与自定义指令。" />
-        <SettingsGroup>
-          <PreferenceNote text="这里还没有接入真实模型配置；下面只保留后续 UI 形态。" />
-          <SegmentedSetting
-            label="默认模型偏好"
-            value="gpt-5-4"
-            options={[
-              { label: "GPT-5.4", value: "gpt-5-4" },
-              { label: "Claude Sonnet 4.5", value: "claude-sonnet-4-5" },
-            ]}
-            onChange={() => {}}
-          />
-          <SwitchSetting label="自动附加项目上下文" checked={true} onChange={() => {}} />
-          <SettingContainer label="自定义指令" description="助手生成代码和思考时的基础规则">
-            <Button variant="outline" size="sm">编辑规则 (0)</Button>
-          </SettingContainer>
-        </SettingsGroup>
-
         <SectionHeader title="浏览器" icon={<MonitorCog />} badge="未接入" description="内置 Chromium 浏览器设置。" />
         <SettingsGroup>
           <PreferenceNote text="当前没有可用配置入口；下面的开关不会生效。" />
@@ -93,20 +75,10 @@ export function AdvancedDeveloperSettingsSection({
           }
         >
           <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onCheckDesktopResources}
-              disabled={diagnosticExportState.status === "working"}
-            >
+            <Button variant="outline" size="sm" onClick={onCheckDesktopResources} disabled={diagnosticExportState.status === "working"}>
               <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> 检查安装资源
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onExportLogs}
-              disabled={diagnosticExportState.status === "working"}
-            >
+            <Button variant="outline" size="sm" onClick={onExportLogs} disabled={diagnosticExportState.status === "working"}>
               <Download className="mr-1 h-3.5 w-3.5" />
               {diagnosticExportState.status === "working" ? "处理中" : "导出诊断包"}
             </Button>
@@ -134,43 +106,20 @@ export function AdvancedDeveloperSettingsSection({
         <>
           <SectionHeader title="开发者" icon={<Bug />} description="供开发者或高级用户使用的实验性功能。" />
           <SettingsGroup>
-            <SwitchSetting
-              label="启用开发者模式"
-              description="开启后将记录更详尽的系统级调试日志"
-              checked={developerMode}
-              onChange={setDeveloperModeEnabled}
-            />
+            <SwitchSetting label="启用开发者模式" description="开启后将记录更详尽的系统级调试日志" checked={developerMode} onChange={setDeveloperModeEnabled} />
             <SettingContainer label="Chromium DevTools" description="开启内置浏览器及前端环境的检查器">
               <Button variant="outline" size="sm" onClick={onOpenDesktopDevtools}>
-                <Terminal className="mr-1 h-3.5 w-3.5" />
-                Open Devtools
+                <Terminal className="mr-1 h-3.5 w-3.5" /> Open Devtools
               </Button>
             </SettingContainer>
             <SettingContainer
               label={<span className="text-red-500">重置软件为初始状态</span>}
-              description={
-                <span>
-                  清空桌面端保存的项目列表、选中项目、任务/资产索引和设置偏好，并停止当前 MCP 运行时。不删除 Maker 项目目录，不清 npm-cache，不改 AI client 配置。
-                  {resetInitialStateNotice ? ` ${resetInitialStateNotice}` : ""}
-                </span>
-              }
+              description={<span>清空桌面端保存的项目列表、选中项目、任务/资产索引和设置偏好，并停止当前 MCP 运行时。不删除 Maker 项目目录，不清 npm-cache，不改 AI client 配置。{resetInitialStateNotice ? ` ${resetInitialStateNotice}` : ""}</span>}
             >
               <div className="flex flex-wrap justify-end gap-2">
-                <input
-                  value={resetInitialStateText}
-                  onChange={(event) => setResetInitialStateText(event.target.value)}
-                  placeholder="输入：重置软件"
-                  className="h-9 w-[180px] rounded-control border border-border bg-surface-app px-3 text-[12px] text-text outline-none focus:border-red-500"
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={onResetInitialState}
-                  disabled={resetInitialStateText !== "重置软件"}
-                  className="hover:border-red-500 hover:text-red-500"
-                >
-                  <Trash2 className="mr-1 h-3.5 w-3.5" />
-                  确认重置
+                <input value={resetInitialStateText} onChange={(event) => setResetInitialStateText(event.target.value)} placeholder="输入：重置软件" className="h-9 w-[180px] rounded-control border border-border bg-surface-app px-3 text-[12px] text-text outline-none focus:border-red-500" />
+                <Button variant="outline" size="sm" onClick={onResetInitialState} disabled={resetInitialStateText !== "重置软件"} className="hover:border-red-500 hover:text-red-500">
+                  <Trash2 className="mr-1 h-3.5 w-3.5" /> 确认重置
                 </Button>
               </div>
             </SettingContainer>

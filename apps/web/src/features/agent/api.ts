@@ -15,11 +15,15 @@ import type {
   PiAgentRuntimeStatus,
   AgentMessageRecord,
   AgentRuntimeApiProtocol,
+  AgentReasoningEffort,
   AgentRuntimeStatus,
   AgentRuntimeSettings,
   AgentRuntimeSettingsUpdate,
   AgentModelListResult,
-  AgentFirstByteTestResult
+  AgentFirstByteTestResult,
+  AgentMessageCursor,
+  AgentMessageIndex,
+  AgentMessagePage
 } from "./contracts";
 
 export type {
@@ -29,7 +33,14 @@ export type {
   AgentContextSnapshot,
   AgentContextSnapshotRecord,
   AgentMessageRecord,
+  AgentMessageCursor,
+  AgentMessageIndex,
+  AgentMessageIndexEntry,
+  AgentMessagePage,
+  AgentMessagePageDirection,
+  AgentMessageSegmentSummary,
   AgentRuntimeApiProtocol,
+  AgentReasoningEffort,
   AgentGitDiffSnapshot,
   AgentGitDiffScope,
   AgentMode,
@@ -49,6 +60,14 @@ export type {
 } from "./contracts";
 
 type AgentSessionDetailResponse = Omit<AgentControlSurfaceResponse, "sessions" | "activeSession"> & { session: AgentSessionRecord };
+
+export type AgentMessagesQuery = {
+  limit?: number;
+  before?: AgentMessageCursor;
+  after?: AgentMessageCursor;
+  anchorMessageId?: string;
+  turnIndex?: number;
+};
 
 export async function getAgentContext(projectId?: string, page?: AgentPageState): Promise<AgentContextSnapshot> {
   const params = new URLSearchParams();
@@ -86,6 +105,35 @@ export async function getAgentSession(sessionId: string): Promise<AgentSessionDe
   );
 }
 
+export async function getAgentMessages(sessionId: string, query: AgentMessagesQuery = {}): Promise<AgentMessagePage> {
+  const params = new URLSearchParams();
+  if (query.limit !== undefined) params.set("limit", String(query.limit));
+  if (query.before) {
+    params.set("beforeCreatedAt", query.before.createdAt);
+    params.set("beforeId", query.before.id);
+  }
+  if (query.after) {
+    params.set("afterCreatedAt", query.after.createdAt);
+    params.set("afterId", query.after.id);
+  }
+  if (query.anchorMessageId) params.set("anchorMessageId", query.anchorMessageId);
+  if (query.turnIndex !== undefined) params.set("turnIndex", String(query.turnIndex));
+  const suffix = params.toString();
+  const data = await json<{ messages: AgentMessageRecord[]; page: AgentMessagePage }>(
+    await apiFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages${suffix ? `?${suffix}` : ""}`)
+  );
+  return data.page;
+}
+
+export async function getAgentMessageIndex(sessionId: string, maxEntries = 180): Promise<AgentMessageIndex> {
+  const params = new URLSearchParams();
+  params.set("maxEntries", String(maxEntries));
+  const data = await json<{ index: AgentMessageIndex }>(
+    await apiFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/message-index?${params.toString()}`)
+  );
+  return data.index;
+}
+
 export async function updateAgentSession(sessionId: string, input: { title?: string; mode?: AgentMode; projectId?: string | null }): Promise<AgentSessionDetailResponse> {
   return json<AgentSessionDetailResponse>(
     await apiFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}`, {
@@ -105,8 +153,8 @@ export async function archiveAgentSession(sessionId: string): Promise<{ ok: true
 export async function sendAgentMessage(
   sessionId: string,
   input: { content: string; projectId?: string; page?: AgentPageState }
-): Promise<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string; session?: AgentSessionRecord; messages: AgentMessageRecord[]; pi?: PiAgentRuntimeStatus }> {
-  return json<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string; session?: AgentSessionRecord; messages: AgentMessageRecord[]; pi?: PiAgentRuntimeStatus }>(
+): Promise<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string; session?: AgentSessionRecord; messages: AgentMessageRecord[]; messagePage?: AgentMessagePage; messageIndex?: AgentMessageIndex; pi?: PiAgentRuntimeStatus }> {
+  return json<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string; session?: AgentSessionRecord; messages: AgentMessageRecord[]; messagePage?: AgentMessagePage; messageIndex?: AgentMessageIndex; pi?: PiAgentRuntimeStatus }>(
     await apiFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

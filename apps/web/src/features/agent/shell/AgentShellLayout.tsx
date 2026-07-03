@@ -16,6 +16,8 @@ import type {
   AgentActionKind,
   AgentActionPreviewRecord,
   AgentContextSnapshot,
+  AgentMessageIndex,
+  AgentMessagePage,
   AgentMessageRecord,
   AgentPageState,
   AgentSessionRecord,
@@ -144,6 +146,8 @@ export function AgentShellLayout({
   activeSession,
   loading,
   messages,
+  messagePage,
+  messageIndex,
   actionPreviews,
   context,
   compressedContext,
@@ -167,6 +171,8 @@ export function AgentShellLayout({
   onCreateActionPreview,
   onExecuteActionPreview,
   onSynced,
+  onLoadEarlierMessages,
+  onJumpToMessage,
 }: {
   sessionRailCollapsed: boolean;
   theme: "light" | "dark";
@@ -175,6 +181,8 @@ export function AgentShellLayout({
   activeSession?: AgentSessionRecord;
   loading: boolean;
   messages: AgentMessageRecord[];
+  messagePage?: AgentMessagePage;
+  messageIndex?: AgentMessageIndex;
   actionPreviews: AgentActionPreviewRecord[];
   context?: AgentContextSnapshot;
   compressedContext?: CompressedAgentContext;
@@ -192,8 +200,8 @@ export function AgentShellLayout({
   onNewSession: () => void;
   onSendMessage: (content: string) => Promise<void>;
   onSelectSession: (sessionId: string) => void;
-  onRenameSession: (sessionId: string, title: string) => void;
-  onArchiveSession: (sessionId?: string) => void;
+  onRenameSession: (sessionId: string, title: string) => Promise<void> | void;
+  onArchiveSession: (sessionId?: string) => Promise<void> | void;
   onDecideActionPreview: (
     previewId: string,
     decision: "approved" | "rejected",
@@ -205,6 +213,8 @@ export function AgentShellLayout({
   }) => void;
   onExecuteActionPreview: (previewId: string) => void;
   onSynced: () => void;
+  onLoadEarlierMessages: () => Promise<void>;
+  onJumpToMessage: (messageId: string) => Promise<void>;
 }) {
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [chatPanelCollapsed, setChatPanelCollapsed] = useState(false);
@@ -343,12 +353,16 @@ export function AgentShellLayout({
               page={page}
               activeSession={activeSession}
               messages={messages}
+              messagePage={messagePage}
+              messageIndex={messageIndex}
               actionPreviews={actionPreviews}
               loading={loading}
               onDecideActionPreview={onDecideActionPreview}
               onExecuteActionPreview={onExecuteActionPreview}
               onSynced={onSynced}
               onSendMessage={onSendMessage}
+              onLoadEarlierMessages={onLoadEarlierMessages}
+              onJumpToMessage={onJumpToMessage}
               pendingPreviewCount={pendingPreviewCount}
               activeRunCount={sending ? 1 : 0}
               error={error}
@@ -393,8 +407,8 @@ export function AgentShellLayout({
                 </button>
               </div>
               <div className="flex min-w-0 items-center justify-self-center text-[13px] text-agent-muted">
-                <span className="truncate">
-                  {sending ? "正在制作..." : loading ? "正在加载对话..." : "对话"}
+                <span className="truncate" title={activeSession?.title ?? "新对话"}>
+                  {sending ? `正在处理 · ${activeSession?.title ?? "新对话"}` : loading ? "正在加载对话..." : activeSession?.title ?? "新对话"}
                 </span>
               </div>
               <button
@@ -415,12 +429,16 @@ export function AgentShellLayout({
                 page={page}
                 activeSession={activeSession}
                 messages={messages}
+                messagePage={messagePage}
+                messageIndex={messageIndex}
                 actionPreviews={actionPreviews}
                 loading={loading}
                 onDecideActionPreview={onDecideActionPreview}
                 onExecuteActionPreview={onExecuteActionPreview}
                 onSynced={onSynced}
                 onSendMessage={onSendMessage}
+                onLoadEarlierMessages={onLoadEarlierMessages}
+                onJumpToMessage={onJumpToMessage}
                 pendingPreviewCount={pendingPreviewCount}
                 activeRunCount={sending ? 1 : 0}
                 error={error}
@@ -1156,9 +1174,6 @@ function RemoteMakerPreviewFrame({
             <EyeOff className="h-32 w-32 text-white/30 relative z-10 drop-shadow-2xl" strokeWidth={1} />
           </motion.div>
           <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/70">已关闭游戏预览</h2>
-          <p className="m-0 mt-4 max-w-[420px] text-[15px] leading-relaxed text-white/30">
-            点击下方按钮重新加载游戏预览。
-          </p>
           <button
             type="button"
             className="mt-10 inline-flex h-11 items-center gap-2.5 rounded-full bg-[#00d1bf] px-8 text-[14px] font-medium text-[#062421] transition-all hover:bg-[#00c6b5] hover:scale-105 active:scale-95 shadow-[0_0_30px_rgba(0,209,191,0.3)]"

@@ -1,15 +1,17 @@
 import { config } from "../lib/config.js";
 import { deleteAppSetting, getAppSetting, setAppSetting } from "../lib/db.js";
-import type { AgentRuntimeApiProtocol, AgentRuntimeProvider, AgentRuntimeSettings, AgentRuntimeSettingsUpdate } from "./agentRuntimeTypes.js";
+import type { AgentReasoningEffort, AgentRuntimeApiProtocol, AgentRuntimeProvider, AgentRuntimeSettings, AgentRuntimeSettingsUpdate } from "./agentRuntimeTypes.js";
 
 const SETTING_PROVIDER = "taptap.agent.provider";
 const SETTING_API_PROTOCOL = "taptap.agent.model.apiProtocol";
 const SETTING_BASE_URL = "taptap.agent.model.baseUrl";
 const SETTING_MODEL_ID = "taptap.agent.model.modelId";
+const SETTING_REASONING_EFFORT = "taptap.agent.model.reasoningEffort";
 const SETTING_API_KEY = "taptap.agent.model.apiKey";
 
 const DEFAULT_PROVIDER: AgentRuntimeProvider = "openai-compatible";
 const DEFAULT_API_PROTOCOL: AgentRuntimeApiProtocol = "responses";
+const DEFAULT_REASONING_EFFORT: AgentReasoningEffort = "high";
 
 function normalizeProvider(value?: string): AgentRuntimeProvider {
   return value === "codex-cli" ? "codex-cli" : "openai-compatible";
@@ -19,12 +21,21 @@ function normalizeApiProtocol(value?: string): AgentRuntimeApiProtocol {
   return value === "chat-completions" ? "chat-completions" : "responses";
 }
 
+function normalizeReasoningEffort(value?: string): AgentReasoningEffort {
+  if (value === "low" || value === "medium" || value === "high" || value === "xhigh") return value;
+  return DEFAULT_REASONING_EFFORT;
+}
+
 function readBaseUrl() {
   return getAppSetting(SETTING_BASE_URL) ?? config.agentModelUrl ?? "";
 }
 
 function readModelId() {
   return getAppSetting(SETTING_MODEL_ID) ?? config.agentModelId ?? "";
+}
+
+function readReasoningEffort() {
+  return normalizeReasoningEffort(getAppSetting(SETTING_REASONING_EFFORT) ?? config.agentReasoningEffort);
 }
 
 export function getAgentRuntimeApiKey() {
@@ -38,6 +49,7 @@ export function getAgentRuntimeSettings(): AgentRuntimeSettings {
     apiProtocol: normalizeApiProtocol(getAppSetting(SETTING_API_PROTOCOL) ?? DEFAULT_API_PROTOCOL),
     baseUrl: readBaseUrl(),
     modelId: readModelId(),
+    reasoningEffort: readReasoningEffort(),
     apiKeyConfigured: Boolean(apiKey)
   };
 }
@@ -47,6 +59,7 @@ export function saveAgentRuntimeSettings(input: AgentRuntimeSettingsUpdate): Age
   if (input.apiProtocol) setAppSetting(SETTING_API_PROTOCOL, normalizeApiProtocol(input.apiProtocol));
   if (input.baseUrl !== undefined) setAppSetting(SETTING_BASE_URL, input.baseUrl.trim());
   if (input.modelId !== undefined) setAppSetting(SETTING_MODEL_ID, input.modelId.trim());
+  if (input.reasoningEffort !== undefined) setAppSetting(SETTING_REASONING_EFFORT, normalizeReasoningEffort(input.reasoningEffort));
   if (input.clearApiKey) deleteAppSetting(SETTING_API_KEY);
   if (input.apiKey !== undefined && input.apiKey.trim()) setAppSetting(SETTING_API_KEY, input.apiKey.trim());
   return getAgentRuntimeSettings();
@@ -57,6 +70,7 @@ export function getOpenAiCompatibleConfig() {
     apiProtocol: normalizeApiProtocol(getAppSetting(SETTING_API_PROTOCOL) ?? DEFAULT_API_PROTOCOL),
     baseUrl: readBaseUrl().trim(),
     modelId: readModelId().trim(),
+    reasoningEffort: readReasoningEffort(),
     apiKey: getAgentRuntimeApiKey().trim()
   };
 }

@@ -18,6 +18,7 @@ export async function getAgentRuntimeStatus(projectId?: string): Promise<AgentRu
       apiProtocol: settings.apiProtocol,
       baseUrl: settings.baseUrl || undefined,
       modelId: settings.modelId || undefined,
+      reasoningEffort: settings.reasoningEffort,
       apiKeyConfigured: settings.apiKeyConfigured
     },
     codex,

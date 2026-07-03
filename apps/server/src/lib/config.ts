@@ -28,6 +28,7 @@ export const config = {
   agentModelId: process.env.TAPTAP_AGENT_MODEL_ID,
   agentModelUrl: process.env.TAPTAP_AGENT_MODEL_URL,
   agentModelApiKey: process.env.TAPTAP_AGENT_MODEL_API_KEY,
+  agentReasoningEffort: process.env.TAPTAP_AGENT_REASONING_EFFORT,
   nodeRuntimeDir: nodeRuntimeCommands.nodeRuntimeDir,
   nodeCommand: nodeRuntimeCommands.nodeCommand,
   npmCommand: nodeRuntimeCommands.npmCommand,

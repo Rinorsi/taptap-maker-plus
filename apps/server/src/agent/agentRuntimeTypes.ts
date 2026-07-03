@@ -1,11 +1,13 @@
 export type AgentRuntimeProvider = "openai-compatible" | "codex-cli";
 export type AgentRuntimeApiProtocol = "responses" | "chat-completions";
+export type AgentReasoningEffort = "low" | "medium" | "high" | "xhigh";
 
 export type AgentRuntimeSettings = {
   provider: AgentRuntimeProvider;
   apiProtocol: AgentRuntimeApiProtocol;
   baseUrl: string;
   modelId: string;
+  reasoningEffort: AgentReasoningEffort;
   apiKeyConfigured: boolean;
 };
 
@@ -14,6 +16,7 @@ export type AgentRuntimeSettingsUpdate = {
   apiProtocol?: AgentRuntimeApiProtocol;
   baseUrl?: string;
   modelId?: string;
+  reasoningEffort?: AgentReasoningEffort;
   apiKey?: string;
   clearApiKey?: boolean;
 };
@@ -61,6 +64,7 @@ export type AgentRuntimeStatus = {
     apiProtocol: AgentRuntimeApiProtocol;
     baseUrl?: string;
     modelId?: string;
+    reasoningEffort: AgentReasoningEffort;
     apiKeyConfigured: boolean;
   };
   codex: CodexRuntimeStatus;

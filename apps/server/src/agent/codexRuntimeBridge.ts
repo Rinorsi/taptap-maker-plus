@@ -6,7 +6,9 @@ import { config, buildManagedRuntimeEnv } from "../lib/config.js";
 import type { AgentMessageRecord, AgentContextSnapshot } from "../types.js";
 import { serializeCompressedAgentContext, compressAgentContext } from "./contextCompressor.js";
 import type { AgentProjectInstruction } from "./agentInstructionLoader.js";
-import type { AgentRuntimeReply, CodexRuntimeStatus } from "./agentRuntimeTypes.js";
+import type { AgentReasoningEffort, AgentRuntimeReply, CodexRuntimeStatus } from "./agentRuntimeTypes.js";
+import { getAgentRuntimeSettings } from "./agentRuntimeSettings.js";
+import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 
 const CODEX_PACKAGE = "@openai/codex";
 const CODEX_TIMEOUT_MS = 180_000;
@@ -191,6 +193,7 @@ export async function setupBundledCodexCli() {
 function buildCodexPrompt(input: {
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
+  conversationSummaries: AgentMessageSegmentSummary[];
   instruction: AgentProjectInstruction;
 }) {
   const recent = input.messages
@@ -203,15 +206,36 @@ function buildCodexPrompt(input: {
     "只在当前游戏项目 root 内进行默认读写和命令执行；不要默认访问整台电脑。",
     "回答使用中文。不要猜测字段、路径、工具 schema；需要证据时先读取文件。",
     input.instruction.agentsMdDetected && input.instruction.content ? `项目 AGENTS.md:\n${input.instruction.content}` : "项目未检测到 AGENTS.md。",
-    `压缩项目上下文:\n${serializeCompressedAgentContext(compressAgentContext(input.context))}`,
+    `分层压缩上下文（含历史摘要和最近消息）:\n${serializeCompressedAgentContext(compressAgentContext(input.context, input.messages, input.conversationSummaries))}`,
     `最近对话:\n${recent}`,
     "请回复最新用户消息；如用户要求创建或修改文件，可在当前游戏项目 root 内直接操作。"
   ].join("\n\n");
 }
 
+function buildCodexRunArgs(input: {
+  rootPath: string;
+  prompt: string;
+  modelId?: string;
+  reasoningEffort: AgentReasoningEffort;
+}) {
+  const args = [
+    "exec",
+    "--cd", input.rootPath,
+    "--sandbox", "workspace-write",
+    "--ask-for-approval", "never",
+    "--config", `model_reasoning_effort="${input.reasoningEffort}"`
+  ];
+  if (input.modelId?.trim()) {
+    args.splice(1, 0, "--model", input.modelId.trim());
+  }
+  args.push(input.prompt);
+  return args;
+}
+
 export async function runCodexCliChat(input: {
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
+  conversationSummaries: AgentMessageSegmentSummary[];
   instruction: AgentProjectInstruction;
 }): Promise<AgentRuntimeReply> {
   const resolved = await resolveCodexCommand();
@@ -231,13 +255,15 @@ export async function runCodexCliChat(input: {
       metadata: { runtime: "codex-cli", ready: false, codexCommand: resolved.command.displayCommand }
     };
   }
+  const settings = getAgentRuntimeSettings();
   const args = [
     ...resolved.command.argsPrefix,
-    "exec",
-    "--cd", input.instruction.rootPath,
-    "--sandbox", "workspace-write",
-    "--ask-for-approval", "never",
-    buildCodexPrompt(input)
+    ...buildCodexRunArgs({
+      rootPath: input.instruction.rootPath,
+      prompt: buildCodexPrompt(input),
+      modelId: settings.modelId,
+      reasoningEffort: settings.reasoningEffort
+    })
   ];
   const result = await execa(resolved.command.executable, args, {
     reject: false,
@@ -247,7 +273,14 @@ export async function runCodexCliChat(input: {
   });
   const content = (result.stdout || result.stderr || "").trim();
   if (result.exitCode !== 0) {
-    throw new Error(content || `codex exec failed with exit ${result.exitCode}`);
+    const failureReason = result.timedOut
+      ? `codex exec timed out after ${CODEX_TIMEOUT_MS}ms`
+      : result.signal
+        ? `codex exec stopped by signal ${result.signal}`
+        : typeof result.exitCode === "number"
+          ? `codex exec failed with exit ${result.exitCode}`
+          : "codex exec failed before returning an exit code";
+    throw new Error(content ? `${failureReason}: ${content}` : failureReason);
   }
   return {
     content: content || "Codex CLI 已完成，但没有返回文本输出。",
@@ -256,6 +289,8 @@ export async function runCodexCliChat(input: {
       codexCommand: resolved.command.displayCommand,
       codexLaunchMode: resolved.command.launchMode,
       codexVersion: resolved.version,
+      modelId: settings.modelId || undefined,
+      reasoningEffort: settings.reasoningEffort,
       projectRoot: input.instruction.rootPath,
       agentsMdDetected: input.instruction.agentsMdDetected,
       sandbox: "workspace-write",

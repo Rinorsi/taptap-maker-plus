@@ -179,6 +179,30 @@ sqlite.exec(`
     FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE SET NULL
   );
 
+  CREATE TABLE IF NOT EXISTS agent_conversation_summaries (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    start_message_id TEXT NOT NULL,
+    end_message_id TEXT NOT NULL,
+    start_turn_index INTEGER NOT NULL,
+    end_turn_index INTEGER NOT NULL,
+    message_count INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    preview TEXT NOT NULL,
+    keywords_json TEXT NOT NULL,
+    source TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(session_id, start_message_id, end_message_id),
+    FOREIGN KEY(session_id) REFERENCES agent_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY(start_message_id) REFERENCES agent_messages(id) ON DELETE CASCADE,
+    FOREIGN KEY(end_message_id) REFERENCES agent_messages(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_agent_conversation_summaries_session_turns
+    ON agent_conversation_summaries(session_id, start_turn_index, end_turn_index);
+
   CREATE TABLE IF NOT EXISTS agent_action_previews (
     id TEXT PRIMARY KEY,
     session_id TEXT NOT NULL,
@@ -384,6 +408,7 @@ export function resetDesktopState() {
   const tx = sqlite.transaction(() => {
     sqlite.prepare("DELETE FROM agent_action_previews").run();
     sqlite.prepare("DELETE FROM agent_context_snapshots").run();
+    sqlite.prepare("DELETE FROM agent_conversation_summaries").run();
     sqlite.prepare("DELETE FROM agent_messages").run();
     sqlite.prepare("DELETE FROM agent_sessions").run();
     sqlite.prepare("DELETE FROM workflow_runs").run();

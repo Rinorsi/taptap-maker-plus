@@ -1,4 +1,5 @@
 import type { AgentContextSnapshot, AgentMessageRecord } from "../types.js";
+import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 
 export type CompressedAgentContext = {
   generatedAt: string;
@@ -16,6 +17,14 @@ export type CompressedAgentContext = {
     role: AgentMessageRecord["role"];
     createdAt: string;
     content: string;
+  }>;
+  historySummaries: Array<{
+    id: string;
+    startTurnIndex: number;
+    endTurnIndex: number;
+    title: string;
+    summary: string;
+    keywords: string[];
   }>;
   tools: Array<{
     name: string;
@@ -51,11 +60,17 @@ export type CompressedAgentContext = {
 
 const RECENT_MESSAGE_LIMIT = 8;
 const MESSAGE_CONTENT_LIMIT = 1200;
+const HISTORY_SUMMARY_LIMIT = 12;
+const SUMMARY_CONTENT_LIMIT = 900;
 const TOOL_LIMIT = 30;
 const TASK_LIMIT = 20;
 const ASSET_LIMIT = 30;
 
-export function compressAgentContext(context: AgentContextSnapshot, messages: AgentMessageRecord[] = []): CompressedAgentContext {
+export function compressAgentContext(
+  context: AgentContextSnapshot,
+  messages: AgentMessageRecord[] = [],
+  historySummaries: AgentMessageSegmentSummary[] = []
+): CompressedAgentContext {
   return {
     generatedAt: context.generatedAt,
     selectedProjectId: context.selectedProjectId,
@@ -74,6 +89,14 @@ export function compressAgentContext(context: AgentContextSnapshot, messages: Ag
       role: message.role,
       createdAt: message.createdAt,
       content: message.content.slice(0, MESSAGE_CONTENT_LIMIT)
+    })),
+    historySummaries: historySummaries.slice(-HISTORY_SUMMARY_LIMIT).map((summary) => ({
+      id: summary.id,
+      startTurnIndex: summary.startTurnIndex,
+      endTurnIndex: summary.endTurnIndex,
+      title: summary.title,
+      summary: summary.summary.slice(0, SUMMARY_CONTENT_LIMIT),
+      keywords: summary.keywords
     })),
     tools: context.tools.slice(0, TOOL_LIMIT).map((tool) => ({
       name: tool.name,

@@ -4,15 +4,22 @@ import { getAgentRuntimeSettings } from "./agentRuntimeSettings.js";
 import type { AgentRuntimeReply } from "./agentRuntimeTypes.js";
 import { runCodexCliChat } from "./codexRuntimeBridge.js";
 import { runOpenAiCompatibleChat } from "./openaiCompatibleProvider.js";
+import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 
 export async function runAgentRuntime(input: {
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
+  conversationSummaries?: AgentMessageSegmentSummary[];
   projectId?: string;
 }): Promise<AgentRuntimeReply> {
   const settings = getAgentRuntimeSettings();
   const instruction = loadAgentProjectInstruction(input.projectId ?? input.context.project?.id);
-  const payload = { context: input.context, messages: input.messages, instruction };
+  const payload = {
+    context: input.context,
+    messages: input.messages,
+    conversationSummaries: input.conversationSummaries ?? [],
+    instruction
+  };
   if (settings.provider === "codex-cli") {
     return runCodexCliChat(payload);
   }

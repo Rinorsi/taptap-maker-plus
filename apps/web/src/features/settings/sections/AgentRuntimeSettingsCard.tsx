@@ -197,14 +197,14 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
 
   async function checkBundledCodexRuntime() {
     setRuntimeBusy(true);
-    setRuntimeNotice("正在检测内置 Codex runtime...");
+    setRuntimeNotice("正在检测内置执行引擎...");
     try {
       const result = await setupAgentCodexRuntime();
       setRuntimeStatus(result.status);
       if (result.result.ok) {
-        setRuntimeNotice("内置 Codex runtime 可用");
+        setRuntimeNotice("内置执行引擎可用");
       } else {
-        setRuntimeNotice(`内置 Codex runtime 不可用: ${result.result.stderr || result.result.stdout}`);
+        setRuntimeNotice(`内置执行引擎不可用: ${result.result.stderr || result.result.stdout}`);
       }
     } catch (error) {
       setRuntimeNotice(error instanceof Error ? error.message : String(error));
@@ -396,7 +396,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
         </div>
       </div>
       
-      {/* Codex CLI Split-Pane Card */}
+      {/* Local agent runtime split-pane card */}
       <div className="grid grid-cols-1 md:grid-cols-[320px_1fr] overflow-hidden rounded-[16px] border border-border bg-surface-panel shadow-sm">
         <div className="flex flex-col border-b md:border-b-0 md:border-r border-border-soft bg-surface-app/40 p-5 md:p-6">
           <div className="flex items-start justify-between">
@@ -405,20 +405,20 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
                 <TerminalSquare className="h-6 w-6" />
               </div>
               <div className="flex flex-col">
-                <div className="text-[14px] font-bold text-text">Codex CLI 沙箱</div>
+                <div className="text-[14px] font-bold text-text">本地执行引擎</div>
                 <div className="text-[11px] text-text-muted mt-0.5">本地项目级运行环境</div>
               </div>
             </div>
           </div>
           <div className="mt-8 flex-1">
             <div className="text-[11.5px] leading-relaxed text-text-muted">
-              TapTap Maker Plus 随桌面包内置 Codex runtime；无需单独配置环境。这里仅检测环境与沙箱运行状态。
+              TapTap Maker Plus 随桌面包内置 Agent 执行引擎；无需单独配置环境。这里仅检测环境与沙箱运行状态。
             </div>
           </div>
           <div className="mt-auto pt-6 flex flex-col gap-2">
             <Button className="w-full font-medium" variant="outline" onClick={() => void checkBundledCodexRuntime()} disabled={runtimeBusy}>
               <TerminalSquare className="mr-2 h-3.5 w-3.5" />
-              检测内置 Codex
+              检测内置引擎
             </Button>
           </div>
         </div>
@@ -426,10 +426,10 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
         <div className="flex flex-col px-5 md:px-6 py-2 justify-center">
           <div className="flex items-center justify-between border-b border-border-soft py-4">
             <div className="flex flex-col pr-4 min-w-0 flex-1">
-              <span className="text-[13px] font-medium text-text">CLI 运行状态</span>
+              <span className="text-[13px] font-medium text-text">运行状态</span>
             </div>
             <div className={`rounded-md px-2 py-1 text-[11px] font-semibold ${runtimeStatus?.codex.cliAvailable ? 'bg-green-500/10 text-green-500' : 'bg-surface-app text-text-muted'}`}>
-              {runtimeStatus?.codex.cliAvailable ? runtimeStatus.codex.version : "不可用"}
+              {runtimeStatus?.codex.cliAvailable ? "可用" : "不可用"}
             </div>
           </div>
           <div className="flex items-center justify-between border-b border-border-soft py-4">
@@ -461,3 +461,4 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
     </div>
   );
 }
+

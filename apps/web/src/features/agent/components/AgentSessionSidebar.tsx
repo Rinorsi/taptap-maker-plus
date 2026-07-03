@@ -1,4 +1,4 @@
-import { Archive, Calendar, Check, Search, MessageSquare, AtSign, ChevronLeft, ChevronRight, FolderOpen, Pencil, Plus, X } from "lucide-react";
+import { Archive, Calendar, Check, Search, MessageSquare, AtSign, ChevronLeft, ChevronRight, FolderOpen, Loader2, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { ComponentType } from "react";
 import type { AgentSessionRecord } from "../api";
@@ -33,11 +33,13 @@ export function AgentSessionSidebar({
   onToggleCollapsed: () => void;
   onNewSession: () => void;
   onSelectSession: (sessionId: string) => void;
-  onRenameSession: (sessionId: string, title: string) => void;
-  onArchiveSession: (sessionId?: string) => void;
+  onRenameSession: (sessionId: string, title: string) => Promise<void> | void;
+  onArchiveSession: (sessionId?: string) => Promise<void> | void;
 }) {
   const [editingSessionId, setEditingSessionId] = useState<string>();
   const [editingTitle, setEditingTitle] = useState("");
+  const [busySessionId, setBusySessionId] = useState<string>();
+  const [busyAction, setBusyAction] = useState<"rename" | "archive">();
 
   function beginRename(session: AgentSessionRecord) {
     setEditingSessionId(session.id);
@@ -51,8 +53,23 @@ export function AgentSessionSidebar({
 
   function submitRename(sessionId: string) {
     const title = editingTitle.trim();
-    if (title) onRenameSession(sessionId, title);
+    if (!title) {
+      cancelRename();
+      return;
+    }
     cancelRename();
+    void Promise.resolve(onRenameSession(sessionId, title));
+  }
+
+  async function submitArchive(sessionId: string) {
+    setBusySessionId(sessionId);
+    setBusyAction("archive");
+    try {
+      await onArchiveSession(sessionId);
+    } finally {
+      setBusySessionId(undefined);
+      setBusyAction(undefined);
+    }
   }
 
   // Group sessions by projectId
@@ -158,13 +175,13 @@ export function AgentSessionSidebar({
                             if (event.key === "Enter") submitRename(session.id);
                             if (event.key === "Escape") cancelRename();
                           }}
-                          className="min-w-0 flex-1 rounded-control border border-agent-border bg-agent-bg px-2 py-1 text-[13px] font-medium text-agent-text outline-none focus:border-agent-accent"
+                          className="min-w-0 flex-1 rounded-control border border-black/10 bg-white px-2 py-1 text-[13px] font-medium text-[#111827] shadow-inner outline-none placeholder:text-[#8b8f97] focus:border-agent-accent dark:border-white/10 dark:bg-[#15161a] dark:text-agent-text"
                           autoFocus
                         />
                         <button
                           type="button"
                           onClick={() => submitRename(session.id)}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-agent-muted hover:bg-agent-panel hover:text-agent-text"
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-agent-muted hover:bg-black/5 hover:text-agent-text dark:hover:bg-agent-panel"
                           title="保存名称"
                         >
                           <Check className="h-3.5 w-3.5" />
@@ -172,7 +189,7 @@ export function AgentSessionSidebar({
                         <button
                           type="button"
                           onClick={cancelRename}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-agent-muted hover:bg-agent-panel hover:text-agent-text"
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-control text-agent-muted hover:bg-black/5 hover:text-agent-text dark:hover:bg-agent-panel"
                           title="取消重命名"
                         >
                           <X className="h-3.5 w-3.5" />
@@ -206,12 +223,13 @@ export function AgentSessionSidebar({
                             type="button"
                             onClick={(event) => {
                               event.stopPropagation();
-                              onArchiveSession(session.id);
+                              void submitArchive(session.id);
                             }}
-                            className="flex h-6 w-6 items-center justify-center rounded-control text-agent-subtle hover:bg-agent-panel hover:text-agent-warning"
-                            title="归档会话"
+                            disabled={busySessionId === session.id}
+                            className="flex h-6 w-6 items-center justify-center rounded-control text-agent-subtle hover:bg-agent-panel hover:text-agent-warning disabled:cursor-wait disabled:opacity-60"
+                            title={busySessionId === session.id && busyAction === "archive" ? "正在归档..." : "归档会话"}
                           >
-                            <Archive className="h-3.5 w-3.5" />
+                            {busySessionId === session.id && busyAction === "archive" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Archive className="h-3.5 w-3.5" />}
                           </button>
                         </span>
                       </>

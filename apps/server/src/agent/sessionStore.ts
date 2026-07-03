@@ -4,8 +4,12 @@ import {
   createAgentSession,
   decideAgentActionPreview,
   getAgentSession,
+  ensureAgentConversationSummaries,
+  listAgentConversationSummaries,
   listAgentActionPreviews,
   listAgentContextSnapshots,
+  listAgentMessageIndex,
+  listAgentMessagesPage,
   listAgentMessages,
   listAgentSessions,
   saveAgentContextSnapshot,
@@ -18,6 +22,26 @@ import { getAgentRuntimeStatus } from "./agentRuntimeStatus.js";
 import { runAgentRuntime } from "./agentRuntimeBridge.js";
 import type { AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
 
+
+function formatRuntimeFailureMessage(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error);
+  const detail = raw.trim() || "未知错误";
+  return [
+    "这次 Agent 运行失败了。",
+    "",
+    `原因：${detail}`,
+    "",
+    "你可以调整模型/思考程度后重试，或打开运行日志查看 Codex 输出。"
+  ].join("\n");
+}
+
+function runtimeFailureMetadata(error: unknown) {
+  return {
+    runtimeError: true,
+    errorMessage: error instanceof Error ? error.message : String(error),
+    errorName: error instanceof Error ? error.name : undefined
+  };
+}
 function toCompatPiStatus(connected: boolean) {
   return {
     connected,
@@ -36,6 +60,8 @@ export async function getAgentControlSurface() {
     sessions,
     activeSession,
     messages: activeSession ? listAgentMessages(activeSession.id) : [],
+    messagePage: activeSession ? listAgentMessagesPage({ sessionId: activeSession.id }) : undefined,
+    messageIndex: activeSession ? listAgentMessageIndex(activeSession.id) : undefined,
     contextSnapshots: activeSession ? listAgentContextSnapshots(activeSession.id) : [],
     actionPreviews: activeSession ? listAgentActionPreviews(activeSession.id) : [],
     runtime,
@@ -54,6 +80,8 @@ export async function startAgentSession(input: { title?: string; mode?: AgentMod
   return {
     session,
     messages: listAgentMessages(session.id),
+    messagePage: listAgentMessagesPage({ sessionId: session.id }),
+    messageIndex: listAgentMessageIndex(session.id),
     contextSnapshots: listAgentContextSnapshots(session.id),
     actionPreviews: listAgentActionPreviews(session.id),
     runtime: await getAgentRuntimeStatus(session.projectId),
@@ -67,6 +95,8 @@ export async function readAgentSession(sessionId: string) {
   return {
     session,
     messages: listAgentMessages(session.id),
+    messagePage: listAgentMessagesPage({ sessionId: session.id }),
+    messageIndex: listAgentMessageIndex(session.id),
     contextSnapshots: listAgentContextSnapshots(session.id),
     actionPreviews: listAgentActionPreviews(session.id),
     runtime: await getAgentRuntimeStatus(session.projectId),
@@ -79,8 +109,10 @@ export function readCompressedAgentContext(sessionId: string) {
   if (!session) return undefined;
   const snapshots = listAgentContextSnapshots(session.id);
   const context = snapshots[0]?.snapshot ?? buildAgentContext({ projectId: session.projectId });
+  const messages = listAgentMessages(session.id);
+  const summaries = ensureAgentConversationSummaries(session.id);
   return {
-    compressedContext: compressAgentContext(context, listAgentMessages(session.id)),
+    compressedContext: compressAgentContext(context, messages, summaries),
     sourceSnapshotId: snapshots[0]?.id
   };
 }
@@ -199,22 +231,41 @@ export async function appendUserAgentMessage(input: {
       counts: snapshot.counts
     }
   });
-  const runtimeReply = await runAgentRuntime({
-    context: snapshot,
-    messages: listAgentMessages(session.id),
-    projectId: snapshot.project?.id ?? input.projectId ?? session.projectId
-  });
-  const assistantMessage = addAgentMessage({
-    sessionId: session.id,
-    role: "assistant",
-    content: runtimeReply.content,
-    contextSnapshotId: contextRecord.id,
-    metadata: {
-      ...runtimeReply.metadata,
-      requiresApprovalBeforeExecution: session.mode !== "execute"
-    }
-  });
-  return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
+  const runtimeMessages = listAgentMessages(session.id);
+  const conversationSummaries = ensureAgentConversationSummaries(session.id);
+  try {
+    const runtimeReply = await runAgentRuntime({
+      context: snapshot,
+      messages: runtimeMessages,
+      conversationSummaries,
+      projectId: snapshot.project?.id ?? input.projectId ?? session.projectId
+    });
+    const assistantMessage = addAgentMessage({
+      sessionId: session.id,
+      role: "assistant",
+      content: runtimeReply.content.trim() || "Agent 没有返回可显示内容。",
+      contextSnapshotId: contextRecord.id,
+      metadata: {
+        ...runtimeReply.metadata,
+        conversationSummaryCount: listAgentConversationSummaries(session.id).length,
+        requiresApprovalBeforeExecution: session.mode !== "execute"
+      }
+    });
+    return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
+  } catch (error) {
+    const assistantMessage = addAgentMessage({
+      sessionId: session.id,
+      role: "assistant",
+      content: formatRuntimeFailureMessage(error),
+      contextSnapshotId: contextRecord.id,
+      metadata: {
+        ...runtimeFailureMetadata(error),
+        conversationSummaryCount: listAgentConversationSummaries(session.id).length,
+        requiresApprovalBeforeExecution: session.mode !== "execute"
+      }
+    });
+    return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
+  }
 }
 
 

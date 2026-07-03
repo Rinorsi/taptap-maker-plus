@@ -7,6 +7,8 @@ import {
   executeAgentActionPreview,
   getAgentCompressedContext,
   getAgentContext,
+  getAgentMessageIndex,
+  getAgentMessages,
   getAgentSession,
   listAgentSessions,
   sendAgentMessage,
@@ -15,6 +17,8 @@ import {
   type AgentActionKind,
   type AgentContextSnapshot,
   type AgentContextSnapshotRecord,
+  type AgentMessageIndex,
+  type AgentMessagePage,
   type AgentMessageRecord,
   type AgentMode,
   type AgentSessionRecord,
@@ -31,6 +35,8 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
   const [sessions, setSessions] = useState<AgentSessionRecord[]>([]);
   const [activeSession, setActiveSession] = useState<AgentSessionRecord>();
   const [messages, setMessages] = useState<AgentMessageRecord[]>([]);
+  const [messagePage, setMessagePage] = useState<AgentMessagePage>();
+  const [messageIndex, setMessageIndex] = useState<AgentMessageIndex>();
   const [contextSnapshots, setContextSnapshots] = useState<AgentContextSnapshotRecord[]>([]);
   const [actionPreviews, setActionPreviews] = useState<AgentActionPreviewRecord[]>([]);
   const [compressedContext, setCompressedContext] = useState<CompressedAgentContext>();
@@ -74,6 +80,8 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
   }
 
   async function loadSession(sessionId: string, withSpinner = true) {
+    const cachedSession = sessions.find((item) => item.id === sessionId);
+    if (cachedSession) setActiveSession(cachedSession);
     if (withSpinner) {
       setLoading(true);
       setError("");
@@ -81,7 +89,11 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     try {
       const detail = await getAgentSession(sessionId);
       setActiveSession(detail.session);
-      setMessages(detail.messages);
+      const page = detail.messagePage ?? await getAgentMessages(sessionId);
+      const index = detail.messageIndex ?? await getAgentMessageIndex(sessionId);
+      setMessages(page.messages);
+      setMessagePage(page);
+      setMessageIndex(index);
       setContextSnapshots(detail.contextSnapshots);
       setActionPreviews(detail.actionPreviews);
       setPi(detail.pi);
@@ -98,6 +110,8 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
   function clearSessionDetail() {
     setActiveSession(undefined);
     setMessages([]);
+    setMessagePage(undefined);
+    setMessageIndex(undefined);
     setContextSnapshots([]);
     setActionPreviews([]);
     setCompressedContext(undefined);
@@ -128,7 +142,9 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     try {
       const detail = await updateAgentSession(activeSession.id, { mode });
       setActiveSession(detail.session);
-      setMessages(detail.messages);
+      setMessages(detail.messagePage?.messages ?? detail.messages);
+      setMessagePage(detail.messagePage);
+      setMessageIndex(detail.messageIndex);
       setContextSnapshots(detail.contextSnapshots);
       setActionPreviews(detail.actionPreviews);
       setPi(detail.pi);
@@ -145,34 +161,38 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     const nextTitle = title.trim();
     if (!nextTitle) return;
     setError("");
+    setActiveSession((current) => current?.id === sessionId ? { ...current, title: nextTitle, updatedAt: new Date().toISOString() } : current);
+    setSessions((items) => items.map((item) => item.id === sessionId ? { ...item, title: nextTitle, updatedAt: new Date().toISOString() } : item));
     try {
       const detail = await updateAgentSession(sessionId, { title: nextTitle });
       setActiveSession((current) => current?.id === detail.session.id ? detail.session : current);
       setSessions((items) => items.map((item) => item.id === detail.session.id ? detail.session : item));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
+      void refreshWorkspace(activeSession?.id);
     }
   }
 
   async function archiveSession(sessionId = activeSession?.id) {
     if (!sessionId) return;
-    setLoading(true);
+    const wasActive = activeSession?.id === sessionId;
     setError("");
+    setSessions((items) => items.filter((item) => item.id !== sessionId));
+    if (wasActive) clearSessionDetail();
     try {
       const result = await archiveAgentSession(sessionId);
       setSessions(result.sessions);
       setPi(result.pi);
-      if (activeSession?.id === sessionId && result.activeSession) {
+      if (wasActive && result.activeSession) {
         await loadSession(result.activeSession.id, false);
-      } else if (activeSession?.id === sessionId) {
+      } else if (wasActive) {
         clearSessionDetail();
       } else {
         setSessions(result.sessions);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setLoading(false);
+      await refreshWorkspace(activeSession?.id);
     }
   }
 
@@ -193,11 +213,14 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
       }
       const result = await sendAgentMessage(targetSessionId, { content, projectId: project?.id, page });
       if (result.session) setActiveSession(result.session);
-      setMessages(result.messages);
+      setMessages(result.messagePage?.messages ?? result.messages);
+      setMessagePage(result.messagePage);
+      setMessageIndex(result.messageIndex);
       setPi(result.pi);
       const detail = await getAgentSession(targetSessionId);
       setContextSnapshots(detail.contextSnapshots);
       setActionPreviews(detail.actionPreviews);
+      setMessageIndex(detail.messageIndex ?? result.messageIndex);
       setPi(detail.pi);
       setSessions((items) => {
         const existingIndex = items.findIndex(item => item.id === targetSessionId);
@@ -218,13 +241,74 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     }
   }
 
+  async function loadEarlierMessages() {
+    if (!activeSession || !messagePage?.hasMoreBefore || !messagePage.oldestCursor) return;
+    setError("");
+    try {
+      const olderPage = await getAgentMessages(activeSession.id, {
+        before: messagePage.oldestCursor,
+        limit: messagePage.window.limit
+      });
+      const merged = mergeMessages(olderPage.messages, messages);
+      setMessages(merged);
+      setMessagePage({
+        ...olderPage,
+        messages: merged,
+        hasMoreAfter: messagePage.hasMoreAfter,
+        newestCursor: messagePage.newestCursor
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
+  async function jumpToMessage(messageId: string) {
+    if (!activeSession) return;
+    setLoading(true);
+    setError("");
+    try {
+      const page = await getAgentMessages(activeSession.id, {
+        anchorMessageId: messageId,
+        limit: 120
+      });
+      setMessages(page.messages);
+      setMessagePage(page);
+      if (!messageIndex) setMessageIndex(await getAgentMessageIndex(activeSession.id));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function jumpToTurn(turnIndex: number) {
+    if (!activeSession) return;
+    setLoading(true);
+    setError("");
+    try {
+      const page = await getAgentMessages(activeSession.id, {
+        turnIndex,
+        limit: 120
+      });
+      setMessages(page.messages);
+      setMessagePage(page);
+      if (!messageIndex) setMessageIndex(await getAgentMessageIndex(activeSession.id));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function decideActionPreview(previewId: string, decision: "approved" | "rejected") {
     if (!activeSession) return;
     setError("");
     try {
       const detail = await decideAgentActionPreview(activeSession.id, previewId, { decision });
       setActiveSession(detail.session);
-      setMessages(detail.messages);
+      setMessages(detail.messagePage?.messages ?? detail.messages);
+      setMessagePage(detail.messagePage);
+      setMessageIndex(detail.messageIndex);
       setContextSnapshots(detail.contextSnapshots);
       setActionPreviews(detail.actionPreviews);
       setPi(detail.pi);
@@ -260,12 +344,16 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
   function applySessionDetail(detail: {
     session: AgentSessionRecord;
     messages: AgentMessageRecord[];
+    messagePage?: AgentMessagePage;
+    messageIndex?: AgentMessageIndex;
     contextSnapshots: AgentContextSnapshotRecord[];
     actionPreviews: AgentActionPreviewRecord[];
     pi?: PiAgentRuntimeStatus;
   }) {
     setActiveSession(detail.session);
-    setMessages(detail.messages);
+    setMessages(detail.messagePage?.messages ?? detail.messages);
+    setMessagePage(detail.messagePage);
+    setMessageIndex(detail.messageIndex);
     setContextSnapshots(detail.contextSnapshots);
     setActionPreviews(detail.actionPreviews);
     setPi(detail.pi);
@@ -289,6 +377,8 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     sessions,
     activeSession,
     messages,
+    messagePage,
+    messageIndex,
     contextSnapshots,
     actionPreviews,
     compressedContext,
@@ -301,6 +391,9 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     setDraft,
     refreshWorkspace,
     loadSession,
+    loadEarlierMessages,
+    jumpToMessage,
+    jumpToTurn,
     createSession,
     renameSession,
     archiveSession,
@@ -311,4 +404,18 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     executeActionPreview,
     viewModel
   };
+}
+
+function mergeMessages(...groups: AgentMessageRecord[][]) {
+  const map = new Map<string, AgentMessageRecord>();
+  for (const group of groups) {
+    for (const message of group) {
+      map.set(message.id, message);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    const byDate = a.createdAt.localeCompare(b.createdAt);
+    if (byDate !== 0) return byDate;
+    return a.id.localeCompare(b.id);
+  });
 }

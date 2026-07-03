@@ -5,6 +5,7 @@ import type { AgentProjectInstruction } from "./agentInstructionLoader.js";
 import { getMissingOpenAiCompatibleFields, getOpenAiCompatibleConfig } from "./agentRuntimeSettings.js";
 import type { AgentContextSnapshot } from "../types.js";
 import type { AgentFirstByteTestResult, AgentModelListResult, AgentRuntimeApiProtocol, AgentRuntimeReply } from "./agentRuntimeTypes.js";
+import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 
 const REQUEST_TIMEOUT_MS = 60_000;
 const FIRST_BYTE_TIMEOUT_MS = 45_000;
@@ -136,15 +137,20 @@ export async function testOpenAiCompatibleFirstByte(): Promise<AgentFirstByteTes
   }
 }
 
-function buildSystemPrompt(context: AgentContextSnapshot, instruction: AgentProjectInstruction) {
+function buildSystemPrompt(input: {
+  context: AgentContextSnapshot;
+  messages: AgentMessageRecord[];
+  conversationSummaries: AgentMessageSegmentSummary[];
+  instruction: AgentProjectInstruction;
+}) {
   const parts = [
     "你是 TapTap Maker Plus 内置 Agent。回答使用中文，代码标识符保持原文。",
     "当前阶段只做对话和项目内文件/代码协助，不做 canvas，不改 WebView 预览。",
     "不要猜测项目字段、路径、工具 schema；不确定时说明需要读取文件或日志。",
     "如果需要建议文件改动，优先限定在当前游戏项目 root 内。",
-    instruction.rootPath ? `当前游戏项目 root: ${instruction.rootPath}` : "当前未选择游戏项目 root。",
-    instruction.agentsMdDetected && instruction.content ? `\n当前游戏项目 AGENTS.md：\n${instruction.content}` : "\n当前游戏项目未检测到 AGENTS.md。",
-    `\n当前 TapTap Maker Plus 压缩上下文：\n${serializeCompressedAgentContext(compressAgentContext(context))}`
+    input.instruction.rootPath ? `当前游戏项目 root: ${input.instruction.rootPath}` : "当前未选择游戏项目 root。",
+    input.instruction.agentsMdDetected && input.instruction.content ? `\n当前游戏项目 AGENTS.md：\n${input.instruction.content}` : "\n当前游戏项目未检测到 AGENTS.md。",
+    `\n当前 TapTap Maker Plus 分层压缩上下文：\n${serializeCompressedAgentContext(compressAgentContext(input.context, input.messages, input.conversationSummaries))}`
   ];
   return parts.join("\n\n");
 }
@@ -153,8 +159,9 @@ function buildMessages(input: {
   context: AgentContextSnapshot;
   instruction: AgentProjectInstruction;
   messages: AgentMessageRecord[];
+  conversationSummaries: AgentMessageSegmentSummary[];
 }): ChatMessage[] {
-  const result: ChatMessage[] = [{ role: "system", content: buildSystemPrompt(input.context, input.instruction) }];
+  const result: ChatMessage[] = [{ role: "system", content: buildSystemPrompt(input) }];
   const recent = input.messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-12);
   for (const message of recent) {
     result.push({ role: message.role, content: message.content });
@@ -166,6 +173,7 @@ function buildResponsesInput(input: {
   context: AgentContextSnapshot;
   instruction: AgentProjectInstruction;
   messages: AgentMessageRecord[];
+  conversationSummaries: AgentMessageSegmentSummary[];
 }) {
   return buildMessages(input).map((message) => ({
     role: message.role,
@@ -211,6 +219,7 @@ function extractChatCompletionsContent(parsed: ChatCompletionResponse) {
 export async function runOpenAiCompatibleChat(input: {
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
+  conversationSummaries: AgentMessageSegmentSummary[];
   instruction: AgentProjectInstruction;
 }): Promise<AgentRuntimeReply> {
   const cfg = getOpenAiCompatibleConfig();
@@ -253,6 +262,7 @@ export async function runOpenAiCompatibleChat(input: {
       apiProtocol: cfg.apiProtocol,
       modelId: cfg.modelId,
       baseUrl: normalizeBaseUrl(cfg.baseUrl),
+      reasoningEffort: cfg.reasoningEffort,
       projectRoot: input.instruction.rootPath,
       agentsMdDetected: input.instruction.agentsMdDetected
     }

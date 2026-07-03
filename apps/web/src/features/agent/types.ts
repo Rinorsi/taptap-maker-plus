@@ -3,6 +3,8 @@ import type {
   AgentActionKind,
   AgentContextSnapshot,
   AgentContextSnapshotRecord,
+  AgentMessageIndex,
+  AgentMessagePage,
   AgentMessageRecord,
   AgentMode,
   AgentPageState,
@@ -38,6 +40,8 @@ export type AgentWorkspaceState = {
   sessions: AgentSessionRecord[];
   activeSession?: AgentSessionRecord;
   messages: AgentMessageRecord[];
+  messagePage?: AgentMessagePage;
+  messageIndex?: AgentMessageIndex;
   contextSnapshots: AgentContextSnapshotRecord[];
   actionPreviews: AgentActionPreviewRecord[];
   compressedContext?: CompressedAgentContext;
@@ -53,6 +57,9 @@ export type AgentWorkspaceActions = {
   setDraft: (value: string) => void;
   refreshWorkspace: (sessionId?: string) => Promise<void>;
   loadSession: (sessionId: string, withSpinner?: boolean) => Promise<void>;
+  loadEarlierMessages: () => Promise<void>;
+  jumpToMessage: (messageId: string) => Promise<void>;
+  jumpToTurn: (turnIndex: number) => Promise<void>;
   createSession: () => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
   archiveSession: (sessionId?: string) => Promise<void>;

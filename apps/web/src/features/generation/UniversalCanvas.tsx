@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Boxes, ChevronLeft, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { AssetDirectoryNode, AssetSummary, ProjectSummary, TaskRecord, ToolSummary } from "../../api";
@@ -114,11 +115,11 @@ export function UniversalCanvas({
     );
   }, [project, tasks]);
 
-  return (
+  const canvasContent = (
     <div
       className={cn(
         "flex h-full min-h-0 w-full flex-col gap-4 overflow-hidden transition-[inset,padding,border-radius,background-color] duration-300",
-        isCanvasFullscreen ? "fixed inset-0 z-[90] bg-surface-app p-0" : "p-4",
+        isCanvasFullscreen ? "fixed inset-0 z-[1100] h-[100dvh] min-h-[100dvh] max-h-[100dvh] bg-surface-app p-0" : "p-4",
       )}
     >
       {!isCanvasFullscreen && (
@@ -168,7 +169,7 @@ export function UniversalCanvas({
           />
         </div>
         <AnimatePresence initial={false}>
-          {isAssetDrawerOpen && (
+          {!isCanvasFullscreen && isAssetDrawerOpen && (
             <motion.aside
               initial={{ width: 0, opacity: 0 }}
               animate={{ width: assetDrawerWidth.width, opacity: 1 }}
@@ -229,7 +230,7 @@ export function UniversalCanvas({
             </motion.aside>
           )}
         </AnimatePresence>
-        {!isAssetDrawerOpen && (
+        {!isCanvasFullscreen && !isAssetDrawerOpen && (
           <button
             type="button"
             className="group absolute right-0 top-1/2 z-50 flex -translate-y-1/2 items-center justify-center rounded-l-2xl border-y border-l border-border bg-surface-panel p-2.5 text-text-subtle shadow-xl transition-all duration-300 hover:bg-surface-raised hover:text-brand"
@@ -242,4 +243,10 @@ export function UniversalCanvas({
       </div>
     </div>
   );
+
+  if (isCanvasFullscreen && typeof document !== "undefined") {
+    return createPortal(canvasContent, document.body);
+  }
+
+  return canvasContent;
 }

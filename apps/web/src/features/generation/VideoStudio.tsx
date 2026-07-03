@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronDown,
   ChevronUp,
@@ -566,14 +567,14 @@ export function VideoStudio({
   function openPreview(asset: AssetSummary) {
     setPreviewAsset(asset);
   }
-  const shouldShowRightPanel = studioMode === "standard" || isRightPanelOpen;
+  const shouldShowRightPanel = !isFlowFullscreen && (studioMode === "standard" || isRightPanelOpen);
   const effectiveViewTab = studioMode === "flow" ? "manage" : viewTab;
-  return (
+  const studioContent = (
     <div
       className={cn(
         "flex flex-col h-full min-h-0 w-full overflow-hidden transition-[inset,padding,border-radius,box-shadow,background-color] duration-300 ease-out",
         isFlowFullscreen
-          ? "fixed inset-0 z-[90] h-[100dvh] min-h-[100dvh] max-h-[100dvh] bg-surface-app p-0 max-w-none"
+          ? "fixed inset-0 z-[1100] h-[100dvh] min-h-[100dvh] max-h-[100dvh] bg-surface-app p-0 max-w-none"
           : "gap-5 p-6 max-w-[1600px] mx-auto",
       )}
       style={
@@ -1308,4 +1309,10 @@ export function VideoStudio({
       </AnimatePresence>
     </div>
   );
+
+  if (isFlowFullscreen && typeof document !== "undefined") {
+    return createPortal(studioContent, document.body);
+  }
+
+  return studioContent;
 }

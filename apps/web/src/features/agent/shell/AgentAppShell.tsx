@@ -27,6 +27,8 @@ export function AgentAppShell({
         activeSession={agent.activeSession}
         loading={agent.loading}
         messages={agent.messages}
+        messagePage={agent.messagePage}
+        messageIndex={agent.messageIndex}
         actionPreviews={agent.actionPreviews}
         context={agent.context}
         compressedContext={agent.compressedContext}
@@ -44,11 +46,13 @@ export function AgentAppShell({
         onNewSession={() => void agent.createSession()}
         onSendMessage={(content) => agent.sendMessage(content)}
         onSelectSession={(sessionId) => void agent.loadSession(sessionId)}
-        onRenameSession={(sessionId, title) => void agent.renameSession(sessionId, title)}
-        onArchiveSession={(sessionId) => void agent.archiveSession(sessionId)}
+        onRenameSession={(sessionId, title) => agent.renameSession(sessionId, title)}
+        onArchiveSession={(sessionId) => agent.archiveSession(sessionId)}
         onDecideActionPreview={(previewId, decision) => void agent.decideActionPreview(previewId, decision)}
         onCreateActionPreview={(input) => void agent.createActionPreview(input)}
         onExecuteActionPreview={(previewId) => void agent.executeActionPreview(previewId)}
+        onLoadEarlierMessages={() => agent.loadEarlierMessages()}
+        onJumpToMessage={(messageId) => agent.jumpToMessage(messageId)}
         onSynced={() => {
           if (agent.activeSession) void agent.loadSession(agent.activeSession.id, false);
         }}

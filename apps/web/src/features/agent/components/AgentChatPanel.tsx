@@ -1,4 +1,4 @@
-import type { AgentActionPreviewRecord, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
+import type { AgentActionPreviewRecord, AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
 import type { AgentWorkspaceTab } from "../types";
 import { AssistantUiChatSurface } from "./AssistantUiChatSurface";
 
@@ -7,12 +7,16 @@ export function AgentChatPanel({
   page,
   activeSession,
   messages,
+  messagePage,
+  messageIndex,
   actionPreviews,
   loading,
   onDecideActionPreview,
   onExecuteActionPreview,
   onSynced,
   onSendMessage,
+  onLoadEarlierMessages,
+  onJumpToMessage,
   pendingPreviewCount,
   activeRunCount,
   error,
@@ -24,12 +28,16 @@ export function AgentChatPanel({
   page: AgentPageState;
   activeSession?: AgentSessionRecord;
   messages: AgentMessageRecord[];
+  messagePage?: AgentMessagePage;
+  messageIndex?: AgentMessageIndex;
   actionPreviews: AgentActionPreviewRecord[];
   loading: boolean;
   onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void;
   onExecuteActionPreview: (previewId: string) => void;
   onSynced: () => void;
   onSendMessage: (content: string) => Promise<void>;
+  onLoadEarlierMessages: () => Promise<void>;
+  onJumpToMessage: (messageId: string) => Promise<void>;
   pendingPreviewCount: number;
   activeRunCount: number;
   error: string;
@@ -42,10 +50,14 @@ export function AgentChatPanel({
         <AssistantUiChatSurface
           activeSession={activeSession}
           messages={messages}
+          messagePage={messagePage}
+          messageIndex={messageIndex}
           projectId={projectId}
           page={page}
           onSynced={onSynced}
           onSendMessage={onSendMessage}
+          onLoadEarlierMessages={onLoadEarlierMessages}
+          onJumpToMessage={onJumpToMessage}
           activeRunCount={activeRunCount}
           pendingPreviewCount={pendingPreviewCount}
           error={error}

@@ -6,17 +6,21 @@ import {
   useLocalRuntime
 } from "@assistant-ui/react";
 import { useMemo } from "react";
-import type { AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
+import type { AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
 import type { AgentWorkspaceTab } from "../types";
 import { Thread } from "../assistant-ui/Thread";
 
 export function AssistantUiChatSurface({
   activeSession,
   messages,
+  messagePage,
+  messageIndex,
   projectId,
   page,
   onSynced,
   onSendMessage,
+  onLoadEarlierMessages,
+  onJumpToMessage,
   activeRunCount,
   pendingPreviewCount,
   error,
@@ -25,10 +29,14 @@ export function AssistantUiChatSurface({
 }: {
   activeSession?: AgentSessionRecord;
   messages: AgentMessageRecord[];
+  messagePage?: AgentMessagePage;
+  messageIndex?: AgentMessageIndex;
   projectId?: string;
   page: AgentPageState;
   onSynced: () => void;
   onSendMessage: (content: string) => Promise<void>;
+  onLoadEarlierMessages: () => Promise<void>;
+  onJumpToMessage: (messageId: string) => Promise<void>;
   activeRunCount: number;
   pendingPreviewCount: number;
   error: string;
@@ -64,10 +72,16 @@ export function AssistantUiChatSurface({
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <Thread
+        sessionId={activeSession?.id}
+        messages={messages}
+        messagePage={messagePage}
+        messageIndex={messageIndex}
         activeRunCount={activeRunCount}
         pendingPreviewCount={pendingPreviewCount}
         error={error}
         showWelcome={showWelcome}
+        onLoadEarlierMessages={onLoadEarlierMessages}
+        onJumpToMessage={onJumpToMessage}
         onOpenWorkspaceTab={onOpenWorkspaceTab}
       />
     </AssistantRuntimeProvider>
@@ -76,7 +90,7 @@ export function AssistantUiChatSurface({
 
 function toAssistantUiMessages(messages: AgentMessageRecord[]): ThreadMessageLike[] {
   const result: ThreadMessageLike[] = [];
-  const filtered = messages.filter((message) => message.role !== "system");
+  const filtered = messages.filter((message) => message.role !== "system" && (message.role !== "assistant" || message.content.trim()));
   for (let i = 0; i < filtered.length; i++) {
     const message = filtered[i];
     const prevMessage = result[result.length - 1];

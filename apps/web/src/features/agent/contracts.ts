@@ -75,6 +75,14 @@ export type CompressedAgentContext = {
     createdAt: string;
     content: string;
   }>;
+  historySummaries: Array<{
+    id: string;
+    startTurnIndex: number;
+    endTurnIndex: number;
+    title: string;
+    summary: string;
+    keywords: string[];
+  }>;
   tools: Array<{
     name: string;
     category: string;
@@ -127,6 +135,64 @@ export type AgentMessageRecord = {
   metadata: Record<string, unknown>;
 };
 
+export type AgentMessageCursor = {
+  createdAt: string;
+  id: string;
+};
+
+export type AgentMessagePageDirection = "latest" | "before" | "after" | "around";
+
+export type AgentMessagePage = {
+  messages: AgentMessageRecord[];
+  total: number;
+  window: {
+    direction: AgentMessagePageDirection;
+    limit: number;
+    anchorMessageId?: string;
+    turnIndex?: number;
+  };
+  hasMoreBefore: boolean;
+  hasMoreAfter: boolean;
+  oldestCursor?: AgentMessageCursor;
+  newestCursor?: AgentMessageCursor;
+};
+
+export type AgentMessageIndexEntry = {
+  messageId: string;
+  turnIndex: number;
+  role: AgentMessageRole;
+  createdAt: string;
+  title: string;
+  answerPreview: string;
+  preview: string;
+  bucketKey: string;
+  bucketLabel: string;
+  sparse: boolean;
+};
+
+export type AgentMessageSegmentSummary = {
+  id: string;
+  startMessageId: string;
+  endMessageId: string;
+  startTurnIndex: number;
+  endTurnIndex: number;
+  messageCount: number;
+  createdAt: string;
+  updatedAt: string;
+  title: string;
+  summary: string;
+  preview: string;
+  keywords: string[];
+  source: string;
+};
+
+export type AgentMessageIndex = {
+  total: number;
+  sparseStep: number;
+  entries: AgentMessageIndexEntry[];
+  segments: AgentMessageSegmentSummary[];
+};
+
 export type AgentContextSnapshotRecord = {
   id: string;
   sessionId: string;
@@ -171,6 +237,8 @@ export type AgentControlSurfaceResponse = {
   sessions: AgentSessionRecord[];
   activeSession?: AgentSessionRecord;
   messages: AgentMessageRecord[];
+  messagePage?: AgentMessagePage;
+  messageIndex?: AgentMessageIndex;
   contextSnapshots: AgentContextSnapshotRecord[];
   actionPreviews: AgentActionPreviewRecord[];
   pi?: PiAgentRuntimeStatus;
@@ -223,12 +291,14 @@ export type AgentGitDiffSnapshot = {
 
 export type AgentRuntimeProvider = "openai-compatible" | "codex-cli";
 export type AgentRuntimeApiProtocol = "responses" | "chat-completions";
+export type AgentReasoningEffort = "low" | "medium" | "high" | "xhigh";
 
 export type AgentRuntimeSettings = {
   provider: AgentRuntimeProvider;
   apiProtocol: AgentRuntimeApiProtocol;
   baseUrl: string;
   modelId: string;
+  reasoningEffort: AgentReasoningEffort;
   apiKeyConfigured: boolean;
 };
 
@@ -237,6 +307,7 @@ export type AgentRuntimeSettingsUpdate = {
   apiProtocol?: AgentRuntimeApiProtocol;
   baseUrl?: string;
   modelId?: string;
+  reasoningEffort?: AgentReasoningEffort;
   apiKey?: string;
   clearApiKey?: boolean;
 };
@@ -249,6 +320,7 @@ export type AgentRuntimeStatus = {
     apiProtocol: AgentRuntimeApiProtocol;
     baseUrl?: string;
     modelId?: string;
+    reasoningEffort: AgentReasoningEffort;
     apiKeyConfigured: boolean;
   };
   codex: {

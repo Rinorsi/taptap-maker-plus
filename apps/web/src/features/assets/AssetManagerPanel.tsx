@@ -1053,8 +1053,23 @@ export function AssetManagerPanel({
                     "flex flex-1 items-center gap-2 min-w-0 overflow-hidden",
                     toolbarSlot && "gap-2 overflow-x-auto whitespace-nowrap scrollbar-thin",
                   )}>
+                    {showDirectoryTree ? (
+                      <div className="flex shrink-0 items-center border-r border-border pr-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setTreeOpen(true)}
+                          className="h-7 shrink-0 gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors"
+                        >
+                          <PanelLeft className="h-3.5 w-3.5" />
+                          目录
+                          <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[9px] font-bold text-text-subtle">{tree.totalAssetCount}</span>
+                        </Button>
+                      </div>
+                    ) : null}
+
                     {isNarrow ? (
-                      <div className="flex shrink-0 items-center mr-3 border-r border-border pr-3">
+                      <div className="flex shrink-0 items-center mr-2 border-r border-border pr-2">
                         {!toolbarSlot && activeNode.parentPath ? (
                           <button
                             type="button"
@@ -1075,7 +1090,10 @@ export function AssetManagerPanel({
                         />
                       </div>
                     ) : (
-                      <div className="flex min-w-0 shrink items-center overflow-hidden">
+                      <div className={cn(
+                        "flex min-w-0 shrink items-center overflow-hidden",
+                        !toolbarSlot && showTypeFilter ? "border-r border-border pr-3 mr-1" : ""
+                      )}>
                         {!toolbarSlot && activeNode.parentPath ? (
                           <button
                             type="button"
@@ -1096,22 +1114,6 @@ export function AssetManagerPanel({
                         />
                       </div>
                     )}
-
-                    {showDirectoryTree ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setTreeOpen(true)}
-                        className={cn(
-                          "h-7 shrink-0 gap-1.5 rounded-md px-2 text-[11px] font-semibold transition-colors",
-                          !toolbarSlot && showTypeFilter ? "border-r border-border rounded-r-none pr-3" : "",
-                        )}
-                      >
-                        <PanelLeft className="h-3.5 w-3.5" />
-                        目录
-                        <span className="rounded bg-surface-muted px-1.5 py-0.5 text-[9px] font-bold text-text-subtle">{tree.totalAssetCount}</span>
-                      </Button>
-                    ) : null}
 
                     {!toolbarSlot ? typeFilterContent : null}
                   </div>

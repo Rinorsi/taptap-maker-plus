@@ -46,6 +46,27 @@ function runtimeFailureMetadata(error: unknown) {
     errorName: error instanceof Error ? error.name : undefined
   };
 }
+
+function isAgentRuntimeAbort(error: unknown) {
+  if (error instanceof Error && error.name === "AbortError") return true;
+  if (error && typeof error === "object" && "isCanceled" in error && (error as { isCanceled?: unknown }).isCanceled === true) return true;
+  return false;
+}
+
+function formatRuntimeCanceledMessage() {
+  return [
+    "已停止生成。",
+    "",
+    "这次回复被手动中止，前面的用户消息和附件已经保留；你可以编辑后重新发送，或直接重试。"
+  ].join("\n");
+}
+
+function runtimeCanceledMetadata() {
+  return {
+    runtimeCanceled: true,
+    runtimeStatus: "canceled"
+  };
+}
 function toCompatPiStatus(connected: boolean) {
   return {
     connected,
@@ -286,6 +307,7 @@ export async function appendUserAgentMessage(input: {
   page?: AgentPageState;
   attachments?: AgentMessageAttachmentInput[];
   contextInput?: BuildAgentContextInput;
+  signal?: AbortSignal;
 }): Promise<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string } | undefined> {
   const session = getAgentSession(input.sessionId);
   if (!session) return undefined;
@@ -319,7 +341,8 @@ export async function appendUserAgentMessage(input: {
       context: snapshot,
       messages: runtimeMessages,
       conversationSummaries,
-      projectId: snapshot.project?.id ?? input.projectId ?? session.projectId
+      projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
+      signal: input.signal
     });
     const assistantMessage = addAgentMessage({
       sessionId: session.id,
@@ -334,13 +357,14 @@ export async function appendUserAgentMessage(input: {
     });
     return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
   } catch (error) {
+    const canceled = isAgentRuntimeAbort(error);
     const assistantMessage = addAgentMessage({
       sessionId: session.id,
       role: "assistant",
-      content: formatRuntimeFailureMessage(error),
+      content: canceled ? formatRuntimeCanceledMessage() : formatRuntimeFailureMessage(error),
       contextSnapshotId: contextRecord.id,
       metadata: {
-        ...runtimeFailureMetadata(error),
+        ...(canceled ? runtimeCanceledMetadata() : runtimeFailureMetadata(error)),
         conversationSummaryCount: listAgentConversationSummaries(session.id).length,
         requiresApprovalBeforeExecution: session.mode !== "execute"
       }
@@ -348,5 +372,6 @@ export async function appendUserAgentMessage(input: {
     return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
   }
 }
+
 
 

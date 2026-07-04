@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveAgentSession,
   createAgentSession,
@@ -50,6 +50,7 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [runtimeSettings, setRuntimeSettings] = useState<AgentRuntimeSettings>();
+  const activeSendControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     void refreshWorkspace();
@@ -213,6 +214,8 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
   }
 
   async function sendMessage(contentOverride?: string, attachments: AgentMessageAttachmentInput[] = []) {
+    const controller = new AbortController();
+    activeSendControllerRef.current = controller;
     const content = contentOverride?.trim() || draft.trim();
     if (!content && attachments.length === 0) return;
     setDraft("");
@@ -236,7 +239,7 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
         setActiveSession(created.session);
         setSessions((items) => items.some((item) => item.id === created.session.id) ? items : [created.session, ...items]);
       }
-      const result = await sendAgentMessage(targetSessionId, { content: content || "请查看附件。", projectId: project?.id, page, attachments });
+      const result = await sendAgentMessage(targetSessionId, { content: content || "请查看附件。", projectId: project?.id, page, attachments }, { signal: controller.signal });
       if (result.session) setActiveSession(result.session);
       setMessages(result.messagePage?.messages ?? result.messages);
       setMessagePage(result.messagePage);
@@ -259,13 +262,28 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
       setCompressedContext(compressed.compressedContext);
       setCompressedContextSnapshotId(compressed.sourceSnapshotId);
     } catch (caught) {
-      const errorMessage = createOptimisticRuntimeErrorMessage(targetSessionId ?? optimisticSessionId, caught, project?.id);
-      setMessages((current) => mergeMessages(current.filter((message) => message.id !== optimisticAssistantMessage.id), [errorMessage]));
-      setMessagePage((current) => appendOptimisticMessagePage(removeOptimisticMessagePage(current, optimisticAssistantMessage.id), errorMessage));
-      setError(caught instanceof Error ? caught.message : String(caught));
+      const stopped = isAbortError(caught);
+      const statusMessage = stopped
+        ? createOptimisticRuntimeCanceledMessage(targetSessionId ?? optimisticSessionId, project?.id)
+        : createOptimisticRuntimeErrorMessage(targetSessionId ?? optimisticSessionId, caught, project?.id);
+      setMessages((current) => mergeMessages(current.filter((message) => message.id !== optimisticAssistantMessage.id), [statusMessage]));
+      setMessagePage((current) => appendOptimisticMessagePage(removeOptimisticMessagePage(current, optimisticAssistantMessage.id), statusMessage));
+      if (stopped) {
+        setError("");
+        const stoppedSessionId = targetSessionId;
+        if (stoppedSessionId) window.setTimeout(() => void loadSession(stoppedSessionId, false), 350);
+      } else {
+        setError(caught instanceof Error ? caught.message : String(caught));
+      }
     } finally {
+      if (activeSendControllerRef.current === controller) activeSendControllerRef.current = null;
       setSending(false);
     }
+  }
+
+  async function stopGeneration() {
+    activeSendControllerRef.current?.abort();
+    setSending(false);
   }
 
   async function loadEarlierMessages() {
@@ -447,6 +465,7 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     renameSession,
     archiveSession,
     sendMessage,
+    stopGeneration,
     changeMode,
     decideActionPreview,
     createActionPreview,
@@ -521,6 +540,34 @@ function createOptimisticAssistantRuntimeMessage(sessionId: string, projectId?: 
       runtimeProvider: runtimeSettings?.provider ?? "codex-cli",
       modelId: runtimeSettings?.modelId?.trim() || "gpt-5.5",
       reasoningEffort: runtimeSettings?.reasoningEffort ?? "high",
+      projectId
+    }
+  };
+}
+
+function isAbortError(error: unknown) {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+function createOptimisticRuntimeCanceledMessage(sessionId: string, projectId?: string): AgentMessageRecord {
+  const createdAt = new Date(Date.now() + 2).toISOString();
+  const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return {
+    id: `optimistic:assistant:canceled:${id}`,
+    sessionId,
+    role: "assistant",
+    content: [
+      "已停止生成。",
+      "",
+      "这次回复被手动中止，前面的用户消息和附件已经保留；你可以编辑后重新发送，或直接重试。"
+    ].join("\n"),
+    createdAt,
+    metadata: {
+      optimistic: true,
+      runtimeCanceled: true,
+      runtimeStatus: "canceled",
       projectId
     }
   };

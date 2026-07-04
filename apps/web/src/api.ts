@@ -729,6 +729,10 @@ async function discoverDesktopApiBase() {
   return "";
 }
 
+function isAbortFetchError(error: unknown) {
+  return error instanceof Error && error.name === "AbortError";
+}
+
 export async function apiFetch(path: string, init?: RequestInit) {
   if (path.startsWith("/api/") && !apiBase && !await discoverDesktopApiBase()) {
     throw new Error(`本地服务未连接，无法访问 ${path}。请确认桌面端本地服务已启动。`);
@@ -736,6 +740,7 @@ export async function apiFetch(path: string, init?: RequestInit) {
   try {
     return await fetch(apiUrl(path), init);
   } catch (error) {
+    if (isAbortFetchError(error)) throw error;
     clearDesktopApiBase();
     if (path.startsWith("/api/") && await discoverDesktopApiBase()) {
       try {

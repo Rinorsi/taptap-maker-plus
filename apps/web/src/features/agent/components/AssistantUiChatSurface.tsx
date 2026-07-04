@@ -18,6 +18,7 @@ export function AssistantUiChatSurface({
   page,
   onSynced,
   onSendMessage,
+  onStopGeneration,
   onLoadEarlierMessages,
   onLoadLaterMessages,
   onJumpToMessage,
@@ -35,6 +36,7 @@ export function AssistantUiChatSurface({
   page: AgentPageState;
   onSynced: () => void;
   onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
+  onStopGeneration: () => void;
   onLoadEarlierMessages: () => Promise<void>;
   onLoadLaterMessages: () => Promise<void>;
   onJumpToMessage: (messageId: string) => Promise<void>;
@@ -72,6 +74,7 @@ export function AssistantUiChatSurface({
         onLoadEarlierMessages={onLoadEarlierMessages}
         onLoadLaterMessages={onLoadLaterMessages}
         onResendMessage={onSendMessage}
+        onStopGeneration={onStopGeneration}
         onJumpToMessage={onJumpToMessage}
         onOpenWorkspaceTab={onOpenWorkspaceTab}
       />

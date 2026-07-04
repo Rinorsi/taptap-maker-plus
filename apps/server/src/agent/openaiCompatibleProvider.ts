@@ -91,13 +91,17 @@ function extractHtmlTitle(body: string) {
   return match?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240) ?? "HTML error response";
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number) {
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number, signal?: AbortSignal) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const abortFromCaller = () => controller.abort(signal?.reason);
+  if (signal?.aborted) abortFromCaller();
+  else signal?.addEventListener("abort", abortFromCaller, { once: true });
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener("abort", abortFromCaller);
   }
 }
 
@@ -285,6 +289,7 @@ export async function runOpenAiCompatibleChat(input: {
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
   instruction: AgentProjectInstruction;
+  signal?: AbortSignal;
 }): Promise<AgentRuntimeReply> {
   const cfg = getOpenAiCompatibleConfig();
   const missing = getMissingOpenAiCompatibleFields();
@@ -311,7 +316,7 @@ export async function runOpenAiCompatibleChat(input: {
       messages: buildAgentRuntimeMessages(input),
       temperature: 0.2
     })
-  }, REQUEST_TIMEOUT_MS);
+  }, REQUEST_TIMEOUT_MS, input.signal);
   const text = await response.text();
   if (!response.ok) {
     throw new Error(responseErrorText(response.status, response.statusText, text));

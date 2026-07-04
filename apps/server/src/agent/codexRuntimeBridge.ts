@@ -256,6 +256,7 @@ export async function runCodexCliChat(input: {
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
   instruction: AgentProjectInstruction;
+  signal?: AbortSignal;
 }): Promise<AgentRuntimeReply> {
   const resolved = await resolveCodexCommand();
   if (!resolved.command) {
@@ -288,7 +289,9 @@ export async function runCodexCliChat(input: {
     reject: false,
     timeout: CODEX_TIMEOUT_MS,
     cwd: input.instruction.rootPath,
-    env: buildCodexRuntimeEnv(resolved.command)
+    env: buildCodexRuntimeEnv(resolved.command),
+    cancelSignal: input.signal,
+    forceKillAfterDelay: 3000
   });
   const content = (result.stdout || result.stderr || "").trim();
   if (result.exitCode !== 0) {

@@ -93,7 +93,7 @@
 | [x] | 用户消息重发 | 已在历史用户消息 footer 接入“重发”；复用原消息文本走现有持久化发送链路；附件引用仍等待附件模型切片。 |
 | [x] | Assistant 重新生成 | 已在 assistant 消息 footer 接入“重新生成”；会查找该回复前一条 user message 并追加新一轮回复，旧回复保留。 |
 | [x] | 失败消息重试 | 已在 runtime error assistant 消息 footer 接入“重试”；复用失败回复前一条 user message 追加新一轮发送。 |
-| [~] | 停止生成按钮 | 当前有 UI 原语；本轮未新增后端取消 API，仍需要接 runtime 取消和落库状态。 |
+| [x] | 停止生成按钮 | 本轮实现说明：停止按钮已从 assistant-ui composer 透传到 `useAgentWorkspace.stopGeneration()`；前端用 `AbortController` 取消当前 `sendAgentMessage` 请求，`apiFetch` 对主动 abort 不再重试；后端在 `POST /api/agent/sessions/:sessionId/messages` 中监听请求中止并把 `AbortSignal` 传给 openai-compatible、Anthropic 和 Codex CLI runtime；中止后落库一条 `runtimeCanceled` / `runtimeStatus: "canceled"` assistant 消息。继续生成仍是独立 task。 |
 | [ ] | 继续生成 | 被停止或截断后可继续生成。 |
 | [~] | 输入框快捷体验 | 中文输入法、Enter/Shift+Enter、长文本粘贴、草稿保存。本轮实现说明：输入框改为可控 composer，支持 Enter 发送、Shift+Enter 换行，并通过 typecheck/build；中文输入法和草稿保存仍需后续实测/补齐。 |
 | [ ] | `/` 指令入口 | 先支持 `/想法`、`/原型`、`/样板`、`/体检`、`/发布`、`/管家`。 |

@@ -165,6 +165,7 @@ export function AgentShellLayout({
   onToggleSessionRail,
   onNewSession,
   onSendMessage,
+  onStopGeneration,
   onSelectSession,
   onRenameSession,
   onArchiveSession,
@@ -201,6 +202,7 @@ export function AgentShellLayout({
   onToggleSessionRail: () => void;
   onNewSession: () => void;
   onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
+  onStopGeneration: () => void;
   onSelectSession: (sessionId: string) => void;
   onRenameSession: (sessionId: string, title: string) => Promise<void> | void;
   onArchiveSession: (sessionId?: string) => Promise<void> | void;
@@ -364,6 +366,7 @@ export function AgentShellLayout({
               onExecuteActionPreview={onExecuteActionPreview}
               onSynced={onSynced}
               onSendMessage={onSendMessage}
+              onStopGeneration={onStopGeneration}
               onLoadEarlierMessages={onLoadEarlierMessages}
               onLoadLaterMessages={onLoadLaterMessages}
               onJumpToMessage={onJumpToMessage}
@@ -441,6 +444,7 @@ export function AgentShellLayout({
                 onExecuteActionPreview={onExecuteActionPreview}
                 onSynced={onSynced}
                 onSendMessage={onSendMessage}
+                onStopGeneration={onStopGeneration}
                 onLoadEarlierMessages={onLoadEarlierMessages}
                 onLoadLaterMessages={onLoadLaterMessages}
                 onJumpToMessage={onJumpToMessage}

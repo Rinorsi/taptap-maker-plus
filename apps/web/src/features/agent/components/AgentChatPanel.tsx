@@ -21,6 +21,7 @@ export function AgentChatPanel({
   onExecuteActionPreview,
   onSynced,
   onSendMessage,
+  onStopGeneration,
   onLoadEarlierMessages,
   onLoadLaterMessages,
   onJumpToMessage,
@@ -43,6 +44,7 @@ export function AgentChatPanel({
   onExecuteActionPreview: (previewId: string) => void;
   onSynced: () => void;
   onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
+  onStopGeneration: () => void;
   onLoadEarlierMessages: () => Promise<void>;
   onLoadLaterMessages: () => Promise<void>;
   onJumpToMessage: (messageId: string) => Promise<void>;
@@ -84,6 +86,7 @@ export function AgentChatPanel({
           page={page}
           onSynced={onSynced}
           onSendMessage={onSendMessage}
+          onStopGeneration={onStopGeneration}
           onLoadEarlierMessages={onLoadEarlierMessages}
           onLoadLaterMessages={onLoadLaterMessages}
           onJumpToMessage={onJumpToMessage}

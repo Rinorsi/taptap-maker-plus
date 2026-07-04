@@ -45,6 +45,7 @@ export function AgentAppShell({
         onToggleSessionRail={() => setSessionRailCollapsed((value) => !value)}
         onNewSession={() => void agent.createSession()}
         onSendMessage={(content, attachments) => agent.sendMessage(content, attachments)}
+        onStopGeneration={() => void agent.stopGeneration()}
         onSelectSession={(sessionId) => void agent.loadSession(sessionId)}
         onRenameSession={(sessionId, title) => agent.renameSession(sessionId, title)}
         onArchiveSession={(sessionId) => agent.archiveSession(sessionId)}

@@ -66,6 +66,7 @@ export type AgentWorkspaceActions = {
   renameSession: (sessionId: string, title: string) => Promise<void>;
   archiveSession: (sessionId?: string) => Promise<void>;
   sendMessage: (contentOverride?: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
+  stopGeneration: () => Promise<void>;
   changeMode: (mode: AgentMode) => Promise<void>;
   decideActionPreview: (previewId: string, decision: "approved" | "rejected") => Promise<void>;
   createActionPreview: (input: { actionKind: AgentActionKind; projectId?: string; args?: Record<string, unknown> }) => Promise<void>;

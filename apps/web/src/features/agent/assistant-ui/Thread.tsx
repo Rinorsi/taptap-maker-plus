@@ -81,6 +81,7 @@ type ThreadProps = {
   onLoadEarlierMessages: () => Promise<void>;
   onLoadLaterMessages: () => Promise<void>;
   onResendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
+  onStopGeneration: () => void;
   onJumpToMessage: (messageId: string) => Promise<void>;
   onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
 };
@@ -103,6 +104,7 @@ export const Thread: FC<ThreadProps> = ({
   onLoadEarlierMessages,
   onLoadLaterMessages,
   onResendMessage,
+  onStopGeneration,
   onJumpToMessage,
   onOpenWorkspaceTab,
 }) => {
@@ -399,7 +401,7 @@ export const Thread: FC<ThreadProps> = ({
         <ThreadScrollToBottom visible={showScrollToBottomButton} onClick={scrollToBottom} />
         <div className="relative w-full">
         <ComposerStatusLine activeRunCount={activeRunCount} pendingPreviewCount={pendingPreviewCount} error={error || messageActionError} />
-          <Composer onOpenWorkspaceTab={onOpenWorkspaceTab} onSendMessage={onResendMessage} />
+          <Composer onOpenWorkspaceTab={onOpenWorkspaceTab} onSendMessage={onResendMessage} onStopGeneration={onStopGeneration} />
         </div>
       </div>
     </ThreadPrimitive.Root>
@@ -1374,7 +1376,8 @@ const defaultWorkStatusMode = {
 const Composer: FC<{
   onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
   onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
-}> = ({ onOpenWorkspaceTab, onSendMessage }) => {
+  onStopGeneration: () => void;
+}> = ({ onOpenWorkspaceTab, onSendMessage, onStopGeneration }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("full-access");
   const [workStatusMode, setWorkStatusMode] = useState<WorkStatusMode>("default");
@@ -1781,7 +1784,7 @@ const Composer: FC<{
             </AuiIf>
             <AuiIf condition={(state) => state.thread.isRunning}>
               <ComposerPrimitive.Cancel asChild>
-                <TooltipIconButton tooltip="停止生成" className="h-8 w-8 rounded-full border border-agent-border bg-agent-panel text-agent-text shadow-sm hover:bg-agent-surface">
+                <TooltipIconButton tooltip="停止生成" className="h-8 w-8 rounded-full border border-agent-border bg-agent-panel text-agent-text shadow-sm hover:bg-agent-surface" onClick={() => onStopGeneration()}>
                   <SquareIcon className="h-4 w-4 shrink-0 fill-current" />
                 </TooltipIconButton>
               </ComposerPrimitive.Cancel>

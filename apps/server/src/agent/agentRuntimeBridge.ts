@@ -12,6 +12,7 @@ export async function runAgentRuntime(input: {
   messages: AgentMessageRecord[];
   conversationSummaries?: AgentMessageSegmentSummary[];
   projectId?: string;
+  signal?: AbortSignal;
 }): Promise<AgentRuntimeReply> {
   const settings = getAgentRuntimeSettings();
   const instruction = loadAgentProjectInstruction(input.projectId ?? input.context.project?.id);
@@ -19,7 +20,8 @@ export async function runAgentRuntime(input: {
     context: input.context,
     messages: input.messages,
     conversationSummaries: input.conversationSummaries ?? [],
-    instruction
+    instruction,
+    signal: input.signal
   };
   if (settings.provider === "codex-cli") {
     return runCodexCliChat(payload);

@@ -248,12 +248,19 @@ export function registerAgentRoutes(app: FastifyInstance) {
   app.post<{ Params: { sessionId: string }; Body: unknown }>("/api/agent/sessions/:sessionId/messages", async (request, reply) => {
     const parsed = agentMessageCreateSchema.safeParse(request.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const controller = new AbortController();
+    const abortRuntime = () => controller.abort();
+    request.raw.once("aborted", abortRuntime);
+    reply.raw.once("close", () => {
+      if (!reply.sent) abortRuntime();
+    });
     const result = await appendUserAgentMessage({
       sessionId: request.params.sessionId,
       content: parsed.data.content,
       projectId: parsed.data.projectId,
       page: parsed.data.page,
-      attachments: parsed.data.attachments
+      attachments: parsed.data.attachments,
+      signal: controller.signal
     });
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
     const session = await readAgentSession(request.params.sessionId);

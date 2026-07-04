@@ -156,13 +156,15 @@ export async function archiveAgentSession(sessionId: string): Promise<{ ok: true
 
 export async function sendAgentMessage(
   sessionId: string,
-  input: { content: string; projectId?: string; page?: AgentPageState; attachments?: AgentMessageAttachmentInput[] }
+  input: { content: string; projectId?: string; page?: AgentPageState; attachments?: AgentMessageAttachmentInput[] },
+  options: { signal?: AbortSignal } = {}
 ): Promise<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string; session?: AgentSessionRecord; messages: AgentMessageRecord[]; messagePage?: AgentMessagePage; messageIndex?: AgentMessageIndex; pi?: PiAgentRuntimeStatus }> {
   return json<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string; session?: AgentSessionRecord; messages: AgentMessageRecord[]; messagePage?: AgentMessagePage; messageIndex?: AgentMessageIndex; pi?: PiAgentRuntimeStatus }>(
     await apiFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input)
+      body: JSON.stringify(input),
+      signal: options.signal
     })
   );
 }

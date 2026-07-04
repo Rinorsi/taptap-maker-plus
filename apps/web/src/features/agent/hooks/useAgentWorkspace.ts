@@ -13,6 +13,7 @@ import {
   listAgentSessions,
   sendAgentMessage,
   updateAgentSession,
+  getAgentRuntimeSettings,
   type AgentActionPreviewRecord,
   type AgentActionKind,
   type AgentContextSnapshot,
@@ -23,7 +24,8 @@ import {
   type AgentMode,
   type AgentSessionRecord,
   type CompressedAgentContext,
-  type PiAgentRuntimeStatus
+  type PiAgentRuntimeStatus,
+  type AgentRuntimeSettings
 } from "../api";
 import { getDesktopReadiness, type DesktopReadiness } from "../../../api";
 import { buildContextRows } from "../utils";
@@ -46,10 +48,23 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [runtimeSettings, setRuntimeSettings] = useState<AgentRuntimeSettings>();
 
   useEffect(() => {
     void refreshWorkspace();
   }, [project?.id, page.activeTab, page.selection]);
+  useEffect(() => {
+    let cancelled = false;
+    void getAgentRuntimeSettings()
+      .then((settings) => {
+        if (!cancelled) setRuntimeSettings(settings);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
 
   async function refreshWorkspace(sessionId = activeSession?.id) {
     setLoading(true);
@@ -204,8 +219,10 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     setError("");
     let targetSessionId = activeSession?.id;
     const optimisticSessionId = targetSessionId ?? createOptimisticSessionId();
+    const currentRuntimeSettings = await getAgentRuntimeSettings().catch(() => runtimeSettings);
+    if (currentRuntimeSettings) setRuntimeSettings(currentRuntimeSettings);
     const optimisticMessage = createOptimisticUserMessage(optimisticSessionId, content, project?.id);
-    const optimisticAssistantMessage = createOptimisticAssistantRuntimeMessage(optimisticSessionId, project?.id);
+    const optimisticAssistantMessage = createOptimisticAssistantRuntimeMessage(optimisticSessionId, project?.id, currentRuntimeSettings ?? runtimeSettings);
     setMessages((current) => mergeMessages(current, [optimisticMessage, optimisticAssistantMessage]));
     setMessagePage((current) => appendOptimisticMessagePage(appendOptimisticMessagePage(current, optimisticMessage), optimisticAssistantMessage));
     try {
@@ -448,8 +465,8 @@ function createOptimisticUserMessage(sessionId: string, content: string, project
 }
 
 
-function createOptimisticAssistantRuntimeMessage(sessionId: string, projectId?: string): AgentMessageRecord {
-  const createdAt = new Date().toISOString();
+function createOptimisticAssistantRuntimeMessage(sessionId: string, projectId?: string, runtimeSettings?: AgentRuntimeSettings): AgentMessageRecord {
+  const createdAt = new Date(Date.now() + 1).toISOString();
   const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -463,14 +480,16 @@ function createOptimisticAssistantRuntimeMessage(sessionId: string, projectId?: 
       optimistic: true,
       runtimeStatus: "running",
       runtimeStage: "Agent 正在思考和执行",
-      runtimeProvider: "codex-cli",
+      runtimeProvider: runtimeSettings?.provider ?? "codex-cli",
+      modelId: runtimeSettings?.modelId?.trim() || "gpt-5.5",
+      reasoningEffort: runtimeSettings?.reasoningEffort ?? "high",
       projectId
     }
   };
 }
 
 function createOptimisticRuntimeErrorMessage(sessionId: string, error: unknown, projectId?: string): AgentMessageRecord {
-  const createdAt = new Date().toISOString();
+  const createdAt = new Date(Date.now() + 2).toISOString();
   const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;

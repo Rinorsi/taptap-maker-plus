@@ -36,6 +36,7 @@ import {
   ClipboardListIcon,
   BookOpenIcon,
   MessageCircleQuestionIcon,
+  SettingsIcon,
   X,
 } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type FC, type ReactNode } from "react";
@@ -50,6 +51,7 @@ import { buildAgentRuntimeParts, getAgentRuntimeErrorDetail, getAgentRuntimeErro
 import { AgentRuntimeStatusParts } from "../components/AgentRuntimeStatusParts";
 import { ToolFallback } from "./ToolFallback";
 import { AgentMarkdownPart, AgentRichParts, getAgentRichPartsFromMetadata } from "../components/AgentRichParts";
+import { AgentProcessTimeline, buildPendingAgentTimelineEvents, getAgentTimelineEventsFromMetadata } from "../components/AgentProcessTimeline";
 import { TooltipIconButton } from "./TooltipIconButton";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -97,6 +99,14 @@ export const Thread: FC<ThreadProps> = ({
     () => messages.filter((message) => message.role !== "system"),
     [messages],
   );
+  const latestAssistantMessageId = useMemo(() => {
+    for (let index = visibleMessages.length - 1; index >= 0; index -= 1) {
+      const message = visibleMessages[index];
+      if (message?.role === "assistant" && message.content.trim() && !isAgentRuntimeErrorMessage(message)) return message.id;
+    }
+    return undefined;
+  }, [visibleMessages]);
+
   const rows = useMemo<VirtualThreadRow[]>(() => {
     if (showEmptyWelcome) return [];
     const nextRows: VirtualThreadRow[] = [];
@@ -185,7 +195,7 @@ export const Thread: FC<ThreadProps> = ({
 
   return (
     <ThreadPrimitive.Root
-      className="aui-root aui-thread-root relative flex h-full min-h-0 flex-col bg-transparent"
+      className="aui-root aui-thread-root relative flex h-full min-h-0 flex-col bg-white text-[#1f2328] dark:bg-[#121315] dark:text-[#f4f6fb]"
       style={{
         ["--thread-max-width" as string]: showEmptyWelcome ? "860px" : "100%",
         ["--composer-bg" as string]: "color-mix(in srgb, var(--agent-panel) 92%, transparent)",
@@ -227,7 +237,7 @@ export const Thread: FC<ThreadProps> = ({
                     key={virtualRow.key}
                     data-index={virtualRow.index}
                     ref={rowVirtualizer.measureElement}
-                    className="absolute left-0 top-0 w-full py-2"
+                    className="absolute left-0 top-0 w-full py-3"
                     style={{ transform: `translateY(${virtualRow.start}px)` }}
                   >
                     {row.kind === "summary" && messageIndex?.segments.length ? (
@@ -250,13 +260,13 @@ export const Thread: FC<ThreadProps> = ({
                         message={row.message}
                         expanded={expandedMessageIds.has(row.message.id)}
                         onToggleExpanded={() => toggleMessageExpanded(row.message.id)}
+                        streamText={row.message.id === latestAssistantMessageId}
                       />
                     ) : null}
                   </div>
                 );
               })}
             </div>
-            <ThinkingIndicator activeRunCount={activeRunCount} />
           </div>
         ) : null}
       </div>
@@ -483,10 +493,12 @@ const VirtualAgentMessage = memo(function VirtualAgentMessage({
   message,
   expanded,
   onToggleExpanded,
+  streamText,
 }: {
   message: AgentMessageRecord;
   expanded: boolean;
   onToggleExpanded: () => void;
+  streamText?: boolean;
 }) {
   if (message.role === "user") {
     return <VirtualUserMessage message={message} expanded={expanded} onToggleExpanded={onToggleExpanded} />;
@@ -495,18 +507,31 @@ const VirtualAgentMessage = memo(function VirtualAgentMessage({
     if (isAgentRuntimePendingMessage(message)) return <VirtualRuntimePendingMessage message={message} />;
     if (!message.content.trim()) return null;
     if (isAgentRuntimeErrorMessage(message)) return <VirtualRuntimeErrorMessage message={message} />;
-    return <VirtualAssistantMessage message={message} expanded={expanded} onToggleExpanded={onToggleExpanded} />;
+    return <VirtualAssistantMessage message={message} expanded={expanded} onToggleExpanded={onToggleExpanded} streamText={streamText} />;
   }
   return null;
 });
 
 
+
+function formatRuntimeModel(metadata: Record<string, unknown>) {
+  const modelId = typeof metadata.modelId === "string" && metadata.modelId.trim() ? metadata.modelId.trim() : "";
+  if (modelId) return formatModelLabel(modelId);
+  const provider = typeof metadata.runtimeProvider === "string" && metadata.runtimeProvider.trim() ? metadata.runtimeProvider.trim() : "";
+  return provider || "Agent";
+}
+
+function formatRuntimeStage(metadata: Record<string, unknown>) {
+  const stage = typeof metadata.runtimeStage === "string" && metadata.runtimeStage.trim() ? metadata.runtimeStage.trim() : "嗒啦啦正在飞速运转小脑瓜...";
+  return stage;
+}
+
 const VirtualRuntimePendingMessage: FC<{ message: AgentMessageRecord }> = ({ message }) => {
-  const parts = buildAgentRuntimeParts(message);
+  const stage = formatRuntimeStage(message.metadata);
   return (
     <div
       id={`agent-message-${message.id}`}
-      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] gap-3 px-5 [contain-intrinsic-size:auto_120px] [content-visibility:auto]"
+      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] gap-4 px-5 [contain-intrinsic-size:auto_120px] [content-visibility:auto]"
       data-role="assistant"
       data-message-id={message.id}
     >
@@ -519,12 +544,24 @@ const VirtualRuntimePendingMessage: FC<{ message: AgentMessageRecord }> = ({ mes
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
           <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
-            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Assistant</span>
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Agent</span>
             <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
           </div>
           <span>{formatMessageTime(message.createdAt)}</span>
         </div>
-        <AgentRuntimeStatusParts parts={parts} />
+        <div className="flex w-full flex-col gap-1.5 py-1">
+          <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#656d76] dark:text-[#8a94a6]">
+            <span className="flex items-center gap-1.5 rounded-full bg-black/5 px-2 py-0.5 font-medium dark:bg-white/10">
+              <SettingsIcon className="h-3 w-3" /> {formatRuntimeModel(message.metadata)}
+            </span>
+            <span className="text-black/25 dark:text-white/25">•</span>
+            <span className="flex items-center gap-1.5">
+              <Loader2Icon className="h-3.5 w-3.5 animate-spin text-[#00a99a] dark:text-[#00c5b5]" />
+              {stage}
+            </span>
+          </div>
+          <AgentProcessTimeline events={buildPendingAgentTimelineEvents(stage)} defaultOpen={false} title="Agent 执行过程" />
+        </div>
       </div>
     </div>
   );
@@ -537,7 +574,7 @@ const VirtualRuntimeErrorMessage: FC<{ message: AgentMessageRecord }> = ({ messa
   return (
     <div
       id={`agent-message-${message.id}`}
-      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] gap-3 px-5 [contain-intrinsic-size:auto_170px] [content-visibility:auto]"
+      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] gap-4 px-5 [contain-intrinsic-size:auto_170px] [content-visibility:auto]"
       data-role="assistant"
       data-message-id={message.id}
     >
@@ -554,29 +591,37 @@ const VirtualRuntimeErrorMessage: FC<{ message: AgentMessageRecord }> = ({ messa
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
           <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
-            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Assistant</span>
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Agent</span>
             <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
           </div>
           <span>{formatMessageTime(message.createdAt)}</span>
         </div>
-        <div className="rounded-2xl border border-[#d43f3a]/25 bg-[#fff1f0] p-4 text-[#7a1f1f] shadow-sm dark:border-[#ff6b6b]/25 dark:bg-[#ff4d4f]/10 dark:text-[#ffd6d6]">
-          <div className="flex items-start gap-3">
-            <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#ff6b6b] shadow-[0_0_10px_rgba(255,107,107,0.6)]" />
-            <div className="min-w-0 flex-1">
-              <div className="text-[14px] font-semibold text-[#9f2f2f] dark:text-[#ffb4b4]">Agent 运行失败</div>
-              <div className="mt-1 break-words text-[13px] leading-5 text-[#7a1f1f] dark:text-[#ffd6d6]">{summary}</div>
+        <div className="my-2 w-full max-w-[760px] overflow-hidden rounded-xl border border-rose-200 bg-[#fff5f5] dark:border-rose-900/50 dark:bg-[#2c1518]">
+          <div className="flex flex-col justify-between gap-3 px-4 py-3 sm:flex-row sm:items-center">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-rose-600 dark:text-rose-400">
+                <X className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="break-words text-[13px] font-semibold text-rose-900 dark:text-rose-200">Agent 运行失败：{summary}</div>
+                <div className="mt-0.5 text-[12px] text-rose-600/80 dark:text-rose-400/80">发生于 Agent runtime 阶段</div>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
               <button
                 type="button"
-                className="mt-3 rounded-full border border-[#d43f3a]/25 px-2.5 py-1 text-[12px] font-medium text-[#9f2f2f] transition-colors hover:bg-[#d43f3a]/10 dark:border-[#ff6b6b]/25 dark:text-[#ffb4b4] dark:hover:bg-[#ff6b6b]/10"
+                className="rounded-md px-3 py-1.5 text-[12px] font-medium text-rose-700 transition-colors hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-900/50"
                 onClick={() => setExpanded((value) => !value)}
               >
-                {expanded ? "收起详情" : "展开详情"}
+                {expanded ? "收起日志" : "查看日志"}
               </button>
-              {expanded ? (
-                <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-white/70 p-3 text-[12px] leading-5 text-[#5f1a1a] custom-scrollbar dark:bg-black/25 dark:text-[#ffe2e2]">{rawDetail}</pre>
-              ) : null}
             </div>
           </div>
+          {expanded ? (
+            <div className="border-t border-rose-200 bg-[#fdf5f5] p-4 dark:border-rose-900/50 dark:bg-black/40">
+              <pre className="max-h-[200px] overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-rose-800 custom-scrollbar dark:text-rose-300">{rawDetail}</pre>
+            </div>
+          ) : null}
         </div>
         <VirtualMessageFooter
           content={message.content}
@@ -593,14 +638,18 @@ const VirtualAssistantMessage: FC<{
   message: AgentMessageRecord;
   expanded: boolean;
   onToggleExpanded: () => void;
-}> = ({ message, expanded, onToggleExpanded }) => {
+  streamText?: boolean;
+}> = ({ message, expanded, onToggleExpanded, streamText }) => {
   const isLong = message.content.length > LONG_MESSAGE_TEXT_LENGTH;
-  const visibleContent = getVisibleMessageContent(message.content, expanded);
   const richParts = getAgentRichPartsFromMetadata(message.metadata);
+  const timelineEvents = getAgentTimelineEventsFromMetadata(message.metadata);
+  const typedContent = useTypewriterText(message.id, message.content, Boolean(streamText && !isLong && richParts.length === 0));
+  const visibleContent = getVisibleMessageContent(typedContent, expanded);
+  const isTyping = typedContent.length < message.content.length;
   return (
     <div
       id={`agent-message-${message.id}`}
-      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] gap-3 px-5 [contain-intrinsic-size:auto_220px] [content-visibility:auto]"
+      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] gap-4 px-5 [contain-intrinsic-size:auto_220px] [content-visibility:auto]"
       data-role="assistant"
       data-message-id={message.id}
     >
@@ -617,14 +666,16 @@ const VirtualAssistantMessage: FC<{
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
           <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
-            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Assistant</span>
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Agent</span>
             <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
           </div>
           <span>{formatMessageTime(message.createdAt)}</span>
         </div>
-        <div className="min-w-0 max-w-full break-words text-[15px] leading-7 text-[#1f2328] dark:text-agent-text">
+        <div className="min-w-0 max-w-[760px] break-words text-[15px] leading-relaxed text-[#1f2328] dark:text-[#e4e7ee]">
           <RawMarkdownText>{visibleContent}</RawMarkdownText>
+          {isTyping ? <span className="ml-1 inline-block h-4 w-1 animate-pulse rounded-sm bg-[#00a99a] align-[-2px] dark:bg-[#00c5b5]" /> : null}
         </div>
+        <AgentProcessTimeline events={timelineEvents} defaultOpen={timelineEvents.some((event) => event.status === "running" || event.status === "failed")} />
         <AgentRuntimeStatusParts parts={buildAgentRuntimeParts(message)} />
         <AgentRichParts parts={richParts} />
         <VirtualMessageFooter
@@ -654,15 +705,15 @@ const VirtualUserMessage: FC<{
       data-role="user"
       data-message-id={message.id}
     >
-      <div className="relative flex max-w-[min(560px,72%)] min-w-0 flex-col items-end">
+      <div className="relative flex max-w-[min(800px,82%)] min-w-0 flex-col items-end">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
           <span>{formatMessageTime(message.createdAt)}</span>
           <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
-            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">You</span>
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">我</span>
             <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
           </div>
         </div>
-        <div className="peer relative inline-block max-w-full rounded-[18px] rounded-br-[4px] border border-[#a7eae2] bg-gradient-to-br from-[#e6fcf9] to-[#d0f5f1] px-4 py-2 text-[15px] leading-6 text-[#093530] text-left shadow-sm empty:hidden dark:border-white/5 dark:from-[#21242d] dark:to-[#262a35] dark:text-[#f4f6fb]">
+        <div className="peer relative inline-block max-w-full whitespace-pre-wrap break-words rounded-[18px] rounded-tr-sm border border-black/10 bg-[#eef1f5] px-4 py-2.5 text-left text-[15px] leading-relaxed text-[#1f2328] shadow-sm empty:hidden dark:border-white/10 dark:bg-[#2b2d33] dark:text-[#f4f6fb] dark:shadow-[0_10px_28px_rgba(0,0,0,0.22)]">
           <div className="max-w-full whitespace-pre-wrap break-words">
             {visibleContent}
           </div>
@@ -762,6 +813,36 @@ const VirtualMessageFooter: FC<{
   );
 };
 
+
+function useTypewriterText(messageId: string, content: string, enabled: boolean) {
+  const [visibleText, setVisibleText] = useState(() => enabled && content ? "" : content);
+
+  useEffect(() => {
+    if (!enabled || !content) {
+      setVisibleText(content);
+      return;
+    }
+    let cancelled = false;
+    let nextLength = 0;
+    const step = Math.max(2, Math.ceil(content.length / 120));
+    setVisibleText("");
+    const tick = () => {
+      if (cancelled) return;
+      nextLength = Math.min(content.length, nextLength + step);
+      setVisibleText(content.slice(0, nextLength));
+      if (nextLength >= content.length) window.clearInterval(timer);
+    };
+    const timer = window.setInterval(tick, 18);
+    tick();
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [content, enabled, messageId]);
+
+  return enabled ? visibleText : content;
+}
+
 const RawMarkdownText: FC<{ children: ReactNode }> = ({ children }) => (
   <AgentMarkdownPart>{String(children ?? "")}</AgentMarkdownPart>
 );
@@ -846,38 +927,6 @@ const ComposerStatusLine: FC<{
     );
   }
   return null;
-};
-
-const ThinkingIndicator: FC<{ activeRunCount: number }> = ({ activeRunCount }) => {
-  const isRunning = useAuiState((state) => state.thread.isRunning);
-  if (!isRunning && activeRunCount === 0) return null;
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 15 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95 }}
-      transition={{ type: "spring", stiffness: 300, damping: 25 }}
-      className="group relative mx-auto mb-5 flex w-full max-w-[var(--thread-max-width)] gap-3 px-5"
-    >
-      <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
-        <img
-          src="/taptap-maker/tap-BM8wfTgR.webp"
-          alt="Bot Avatar"
-          className="h-full w-full rounded-full object-cover"
-        />
-      </div>
-      <div className="min-w-0 flex-1 pt-2">
-        <div className="inline-flex items-center gap-2 rounded-2xl border border-black/10 bg-white/70 px-3 py-2 text-[13px] text-agent-muted shadow-sm backdrop-blur dark:border-white/10 dark:bg-[#2b2c30]/70">
-          <span className="flex h-4 items-center gap-1.5 opacity-80">
-            <motion.span animate={{ scale: [1, 1.4, 1], opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.2, delay: 0 }} className="h-1.5 w-1.5 rounded-full bg-[#00d1bf] dark:bg-[#00c6b5]" />
-            <motion.span animate={{ scale: [1, 1.4, 1], opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.2, delay: 0.2 }} className="h-1.5 w-1.5 rounded-full bg-[#00d1bf] dark:bg-[#00c6b5]" />
-            <motion.span animate={{ scale: [1, 1.4, 1], opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.2, delay: 0.4 }} className="h-1.5 w-1.5 rounded-full bg-[#00d1bf] dark:bg-[#00c6b5]" />
-          </span>
-          <span>正在调用 Agent runtime...</span>
-        </div>
-      </div>
-    </motion.div>
-  );
 };
 
 type PermissionMode = "ask" | "auto-risk" | "full-access";
@@ -1453,7 +1502,7 @@ const MessageError: FC = () => (
 );
 
 const AssistantMessage: FC = () => (
-  <MessagePrimitive.Root className="group relative mx-auto mb-5 flex w-full max-w-[var(--thread-max-width)] gap-3 px-5" data-role="assistant">
+  <MessagePrimitive.Root className="group relative mx-auto mb-5 flex w-full max-w-[var(--thread-max-width)] gap-4 px-5" data-role="assistant">
     <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
       <img
         src="/taptap-maker/tap-BM8wfTgR.webp"
@@ -1462,7 +1511,7 @@ const AssistantMessage: FC = () => (
       />
     </div>
     <div className="min-w-0 flex-1 pt-1">
-      <div className="min-w-0 max-w-full break-words rounded-none p-0 text-[15px] leading-7 text-[#1f2328] shadow-none [contain-intrinsic-size:auto_24px] [content-visibility:auto] dark:text-agent-text">
+      <div className="min-w-0 max-w-[760px] break-words rounded-none p-0 text-[15px] leading-relaxed text-[#1f2328] shadow-none [contain-intrinsic-size:auto_24px] [content-visibility:auto] dark:text-[#e4e7ee]">
         <MessagePrimitive.Parts>
           {({ part }) => {
             if (part.type === "text") return <MarkdownText />;
@@ -1510,9 +1559,9 @@ const UserMessage: FC = () => (
     data-role="user"
   >
     <div className="relative col-start-2 min-w-0">
-      <div className="peer relative ml-auto w-fit max-w-[min(340px,80%)] rounded-[18px] rounded-br-[4px] border border-[#a7eae2] bg-gradient-to-br from-[#e6fcf9] to-[#d0f5f1] px-4 py-2 text-[15px] leading-6 text-[#093530] shadow-sm empty:hidden dark:border-white/5 dark:from-[#21242d] dark:to-[#262a35] dark:text-[#f4f6fb]">
+      <div className="peer relative ml-auto w-fit max-w-[min(800px,82%)] rounded-[18px] rounded-tr-sm border border-black/10 bg-[#eef1f5] px-4 py-2.5 text-[15px] leading-relaxed text-[#1f2328] shadow-sm empty:hidden dark:border-white/10 dark:bg-[#2b2d33] dark:text-[#f4f6fb] dark:shadow-[0_10px_28px_rgba(0,0,0,0.22)]">
         <div className="min-h-0 min-w-0 max-w-full break-words rounded-none p-0 shadow-none">
-          <div className="whitespace-pre-wrap text-[15px] leading-6">
+          <div className="whitespace-pre-wrap text-[15px] leading-relaxed">
         <MessagePrimitive.Parts />
           </div>
         </div>
@@ -1572,4 +1621,3 @@ const BranchPicker: FC<BranchPickerPrimitive.Root.Props> = ({ className, ...rest
     </BranchPickerPrimitive.Next>
   </BranchPickerPrimitive.Root>
 );
-

@@ -144,11 +144,41 @@ function AgentRichPart({ part }: { part: AgentRichPartDescriptor }) {
 
 export function AgentMarkdownPart({ children }: { children: string }) {
   return (
-    <div className="min-w-0 max-w-full break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_a]:text-[#008f84] [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-agent-border [&_blockquote]:pl-3 [&_blockquote]:text-agent-muted [&_code]:rounded-md [&_code]:bg-black/5 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.92em] [&_li]:my-1 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-3 [&_pre]:my-3 [&_pre]:max-h-[440px] [&_pre]:overflow-auto [&_pre]:rounded-2xl [&_pre]:bg-[#111318] [&_pre]:p-4 [&_pre]:text-[13px] [&_pre]:leading-6 [&_pre]:text-[#f4f6fb] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:my-3 [&_table]:block [&_table]:max-w-full [&_table]:overflow-auto [&_td]:border [&_td]:border-agent-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-agent-border [&_th]:px-2 [&_th]:py-1 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-5">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{children}</ReactMarkdown>
+    <div className={agentMarkdownClassName}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={agentMarkdownComponents}>{children}</ReactMarkdown>
     </div>
   );
 }
+
+const agentMarkdownComponents = {
+  pre: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  code: ({ className, children, ...props }: { className?: string; children?: ReactNode }) => {
+    const value = String(children ?? "").replace(/\n$/, "");
+    const language = className?.match(/language-([^\s]+)/)?.[1];
+    if (language || value.includes("\n")) {
+      return <AgentCodeBlockPart title={language ? `代码 · ${language}` : "代码"} language={language ?? "text"} code={value} />;
+    }
+    return <code className={className} {...props}>{children}</code>;
+  },
+};
+
+const agentMarkdownClassName = [
+  "min-w-0 max-w-full break-words",
+  "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+  "[&_p]:my-3 [&_p]:leading-relaxed",
+  "[&_a]:text-[#008f84] [&_a]:underline [&_a]:underline-offset-2 hover:[&_a]:text-[#00a99a]",
+  "[&_strong]:font-semibold [&_strong]:text-[#1f2328] dark:[&_strong]:text-[#f4f6fb]",
+  "[&_blockquote]:my-3 [&_blockquote]:border-l-[3px] [&_blockquote]:border-black/20 [&_blockquote]:pl-4 [&_blockquote]:text-[#656d76] dark:[&_blockquote]:border-white/20 dark:[&_blockquote]:text-[#8a94a6]",
+  "[&_ul]:my-3 [&_ul]:ml-5 [&_ul]:list-disc [&_ul]:space-y-1 [&_ol]:my-3 [&_ol]:ml-5 [&_ol]:list-decimal [&_ol]:space-y-1 [&_li]:leading-relaxed [&_li]:marker:text-[#8a94a6]",
+  "[&_table]:my-3 [&_table]:block [&_table]:w-full [&_table]:max-w-full [&_table]:overflow-auto [&_table]:rounded-xl [&_table]:border [&_table]:border-black/10 [&_table]:border-separate [&_table]:border-spacing-0 dark:[&_table]:border-white/10",
+  "[&_th]:border-b [&_th]:border-black/10 [&_th]:bg-[#f6f8fa] [&_th]:px-4 [&_th]:py-2.5 [&_th]:text-left [&_th]:font-semibold [&_th]:text-[#1f2328] dark:[&_th]:border-white/10 dark:[&_th]:bg-[#161b22] dark:[&_th]:text-[#e6edf3]",
+  "[&_td]:border-b [&_td]:border-black/5 [&_td]:px-4 [&_td]:py-2.5 dark:[&_td]:border-white/5",
+  "[&_code]:rounded-md [&_code]:bg-black/5 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.85em] [&_code]:text-[#1f2328] dark:[&_code]:bg-white/10 dark:[&_code]:text-zinc-200",
+  "[&_pre]:relative [&_pre]:my-4 [&_pre]:max-h-[440px] [&_pre]:overflow-auto [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-black/10 [&_pre]:bg-[#f8f9fa] [&_pre]:p-4 [&_pre]:pt-9 [&_pre]:font-mono [&_pre]:text-[12px] [&_pre]:leading-5 [&_pre]:text-[#24292f] [&_pre]:shadow-sm dark:[&_pre]:border-white/10 dark:[&_pre]:bg-[#0d1117] dark:[&_pre]:text-[#e6edf3]",
+  "[&_pre]:before:absolute [&_pre]:before:inset-x-0 [&_pre]:before:top-0 [&_pre]:before:h-7 [&_pre]:before:border-b [&_pre]:before:border-black/5 [&_pre]:before:bg-[#f1f3f5] dark:[&_pre]:before:border-white/10 dark:[&_pre]:before:bg-[#161b22]",
+  "[&_pre]:after:absolute [&_pre]:after:left-3 [&_pre]:after:top-1.5 [&_pre]:after:font-mono [&_pre]:after:text-[11px] [&_pre]:after:font-semibold [&_pre]:after:text-[#495057] [&_pre]:after:content-['CODE'] dark:[&_pre]:after:text-[#e6edf3]",
+  "[&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-inherit",
+].join(" ");
 
 export function AgentCodeBlockPart({ title = "代码", language = "text", code }: { title?: string; language?: string; code: string }) {
   return (

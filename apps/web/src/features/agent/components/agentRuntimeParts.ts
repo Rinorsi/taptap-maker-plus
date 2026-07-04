@@ -26,6 +26,12 @@ function metadataBoolean(metadata: Record<string, unknown>, key: string) {
   return metadata[key] === true;
 }
 
+function metadataModelLabel(metadata: Record<string, unknown>) {
+  const modelId = metadataString(metadata, "modelId").trim();
+  if (modelId) return modelId;
+  return metadataString(metadata, "runtimeProvider").trim() || "Agent";
+}
+
 export function isAgentRuntimePendingMessage(message: AgentMessageRecord) {
   return metadataString(message.metadata, "runtimeStatus") === "running";
 }
@@ -61,7 +67,7 @@ export function buildAgentRuntimeParts(message: AgentMessageRecord): AgentRuntim
       title: metadataString(message.metadata, "runtimeStage") || "Agent 正在努力工作中...",
       detail: "正在为您思考和执行~",
       rows: [
-        { label: "provider", value: metadataString(message.metadata, "runtimeProvider") || "codex-cli" },
+        { label: "model", value: metadataModelLabel(message.metadata) },
         { label: "status", value: "running" }
       ]
     }];

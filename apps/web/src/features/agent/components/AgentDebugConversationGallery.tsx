@@ -39,6 +39,7 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 import { cn } from "../../../lib/utils";
 import { AgentRichParts, AgentMarkdownPart } from "./AgentRichParts";
+import { AgentProcessTimeline, type AgentTimelineEvent } from "./AgentProcessTimeline";
 import { AgentRuntimeStatusParts } from "./AgentRuntimeStatusParts";
 import { buildAgentRuntimeParts } from "./agentRuntimeParts";
 import type { AgentMessageRecord } from "../api";
@@ -94,6 +95,63 @@ const coverageItems = [
   "真实错误流",
   "乐观 UI",
   "Store 状态",
+];
+
+const debugTimelineEvents: AgentTimelineEvent[] = [
+  {
+    type: "reasoning",
+    id: "debug-reasoning",
+    status: "success",
+    title: "分析正式聊天页和 debug 页的视觉差异",
+    summary: "确认背景、用户气泡、Markdown、代码块、工具过程没有复用同一套组件。",
+    expandedText: "1. 对照 debug 背景色。\n2. 检查正式 Thread 的消息渲染路径。\n3. 抽 AgentProcessTimeline，让 debug 和正式页都能复用。",
+  },
+  {
+    type: "file",
+    id: "debug-read-thread",
+    status: "success",
+    action: "read",
+    path: "apps/web/src/features/agent/assistant-ui/Thread.tsx",
+    detail: "定位正式聊天页消息、pending、error、markdown、composer 的渲染入口。",
+  },
+  {
+    type: "file",
+    id: "debug-read-rich",
+    status: "success",
+    action: "read",
+    path: "apps/web/src/features/agent/components/AgentRichParts.tsx",
+    detail: "确认代码块、diff、文件修改、图片、附件 rich part 的共用渲染入口。",
+  },
+  {
+    type: "command",
+    id: "debug-command",
+    status: "success",
+    command: "npm run typecheck --workspace @taptap/web",
+    cwd: "G:\\TapTap_Maker\\MCP",
+    durationMs: 9600,
+    exitCode: 0,
+    stdout: "> @taptap/web@0.14.1 typecheck\n> tsc -p tsconfig.json --noEmit\n",
+  },
+  {
+    type: "tool",
+    id: "debug-tool",
+    status: "success",
+    toolName: "apply_patch",
+    inputSummary: "新增 AgentProcessTimeline 并把正式 Thread 接入 metadata.timelineEvents。",
+    outputSummary: "补齐 process timeline 骨架。",
+  },
+  {
+    type: "fileChange",
+    id: "debug-file-change",
+    status: "success",
+    title: "已修改对话 UI 骨架",
+    files: [
+      { path: "apps/web/src/features/agent/components/AgentProcessTimeline.tsx", status: "added", stat: "+420" },
+      { path: "apps/web/src/features/agent/assistant-ui/Thread.tsx", status: "modified", stat: "+8 -1" },
+      { path: "apps/web/src/features/agent/components/AgentDebugConversationGallery.tsx", status: "modified", stat: "+72" },
+    ],
+    diff: "@@ -1,3 +1,5 @@\n+import { AgentProcessTimeline } from \"./AgentProcessTimeline\";\n+\n export function AgentDebugConversationGallery() {",
+  },
 ];
 
 export function AgentDebugConversationGallery() {
@@ -264,7 +322,7 @@ function helloWorld(name: string) {
       id: "tool-timeline",
       role: "event",
       label: "百宝箱连招",
-      children: <ToolTimeline />,
+      children: <AgentProcessTimeline events={debugTimelineEvents} defaultOpen />,
     },
     {
       id: "mcp-progress",
@@ -485,7 +543,7 @@ function Avatar({ event }: { event?: boolean }) {
 function UserBubble({ children }: { children: ReactNode }) {
   return (
     <div className="flex flex-col items-end group">
-      <div className="w-fit max-w-[800px] whitespace-pre-wrap break-words rounded-[18px] rounded-tr-sm bg-[#f0f2f5] px-4 py-2.5 text-[15px] leading-relaxed text-[#1f2328] text-left dark:bg-[#1f2126] dark:text-[#f4f6fb]">{children}</div>
+      <div className="w-fit max-w-[800px] whitespace-pre-wrap break-words rounded-[18px] rounded-tr-sm border border-black/10 bg-[#eef1f5] px-4 py-2.5 text-[15px] leading-relaxed text-[#1f2328] text-left shadow-sm dark:border-white/10 dark:bg-[#2b2d33] dark:text-[#f4f6fb] dark:shadow-[0_10px_28px_rgba(0,0,0,0.22)]">{children}</div>
       <div className="mt-2 flex min-h-7 items-center gap-2 text-[11px] text-agent-subtle opacity-0 transition group-hover:opacity-100 justify-end">
         <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><Copy className="h-3 w-3" />复制</button>
         <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><Wrench className="h-3 w-3" />编辑</button>
@@ -1251,6 +1309,8 @@ function ProtocolRuntimePartsRunningSample() {
       runtimeStatus: "running",
       runtimeStage: "Agent 正在思考和执行",
       runtimeProvider: "codex-cli",
+      modelId: "gpt-5.5",
+      reasoningEffort: "high",
     }
   } as unknown as AgentMessageRecord;
   return (

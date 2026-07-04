@@ -26,9 +26,9 @@ export const AgentRuntimeStatusParts: FC<{ parts: AgentRuntimePart[] }> = ({ par
             <div className="flex items-center gap-2 rounded-full border border-black/10 bg-[#fbfbfb] px-3 py-1.5 shadow-sm dark:border-white/10 dark:bg-[#16181d]">
               <Loader2Icon className="h-3.5 w-3.5 animate-spin text-[#656d76] dark:text-[#8a94a6]" />
               <span className="text-[12px] font-medium text-[#1f2328] dark:text-[#e4e7ee]">
-                {part.rows.find((r) => r.label === "provider")?.value && (
+                {part.rows.find((r) => r.label === "model")?.value && (
                   <>
-                    <span className="text-[#656d76] dark:text-[#8a94a6]">{part.rows.find((r) => r.label === "provider")?.value}</span>
+                    <span className="text-[#656d76] dark:text-[#8a94a6]">{part.rows.find((r) => r.label === "model")?.value}</span>
                     <span className="mx-1.5 text-black/20 dark:text-white/20">|</span>
                   </>
                 )}

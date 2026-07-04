@@ -329,12 +329,19 @@ const ConversationIndexRail: FC<{
 }> = ({ index, activeMessageId, activeTurnIndex, onJumpToMessage }) => {
   const entries = index.entries;
   const railRef = useRef<HTMLDivElement | null>(null);
+  const railListRef = useRef<HTMLDivElement | null>(null);
   const [hoveredEntry, setHoveredEntry] = useState<{ entry: AgentMessageIndex["entries"][number]; top: number }>();
   if (entries.length === 0) return null;
   const activeEntryId = resolveActiveIndexEntryId(entries, activeMessageId, activeTurnIndex);
   const activeEntry = activeEntryId ? entries.find((entry) => entry.messageId === activeEntryId) : undefined;
   const displayedTurnIndex = hoveredEntry?.entry.turnIndex ?? activeEntry?.turnIndex ?? activeTurnIndex ?? 1;
   const displayedTurnLabel = Math.min(index.total, Math.max(1, Math.round(displayedTurnIndex)));
+
+  useEffect(() => {
+    if (!activeEntryId) return;
+    const activeElement = railListRef.current?.querySelector<HTMLElement>("[data-active-entry='true']");
+    activeElement?.scrollIntoView({ block: "center", inline: "nearest", behavior: "auto" });
+  }, [activeEntryId, entries.length]);
 
   const showEntryPreview = (entry: AgentMessageIndex["entries"][number], element: HTMLElement) => {
     const railRect = railRef.current?.getBoundingClientRect();
@@ -343,23 +350,39 @@ const ConversationIndexRail: FC<{
     setHoveredEntry({ entry, top });
   };
 
+  const jumpToBoundaryEntry = (direction: "first" | "last") => {
+    const entry = direction === "first" ? entries[0] : entries[entries.length - 1];
+    if (!entry) return;
+    const list = railListRef.current;
+    list?.scrollTo({ top: direction === "first" ? 0 : list.scrollHeight, behavior: "smooth" });
+    void onJumpToMessage(entry.messageId);
+  };
+
   return (
     <div
       ref={railRef}
-      className="pointer-events-none absolute left-2 top-1/2 z-[120] flex max-h-[min(390px,calc(100%_-_220px))] min-h-[96px] w-4 -translate-y-[calc(50%+44px)] flex-col items-center overflow-visible"
+      className="pointer-events-none absolute left-1.5 top-1/2 z-[120] flex max-h-[min(390px,calc(100%_-_220px))] min-h-[96px] w-8 -translate-y-[calc(50%+44px)] flex-col items-center overflow-visible"
     >
-      <div className="mb-1 text-[8px] font-semibold text-agent-muted/80">
+      <div className="mb-1 w-10 text-center text-[8px] font-semibold text-agent-muted/80">
         {displayedTurnLabel}/{index.total}
       </div>
-      <div className="pointer-events-none h-2 text-[9px] leading-none text-agent-muted/45">⌃</div>
-      <div className="scrollbar-none relative flex min-h-0 w-4 flex-1 flex-col items-center gap-1 overflow-y-auto overflow-x-visible py-1">
+      <button
+        type="button"
+        className="pointer-events-auto flex h-4 w-5 items-center justify-center rounded-full text-agent-muted/45 transition-colors hover:bg-black/5 hover:text-agent-muted dark:hover:bg-white/5"
+        aria-label="跳到最早对话"
+        onClick={() => jumpToBoundaryEntry("first")}
+      >
+        <ChevronDownIcon className="h-3 w-3 rotate-180" />
+      </button>
+      <div ref={railListRef} className="scrollbar-none relative flex min-h-0 w-5 flex-1 flex-col items-center gap-1 overflow-y-auto overflow-x-visible py-1">
         {entries.map((entry) => {
           const active = activeEntryId === entry.messageId;
           return (
             <button
               key={`${entry.messageId}:${entry.turnIndex}`}
               type="button"
-              className="group pointer-events-auto relative flex h-2.5 w-4 shrink-0 items-center justify-start rounded-full"
+              className="group pointer-events-auto relative flex h-2.5 w-5 shrink-0 items-center justify-center rounded-full"
+              data-active-entry={active ? "true" : undefined}
               onMouseEnter={(event) => showEntryPreview(entry, event.currentTarget)}
               onMouseLeave={() => setHoveredEntry(undefined)}
               onFocus={(event) => showEntryPreview(entry, event.currentTarget)}
@@ -371,17 +394,24 @@ const ConversationIndexRail: FC<{
                   "block rounded-full transition-all",
                   active
                     ? "h-[2px] w-4 bg-[#00d1bf] shadow-[0_0_8px_rgba(0,209,191,0.55)]"
-                    : "h-[2px] w-2.5 bg-agent-muted/45 group-hover:w-4 group-hover:bg-agent-muted/75"
+                    : "h-[2px] w-3 bg-agent-muted/45 group-hover:w-4 group-hover:bg-agent-muted/75"
                 )}
               />
             </button>
           );
         })}
       </div>
-      <div className="pointer-events-none h-2 text-[9px] leading-none text-agent-muted/45">⌄</div>
+      <button
+        type="button"
+        className="pointer-events-auto flex h-4 w-5 items-center justify-center rounded-full text-agent-muted/45 transition-colors hover:bg-black/5 hover:text-agent-muted dark:hover:bg-white/5"
+        aria-label="跳到最新对话"
+        onClick={() => jumpToBoundaryEntry("last")}
+      >
+        <ChevronDownIcon className="h-3 w-3" />
+      </button>
       {hoveredEntry ? (
         <div
-          className="pointer-events-none absolute left-7 z-[90] w-80 -translate-y-1/2 rounded-2xl border border-agent-border bg-agent-panel/95 p-3 text-left text-[12px] text-agent-text shadow-2xl backdrop-blur"
+          className="pointer-events-none absolute left-9 z-[90] w-80 -translate-y-1/2 rounded-2xl border border-agent-border bg-agent-panel/95 p-3 text-left text-[12px] text-agent-text shadow-2xl backdrop-blur"
           style={{ top: hoveredEntry.top }}
         >
           <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-agent-muted">

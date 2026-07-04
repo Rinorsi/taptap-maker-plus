@@ -1018,13 +1018,18 @@ const VirtualMessageFooter: FC<{
   onResendUserMessage?: () => Promise<void>;
   onRegenerateAssistant?: () => Promise<void>;
 }> = ({ content, isLong, expanded, align = "left", onToggleExpanded, metadata, isUser, busyAction, onEditUserMessage, onResendUserMessage, onRegenerateAssistant }) => {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   async function copyMessage() {
-    if (!navigator.clipboard) return;
-    await navigator.clipboard.writeText(content);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1200);
+    const text = content.trimEnd();
+    if (!text) {
+      setCopyState("failed");
+      window.setTimeout(() => setCopyState("idle"), 1400);
+      return;
+    }
+    const copied = await copyTextToClipboard(text);
+    setCopyState(copied ? "copied" : "failed");
+    window.setTimeout(() => setCopyState("idle"), copied ? 1200 : 1800);
   }
 
   const modelId = typeof metadata?.modelId === "string" ? metadata.modelId : null;
@@ -1051,11 +1056,15 @@ const VirtualMessageFooter: FC<{
       )}
       <button
         type="button"
-        className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
+        className={cn(
+          "flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5",
+          copyState === "failed" && "text-[#b03939] hover:text-[#b03939] dark:text-[#ff9a9a]"
+        )}
+        title={copyState === "failed" ? "复制失败，请手动选择文本复制。" : "复制消息原文"}
         onClick={() => void copyMessage()}
       >
-        {copied ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}
-        {copied ? "已复制" : "复制"}
+        {copyState === "copied" ? <CheckIcon className="h-3 w-3" /> : <CopyIcon className="h-3 w-3" />}
+        {copyState === "copied" ? "已复制" : copyState === "failed" ? "复制失败" : "复制"}
       </button>
       {!isUser && (
         <button
@@ -1161,6 +1170,33 @@ function readMessageAttachments(metadata: Record<string, unknown>): AgentMessage
 
 function isAgentRuntimeErrorMetadata(metadata: Record<string, unknown> | undefined) {
   return metadata?.runtimeError === true;
+}
+
+async function copyTextToClipboard(text: string) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to the textarea fallback below.
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "true");
+  textarea.style.position = "fixed";
+  textarea.style.left = "-9999px";
+  textarea.style.top = "0";
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  try {
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
 }
 
 const PendingAttachmentTray: FC<{

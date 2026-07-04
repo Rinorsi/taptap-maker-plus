@@ -318,7 +318,7 @@ export function listAgentMessagesPage(input: {
   turnIndex?: number;
 }): AgentMessagePage {
   const limit = clampMessageLimit(input.limit);
-  const total = countAgentMessages(input.sessionId);
+  const total = countAgentUserTurns(input.sessionId);
   let direction: AgentMessagePageDirection = "latest";
   let rows: any[] = [];
 
@@ -406,16 +406,27 @@ function listAgentMessagesAroundAnchor(sessionId: string, messageId: string, lim
 }
 
 function listAgentMessagesAroundTurnIndex(sessionId: string, turnIndex: number, limit: number) {
-  const total = countAgentMessages(sessionId);
-  if (total === 0) return [];
+  const total = countAgentUserTurns(sessionId);
+  if (total <= 0) return [];
   const normalizedTurnIndex = Math.min(total, Math.max(1, turnIndex));
-  const offset = Math.max(0, normalizedTurnIndex - Math.floor(limit / 2) - 1);
-  return sqlite.prepare(`
-    SELECT * FROM agent_messages
-    WHERE session_id = ?
+  const target = sqlite.prepare(`
+    SELECT id, created_at
+    FROM agent_messages
+    WHERE session_id = ? AND role = 'user' AND trim(content) <> ''
     ORDER BY created_at ASC, id ASC
-    LIMIT ? OFFSET ?
-  `).all(sessionId, limit, offset);
+    LIMIT 1 OFFSET ?
+  `).get(sessionId, normalizedTurnIndex - 1) as { id: string; created_at: string } | undefined;
+  if (!target) return [];
+  return listAgentMessagesAroundAnchor(sessionId, target.id, limit);
+}
+
+function countAgentUserTurns(sessionId: string) {
+  const row = sqlite.prepare(`
+    SELECT COUNT(*) AS count
+    FROM agent_messages
+    WHERE session_id = ? AND role = 'user' AND trim(content) <> ''
+  `).get(sessionId) as { count: number };
+  return row.count;
 }
 
 function hasAgentMessageBefore(sessionId: string, message: AgentMessageRecord) {

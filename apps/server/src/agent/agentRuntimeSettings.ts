@@ -14,6 +14,7 @@ const DEFAULT_API_PROTOCOL: AgentRuntimeApiProtocol = "responses";
 const DEFAULT_REASONING_EFFORT: AgentReasoningEffort = "high";
 
 function normalizeProvider(value?: string): AgentRuntimeProvider {
+  if (value === "anthropic") return "anthropic";
   return value === "codex-cli" ? "codex-cli" : "openai-compatible";
 }
 

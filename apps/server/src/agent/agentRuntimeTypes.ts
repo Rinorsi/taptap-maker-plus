@@ -1,4 +1,4 @@
-export type AgentRuntimeProvider = "openai-compatible" | "codex-cli";
+export type AgentRuntimeProvider = "openai-compatible" | "anthropic" | "codex-cli";
 export type AgentRuntimeApiProtocol = "responses" | "chat-completions";
 export type AgentReasoningEffort = "low" | "medium" | "high" | "xhigh";
 

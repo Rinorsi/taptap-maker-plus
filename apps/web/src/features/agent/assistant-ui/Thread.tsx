@@ -8,6 +8,7 @@ import {
   MessagePrimitive,
   ThreadPrimitive,
   useAuiState,
+  unstable_useComposerInput,
 } from "@assistant-ui/react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -37,14 +38,18 @@ import {
   BookOpenIcon,
   MessageCircleQuestionIcon,
   SettingsIcon,
+  PaperclipIcon,
+  FileTextIcon,
+  ImageIcon,
+  Trash2Icon,
   X,
 } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type FC, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FC, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/utils";
 import type { AgentWorkspaceTab } from "../types";
-import type { AgentMessageRecord, AgentMessageIndex, AgentMessagePage, AgentReasoningEffort, AgentRuntimeSettings } from "../api";
+import type { AgentMessageAttachmentInput, AgentMessageAttachmentRecord, AgentMessageRecord, AgentMessageIndex, AgentMessagePage, AgentReasoningEffort, AgentRuntimeSettings } from "../api";
 import { getAgentRuntimeSettings, listAgentRuntimeModels, saveAgentRuntimeSettings } from "../api";
 import { MarkdownText } from "./MarkdownText";
 import { buildAgentRuntimeParts, getAgentRuntimeErrorDetail, getAgentRuntimeErrorSummary, isAgentRuntimeErrorMessage, isAgentRuntimePendingMessage, type AgentRuntimePart } from "../components/agentRuntimeParts";
@@ -53,6 +58,12 @@ import { ToolFallback } from "./ToolFallback";
 import { AgentMarkdownPart, AgentRichParts, getAgentRichPartsFromMetadata } from "../components/AgentRichParts";
 import { AgentProcessTimeline, buildPendingAgentTimelineEvents, getAgentTimelineEventsFromMetadata } from "../components/AgentProcessTimeline";
 import { TooltipIconButton } from "./TooltipIconButton";
+import {
+  UserBubble as SharedUserBubble,
+  AssistantMessage as SharedAssistantMessage,
+  PendingAssistantMessage as SharedPendingAssistantMessage,
+  RuntimeErrorCard as SharedRuntimeErrorCard,
+} from "../components/AgentChatUiComponents";
 import { motion, AnimatePresence } from "framer-motion";
 
 const isNewChatView = (state: AssistantState) =>
@@ -68,6 +79,8 @@ type ThreadProps = {
   error: string;
   showWelcome: boolean;
   onLoadEarlierMessages: () => Promise<void>;
+  onLoadLaterMessages: () => Promise<void>;
+  onResendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onJumpToMessage: (messageId: string) => Promise<void>;
   onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
 };
@@ -75,6 +88,7 @@ type ThreadProps = {
 type VirtualThreadRow =
   | { kind: "summary" }
   | { kind: "load-more" }
+  | { kind: "load-later" }
   | { kind: "message"; message: AgentMessageRecord; ordinal: number };
 
 export const Thread: FC<ThreadProps> = ({
@@ -87,6 +101,8 @@ export const Thread: FC<ThreadProps> = ({
   error,
   showWelcome,
   onLoadEarlierMessages,
+  onLoadLaterMessages,
+  onResendMessage,
   onJumpToMessage,
   onOpenWorkspaceTab,
 }) => {
@@ -95,6 +111,11 @@ export const Thread: FC<ThreadProps> = ({
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
   const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(() => new Set());
   const [showScrollToBottomButton, setShowScrollToBottomButton] = useState(false);
+  const [activeScrolledMessageId, setActiveScrolledMessageId] = useState<string>();
+  const jumpAnchorMessageIdRef = useRef<string | null>(null);
+  const loadLaterBusyRef = useRef(false);
+  const [messageActionError, setMessageActionError] = useState("");
+  const [busyMessageActionId, setBusyMessageActionId] = useState<string>();
   const visibleMessages = useMemo(
     () => messages.filter((message) => message.role !== "system"),
     [messages],
@@ -115,8 +136,39 @@ export const Thread: FC<ThreadProps> = ({
     visibleMessages.forEach((message, index) => {
       nextRows.push({ kind: "message", message, ordinal: index + 1 });
     });
+    if (messagePage?.hasMoreAfter) nextRows.push({ kind: "load-later" });
     return nextRows;
-  }, [messageIndex?.segments.length, messagePage?.hasMoreBefore, showEmptyWelcome, visibleMessages]);
+  }, [messageIndex?.segments.length, messagePage?.hasMoreAfter, messagePage?.hasMoreBefore, showEmptyWelcome, visibleMessages]);
+
+  const resendMessageContent = useCallback(async (content: string, sourceMessageId: string) => {
+    const nextContent = content.trim();
+    if (!nextContent) {
+      setMessageActionError("消息内容为空，无法重新发送。");
+      return;
+    }
+    setMessageActionError("");
+    setBusyMessageActionId(sourceMessageId);
+    try {
+      await onResendMessage(nextContent);
+    } catch (caught) {
+      setMessageActionError(caught instanceof Error ? caught.message : String(caught));
+      throw caught;
+    } finally {
+      setBusyMessageActionId(undefined);
+    }
+  }, [onResendMessage]);
+
+  const regenerateAssistantMessage = useCallback(async (message: AgentMessageRecord) => {
+    const messageIndex = visibleMessages.findIndex((item) => item.id === message.id);
+    for (let index = messageIndex - 1; index >= 0; index -= 1) {
+      const previous = visibleMessages[index];
+      if (previous?.role === "user" && previous.content.trim()) {
+        await resendMessageContent(previous.content, message.id);
+        return;
+      }
+    }
+    setMessageActionError("没有找到这条回复对应的上一条用户消息，无法重新生成。");
+  }, [resendMessageContent, visibleMessages]);
 
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
@@ -135,9 +187,17 @@ export const Thread: FC<ThreadProps> = ({
     virtualRows,
     rows,
     scrollOffset: rowVirtualizer.scrollOffset ?? 0,
-    viewportHeight: scrollParentRef.current?.clientHeight ?? 0
+    viewportHeight: scrollParentRef.current?.clientHeight ?? 0,
+    totalSize: rowVirtualizer.getTotalSize()
   });
-  const activeTurnIndex = estimateActiveTurnIndex(messagePage, messages, activeMessage?.id);
+  const validActiveScrolledMessageId = useMemo(() => {
+    if (!activeScrolledMessageId) return undefined;
+    return visibleMessages.some((message) => message.id === activeScrolledMessageId)
+      ? activeScrolledMessageId
+      : undefined;
+  }, [activeScrolledMessageId, visibleMessages]);
+  const railActiveMessageId = validActiveScrolledMessageId ?? activeMessage?.id ?? messagePage?.window.anchorMessageId;
+  const activeTurnIndex = estimateActiveTurnIndex(messagePage, messages, railActiveMessageId, messageIndex);
 
   useEffect(() => {
     if (showEmptyWelcome) return;
@@ -165,8 +225,15 @@ export const Thread: FC<ThreadProps> = ({
     if (!anchorMessageId || messagePage?.window.direction !== "around") return;
     const rowIndex = rows.findIndex((row) => row.kind === "message" && row.message.id === anchorMessageId);
     if (rowIndex < 0) return;
+    jumpAnchorMessageIdRef.current = anchorMessageId;
+    setActiveScrolledMessageId(anchorMessageId);
     window.requestAnimationFrame(() => {
-      rowVirtualizer.scrollToIndex(rowIndex, { align: "center" });
+      rowVirtualizer.scrollToIndex(rowIndex, { align: "start" });
+      window.requestAnimationFrame(() => {
+        rowVirtualizer.scrollToIndex(rowIndex, { align: "start" });
+        findMessageElement(scrollParentRef.current, anchorMessageId)?.scrollIntoView({ block: "start", inline: "nearest" });
+        updateScrollState();
+      });
     });
   }, [messagePage?.window.anchorMessageId, messagePage?.window.direction, rows, rowVirtualizer]);
 
@@ -186,12 +253,51 @@ export const Thread: FC<ThreadProps> = ({
     setShowScrollToBottomButton(false);
   };
 
-  const updateScrollToBottomButton = () => {
+  const updateScrollState = useCallback(() => {
     const element = scrollParentRef.current;
     if (!element) return;
     const distanceToBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
     setShowScrollToBottomButton(distanceToBottom > 180);
-  };
+    if (distanceToBottom < 240 && messagePage?.hasMoreAfter && messagePage.newestCursor && !loadLaterBusyRef.current) {
+      loadLaterBusyRef.current = true;
+      void onLoadLaterMessages().finally(() => {
+        loadLaterBusyRef.current = false;
+      });
+    }
+
+    const nextActiveMessage = findActiveVirtualMessage({
+      virtualRows: rowVirtualizer.getVirtualItems(),
+      rows,
+      scrollOffset: element.scrollTop,
+      viewportHeight: element.clientHeight,
+      totalSize: rowVirtualizer.getTotalSize(),
+    });
+    if (jumpAnchorMessageIdRef.current) {
+      const anchorMessageId = jumpAnchorMessageIdRef.current;
+      const anchorRow = rows.find((row) => row.kind === "message" && row.message.id === anchorMessageId);
+      if (anchorRow?.kind !== "message") {
+        jumpAnchorMessageIdRef.current = null;
+      } else {
+        const anchorElement = findMessageElement(element, anchorMessageId);
+        if (!anchorElement) {
+          setActiveScrolledMessageId((current) => (current === anchorRow.message.id ? current : anchorRow.message.id));
+          return;
+        }
+        const containerRect = element.getBoundingClientRect();
+        const anchorRect = anchorElement.getBoundingClientRect();
+        if (anchorRect.top >= containerRect.top - 12 && anchorRect.top <= containerRect.top + 180) {
+          setActiveScrolledMessageId((current) => (current === anchorRow.message.id ? current : anchorRow.message.id));
+          return;
+        }
+        jumpAnchorMessageIdRef.current = null;
+      }
+    }
+    setActiveScrolledMessageId((current) => (current === nextActiveMessage?.id ? current : nextActiveMessage?.id));
+  }, [messagePage?.hasMoreAfter, messagePage?.newestCursor, onLoadLaterMessages, rowVirtualizer, rows]);
+
+  useEffect(() => {
+    updateScrollState();
+  }, [updateScrollState, visibleMessages.length]);
 
   return (
     <ThreadPrimitive.Root
@@ -206,7 +312,7 @@ export const Thread: FC<ThreadProps> = ({
       {!showEmptyWelcome && messageIndex && messageIndex.total >= 6 ? (
         <ConversationIndexRail
           index={messageIndex}
-          activeMessageId={activeMessage?.id ?? messagePage?.window.anchorMessageId}
+          activeMessageId={railActiveMessageId}
           activeTurnIndex={activeTurnIndex}
           onJumpToMessage={onJumpToMessage}
         />
@@ -217,7 +323,7 @@ export const Thread: FC<ThreadProps> = ({
           "relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-4 [scroll-behavior:auto]",
           showEmptyWelcome && "flex flex-col justify-center pb-[12vh]"
         )}
-        onScroll={updateScrollToBottomButton}
+        onScroll={updateScrollState}
       >
         {showEmptyWelcome ? (
           <ThreadWelcome onOpenWorkspaceTab={onOpenWorkspaceTab} />
@@ -255,13 +361,26 @@ export const Thread: FC<ThreadProps> = ({
                           加载更早对话
                         </button>
                       </div>
+                    ) : row.kind === "load-later" ? (
+                      <div className="mx-auto flex w-full max-w-[var(--thread-max-width)] justify-center px-5">
+                        <button
+                          type="button"
+                          className="rounded-full border border-black/10 bg-white/80 px-3 py-1.5 text-[12px] font-medium text-agent-muted shadow-sm backdrop-blur transition-colors hover:bg-white hover:text-agent-text dark:border-white/10 dark:bg-[#2b2c30]/80 dark:hover:bg-[#34363c]"
+                          onClick={() => void onLoadLaterMessages()}
+                        >
+                          加载后续对话
+                        </button>
+                      </div>
                     ) : row.kind === "message" ? (
-                      <VirtualAgentMessage
-                        message={row.message}
-                        expanded={expandedMessageIds.has(row.message.id)}
-                        onToggleExpanded={() => toggleMessageExpanded(row.message.id)}
-                        streamText={row.message.id === latestAssistantMessageId}
-                      />
+                        <VirtualAgentMessage
+                          message={row.message}
+                          expanded={expandedMessageIds.has(row.message.id)}
+                          onToggleExpanded={() => toggleMessageExpanded(row.message.id)}
+                          streamText={activeRunCount > 0 && row.message.id === latestAssistantMessageId}
+                          busyAction={busyMessageActionId === row.message.id}
+                          onResendContent={(content) => resendMessageContent(content, row.message.id)}
+                          onRegenerateAssistant={() => regenerateAssistantMessage(row.message)}
+                        />
                     ) : null}
                   </div>
                 );
@@ -279,8 +398,8 @@ export const Thread: FC<ThreadProps> = ({
       >
         <ThreadScrollToBottom visible={showScrollToBottomButton} onClick={scrollToBottom} />
         <div className="relative w-full">
-          <ComposerStatusLine activeRunCount={activeRunCount} pendingPreviewCount={pendingPreviewCount} error={error} />
-          <Composer onOpenWorkspaceTab={onOpenWorkspaceTab} />
+        <ComposerStatusLine activeRunCount={activeRunCount} pendingPreviewCount={pendingPreviewCount} error={error || messageActionError} />
+          <Composer onOpenWorkspaceTab={onOpenWorkspaceTab} onSendMessage={onResendMessage} />
         </div>
       </div>
     </ThreadPrimitive.Root>
@@ -361,49 +480,54 @@ const ConversationIndexRail: FC<{
   return (
     <div
       ref={railRef}
-      className="pointer-events-none absolute left-1.5 top-1/2 z-[120] flex max-h-[min(390px,calc(100%_-_220px))] min-h-[96px] w-8 -translate-y-[calc(50%+44px)] flex-col items-center overflow-visible"
+      className="pointer-events-none absolute left-1.5 top-1/2 z-[120] flex max-h-[min(440px,calc(100%_-_220px))] min-h-[120px] w-11 -translate-y-[calc(50%+44px)] flex-col items-center overflow-visible"
     >
       <div className="mb-1 w-10 text-center text-[8px] font-semibold text-agent-muted/80">
         {displayedTurnLabel}/{index.total}
       </div>
       <button
         type="button"
-        className="pointer-events-auto flex h-4 w-5 items-center justify-center rounded-full text-agent-muted/45 transition-colors hover:bg-black/5 hover:text-agent-muted dark:hover:bg-white/5"
+        className="pointer-events-auto flex h-5 w-8 items-center justify-center rounded-full text-agent-muted/45 transition-colors hover:bg-black/5 hover:text-agent-muted dark:hover:bg-white/5"
         aria-label="跳到最早对话"
         onClick={() => jumpToBoundaryEntry("first")}
       >
         <ChevronDownIcon className="h-3 w-3 rotate-180" />
       </button>
-      <div ref={railListRef} className="scrollbar-none relative flex min-h-0 w-5 flex-1 flex-col items-center gap-1 overflow-y-auto overflow-x-visible py-1">
-        {entries.map((entry) => {
-          const active = activeEntryId === entry.messageId;
-          return (
-            <button
-              key={`${entry.messageId}:${entry.turnIndex}`}
-              type="button"
-              className="group pointer-events-auto relative flex h-2.5 w-5 shrink-0 items-center justify-center rounded-full"
-              data-active-entry={active ? "true" : undefined}
-              onMouseEnter={(event) => showEntryPreview(entry, event.currentTarget)}
-              onMouseLeave={() => setHoveredEntry(undefined)}
-              onFocus={(event) => showEntryPreview(entry, event.currentTarget)}
-              onBlur={() => setHoveredEntry(undefined)}
-              onClick={() => void onJumpToMessage(entry.messageId)}
-            >
-              <span
-                className={cn(
-                  "block rounded-full transition-all",
-                  active
-                    ? "h-[2px] w-4 bg-[#00d1bf] shadow-[0_0_8px_rgba(0,209,191,0.55)]"
-                    : "h-[2px] w-3 bg-agent-muted/45 group-hover:w-4 group-hover:bg-agent-muted/75"
-                )}
-              />
-            </button>
-          );
-        })}
+      <div ref={railListRef} className="scrollbar-none relative flex min-h-0 w-9 flex-1 flex-col items-center gap-[5px] overflow-y-auto overflow-x-visible py-1.5">
+        {(() => {
+          const hoveredIndex = hoveredEntry ? entries.findIndex((item) => item.messageId === hoveredEntry.entry.messageId) : -1;
+          return entries.map((entry, entryIndex) => {
+            const active = activeEntryId === entry.messageId;
+            const barWidth = conversationRailBarWidth({ entryIndex, hoveredIndex });
+            return (
+              <button
+                key={`${entry.messageId}:${entry.turnIndex}`}
+                type="button"
+                className="group pointer-events-auto relative flex h-3 w-9 shrink-0 items-center justify-center rounded-full"
+                data-active-entry={active ? "true" : undefined}
+                onMouseEnter={(event) => showEntryPreview(entry, event.currentTarget)}
+                onMouseLeave={() => setHoveredEntry(undefined)}
+                onFocus={(event) => showEntryPreview(entry, event.currentTarget)}
+                onBlur={() => setHoveredEntry(undefined)}
+                onClick={() => void onJumpToMessage(entry.messageId)}
+              >
+                <span
+                  className={cn(
+                    "block rounded-full transition-all duration-150",
+                    active
+                      ? "h-[2.5px] bg-[#00d1bf] shadow-[0_0_10px_rgba(0,209,191,0.75)]"
+                      : "h-[2px] bg-agent-muted/45 group-hover:bg-agent-muted/75"
+                  )}
+                  style={{ width: barWidth }}
+                />
+              </button>
+            );
+          });
+        })()}
       </div>
       <button
         type="button"
-        className="pointer-events-auto flex h-4 w-5 items-center justify-center rounded-full text-agent-muted/45 transition-colors hover:bg-black/5 hover:text-agent-muted dark:hover:bg-white/5"
+        className="pointer-events-auto flex h-5 w-8 items-center justify-center rounded-full text-agent-muted/45 transition-colors hover:bg-black/5 hover:text-agent-muted dark:hover:bg-white/5"
         aria-label="跳到最新对话"
         onClick={() => jumpToBoundaryEntry("last")}
       >
@@ -449,18 +573,34 @@ function resolveActiveIndexEntryId(
   }, undefined as AgentMessageIndex["entries"][number] | undefined)?.messageId;
 }
 
+function conversationRailBarWidth(input: { entryIndex: number; hoveredIndex: number }) {
+  if (input.hoveredIndex < 0) return 8;
+  const distance = Math.abs(input.entryIndex - input.hoveredIndex);
+  if (distance === 0) return 30;
+  if (distance === 1) return 24;
+  if (distance === 2) return 18;
+  if (distance === 3) return 12;
+  return 8;
+}
+
 function findActiveVirtualMessage(input: {
   virtualRows: Array<{ index: number; start: number; size: number }>;
   rows: VirtualThreadRow[];
   scrollOffset: number;
   viewportHeight: number;
+  totalSize: number;
 }) {
+  const messageRows = input.virtualRows
+    .map((virtualRow) => ({ virtualRow, row: input.rows[virtualRow.index] }))
+    .filter((item): item is { virtualRow: { index: number; start: number; size: number }; row: Extract<VirtualThreadRow, { kind: "message" }> } => item.row?.kind === "message");
+  if (!messageRows.length) return undefined;
+  if (input.scrollOffset <= 12) return messageRows[0]?.row.message;
+  if (input.scrollOffset + input.viewportHeight >= input.totalSize - 12) return messageRows[messageRows.length - 1]?.row.message;
+
   const center = input.scrollOffset + input.viewportHeight / 2;
   let active: AgentMessageRecord | undefined;
   let activeDistance = Number.POSITIVE_INFINITY;
-  for (const virtualRow of input.virtualRows) {
-    const row = input.rows[virtualRow.index];
-    if (row?.kind !== "message") continue;
+  for (const { virtualRow, row } of messageRows) {
     const rowCenter = virtualRow.start + virtualRow.size / 2;
     const distance = Math.abs(rowCenter - center);
     if (distance < activeDistance) {
@@ -474,29 +614,57 @@ function findActiveVirtualMessage(input: {
 function estimateActiveTurnIndex(
   messagePage: AgentMessagePage | undefined,
   messages: AgentMessageRecord[],
-  activeMessageId: string | undefined
+  activeMessageId: string | undefined,
+  messageIndex?: AgentMessageIndex
 ) {
   if (!messagePage || !activeMessageId) return undefined;
   const localIndex = messages.findIndex((message) => message.id === activeMessageId);
   if (localIndex < 0) return undefined;
-  const loadedCount = messagePage.messages.length;
-  if (!messagePage.hasMoreBefore) return localIndex + 1;
-  if (messagePage.window.direction === "latest") {
-    return Math.max(1, messagePage.total - loadedCount + localIndex + 1);
+
+  const anchorUserMessage = findNearestUserMessageAtOrBefore(messages, localIndex);
+  const indexedTurn = anchorUserMessage
+    ? messageIndex?.entries.find((entry) => entry.messageId === anchorUserMessage.id)?.turnIndex
+    : undefined;
+  if (indexedTurn) return indexedTurn;
+
+  const loadedUserMessages = messages.filter((message) => message.role === "user" && message.content.trim());
+  const localUserIndex = anchorUserMessage
+    ? loadedUserMessages.findIndex((message) => message.id === anchorUserMessage.id)
+    : -1;
+  if (localUserIndex < 0) return undefined;
+  const loadedUserCount = loadedUserMessages.length;
+  if (!messagePage.hasMoreBefore) return localUserIndex + 1;
+  if (messagePage.window.direction === "latest" && messagePage.total) {
+    return Math.max(1, messagePage.total - loadedUserCount + localUserIndex + 1);
   }
   if (messagePage.window.direction === "around" && messagePage.window.turnIndex) {
-    const start = Math.max(1, messagePage.window.turnIndex - Math.floor(messagePage.window.limit / 2));
-    return start + localIndex;
+    const start = Math.max(1, messagePage.window.turnIndex - Math.floor(loadedUserCount / 2));
+    return start + localUserIndex;
+  }
+  return undefined;
+}
+
+function findNearestUserMessageAtOrBefore(messages: AgentMessageRecord[], index: number) {
+  for (let current = index; current >= 0; current -= 1) {
+    const message = messages[current];
+    if (message?.role === "user" && message.content.trim()) return message;
   }
   return undefined;
 }
 
 const LONG_MESSAGE_TEXT_LENGTH = 3600;
+const MAX_PENDING_ATTACHMENTS = 8;
+const MAX_PENDING_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+
+type PendingAgentAttachment = AgentMessageAttachmentInput & {
+  id: string;
+  previewUrl?: string;
+};
 
 function estimateThreadRowSize(row?: VirtualThreadRow) {
   if (!row) return 128;
   if (row.kind === "summary") return 164;
-  if (row.kind === "load-more") return 52;
+  if (row.kind === "load-more" || row.kind === "load-later") return 52;
   const contentLength = row.message.content.length;
   if (row.message.role === "user") return Math.min(260, 86 + contentLength / 9);
   if (contentLength > LONG_MESSAGE_TEXT_LENGTH) return 560;
@@ -519,25 +687,36 @@ function getVisibleMessageContent(content: string, expanded: boolean) {
   return `${content.slice(0, LONG_MESSAGE_TEXT_LENGTH).trimEnd()}\n\n……`;
 }
 
+function findMessageElement(container: HTMLElement | null, messageId: string) {
+  if (!container) return undefined;
+  return Array.from(container.querySelectorAll<HTMLElement>("[data-message-id]")).find((node) => node.dataset.messageId === messageId);
+}
+
 const VirtualAgentMessage = memo(function VirtualAgentMessage({
   message,
   expanded,
   onToggleExpanded,
   streamText,
+  busyAction,
+  onResendContent,
+  onRegenerateAssistant,
 }: {
   message: AgentMessageRecord;
   expanded: boolean;
   onToggleExpanded: () => void;
   streamText?: boolean;
+  busyAction?: boolean;
+  onResendContent: (content: string) => Promise<void>;
+  onRegenerateAssistant: () => Promise<void>;
 }) {
   if (message.role === "user") {
-    return <VirtualUserMessage message={message} expanded={expanded} onToggleExpanded={onToggleExpanded} />;
+    return <VirtualUserMessage message={message} expanded={expanded} onToggleExpanded={onToggleExpanded} busyAction={busyAction} onResendContent={onResendContent} />;
   }
   if (message.role === "assistant") {
     if (isAgentRuntimePendingMessage(message)) return <VirtualRuntimePendingMessage message={message} />;
     if (!message.content.trim()) return null;
-    if (isAgentRuntimeErrorMessage(message)) return <VirtualRuntimeErrorMessage message={message} />;
-    return <VirtualAssistantMessage message={message} expanded={expanded} onToggleExpanded={onToggleExpanded} streamText={streamText} />;
+    if (isAgentRuntimeErrorMessage(message)) return <VirtualRuntimeErrorMessage message={message} busyAction={busyAction} onRegenerateAssistant={onRegenerateAssistant} />;
+    return <VirtualAssistantMessage message={message} expanded={expanded} onToggleExpanded={onToggleExpanded} streamText={streamText} busyAction={busyAction} onRegenerateAssistant={onRegenerateAssistant} />;
   }
   return null;
 });
@@ -579,25 +758,21 @@ const VirtualRuntimePendingMessage: FC<{ message: AgentMessageRecord }> = ({ mes
           </div>
           <span>{formatMessageTime(message.createdAt)}</span>
         </div>
-        <div className="flex w-full flex-col gap-1.5 py-1">
-          <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#656d76] dark:text-[#8a94a6]">
-            <span className="flex items-center gap-1.5 rounded-full bg-black/5 px-2 py-0.5 font-medium dark:bg-white/10">
-              <SettingsIcon className="h-3 w-3" /> {formatRuntimeModel(message.metadata)}
-            </span>
-            <span className="text-black/25 dark:text-white/25">•</span>
-            <span className="flex items-center gap-1.5">
-              <Loader2Icon className="h-3.5 w-3.5 animate-spin text-[#00a99a] dark:text-[#00c5b5]" />
-              {stage}
-            </span>
-          </div>
-          <AgentProcessTimeline events={buildPendingAgentTimelineEvents(stage)} defaultOpen={false} title="Agent 执行过程" />
-        </div>
+        <SharedPendingAssistantMessage
+          modelName={formatRuntimeModel(message.metadata)}
+          stage={stage}
+          timeline={<AgentProcessTimeline events={buildPendingAgentTimelineEvents(stage)} title="思考过程" variant="reasoning" />}
+        />
       </div>
     </div>
   );
 };
 
-const VirtualRuntimeErrorMessage: FC<{ message: AgentMessageRecord }> = ({ message }) => {
+const VirtualRuntimeErrorMessage: FC<{
+  message: AgentMessageRecord;
+  busyAction?: boolean;
+  onRegenerateAssistant: () => Promise<void>;
+}> = ({ message, busyAction, onRegenerateAssistant }) => {
   const [expanded, setExpanded] = useState(false);
   const summary = getAgentRuntimeErrorSummary(message);
   const rawDetail = getAgentRuntimeErrorDetail(message);
@@ -626,38 +801,22 @@ const VirtualRuntimeErrorMessage: FC<{ message: AgentMessageRecord }> = ({ messa
           </div>
           <span>{formatMessageTime(message.createdAt)}</span>
         </div>
-        <div className="my-2 w-full max-w-[760px] overflow-hidden rounded-xl border border-rose-200 bg-[#fff5f5] dark:border-rose-900/50 dark:bg-[#2c1518]">
-          <div className="flex flex-col justify-between gap-3 px-4 py-3 sm:flex-row sm:items-center">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-rose-600 dark:text-rose-400">
-                <X className="h-4 w-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="break-words text-[13px] font-semibold text-rose-900 dark:text-rose-200">Agent 运行失败：{summary}</div>
-                <div className="mt-0.5 text-[12px] text-rose-600/80 dark:text-rose-400/80">发生于 Agent runtime 阶段</div>
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
-              <button
-                type="button"
-                className="rounded-md px-3 py-1.5 text-[12px] font-medium text-rose-700 transition-colors hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-900/50"
-                onClick={() => setExpanded((value) => !value)}
-              >
-                {expanded ? "收起日志" : "查看日志"}
-              </button>
-            </div>
-          </div>
-          {expanded ? (
-            <div className="border-t border-rose-200 bg-[#fdf5f5] p-4 dark:border-rose-900/50 dark:bg-black/40">
-              <pre className="max-h-[200px] overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-rose-800 custom-scrollbar dark:text-rose-300">{rawDetail}</pre>
-            </div>
-          ) : null}
-        </div>
+        <SharedRuntimeErrorCard
+          summary={`Agent 运行失败：${summary}`}
+          stageText="发生于 Agent runtime 阶段"
+          detail={rawDetail}
+          expanded={expanded}
+          onToggleExpanded={() => setExpanded((value) => !value)}
+          iconType="x"
+        />
         <VirtualMessageFooter
           content={message.content}
           isLong={false}
           expanded={false}
           onToggleExpanded={() => undefined}
+          metadata={message.metadata}
+          busyAction={busyAction}
+          onRegenerateAssistant={onRegenerateAssistant}
         />
       </div>
     </div>
@@ -669,7 +828,9 @@ const VirtualAssistantMessage: FC<{
   expanded: boolean;
   onToggleExpanded: () => void;
   streamText?: boolean;
-}> = ({ message, expanded, onToggleExpanded, streamText }) => {
+  busyAction?: boolean;
+  onRegenerateAssistant: () => Promise<void>;
+}> = ({ message, expanded, onToggleExpanded, streamText, busyAction, onRegenerateAssistant }) => {
   const isLong = message.content.length > LONG_MESSAGE_TEXT_LENGTH;
   const richParts = getAgentRichPartsFromMetadata(message.metadata);
   const timelineEvents = getAgentTimelineEventsFromMetadata(message.metadata);
@@ -705,6 +866,7 @@ const VirtualAssistantMessage: FC<{
           <RawMarkdownText>{visibleContent}</RawMarkdownText>
           {isTyping ? <span className="ml-1 inline-block h-4 w-1 animate-pulse rounded-sm bg-[#00a99a] align-[-2px] dark:bg-[#00c5b5]" /> : null}
         </div>
+        <MessageAttachmentList metadata={message.metadata} />
         <AgentProcessTimeline events={timelineEvents} defaultOpen={timelineEvents.some((event) => event.status === "running" || event.status === "failed")} />
         <AgentRuntimeStatusParts parts={buildAgentRuntimeParts(message)} />
         <AgentRichParts parts={richParts} />
@@ -715,6 +877,8 @@ const VirtualAssistantMessage: FC<{
           onToggleExpanded={onToggleExpanded}
           metadata={message.metadata}
           isUser={false}
+          busyAction={busyAction}
+          onRegenerateAssistant={onRegenerateAssistant}
         />
       </div>
     </div>
@@ -725,9 +889,30 @@ const VirtualUserMessage: FC<{
   message: AgentMessageRecord;
   expanded: boolean;
   onToggleExpanded: () => void;
-}> = ({ message, expanded, onToggleExpanded }) => {
+  busyAction?: boolean;
+  onResendContent: (content: string) => Promise<void>;
+}> = ({ message, expanded, onToggleExpanded, busyAction, onResendContent }) => {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.content);
+  const [localError, setLocalError] = useState("");
   const isLong = message.content.length > LONG_MESSAGE_TEXT_LENGTH;
   const visibleContent = getVisibleMessageContent(message.content, expanded);
+
+  useEffect(() => {
+    if (!editing) setDraft(message.content);
+  }, [editing, message.content]);
+
+  async function submitEditedMessage() {
+    const nextContent = draft.trim();
+    if (!nextContent) {
+      setLocalError("消息内容为空，无法重新发送。");
+      return;
+    }
+    setLocalError("");
+    await onResendContent(nextContent);
+    setEditing(false);
+  }
+
   return (
     <div
       id={`agent-message-${message.id}`}
@@ -743,20 +928,46 @@ const VirtualUserMessage: FC<{
             <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
           </div>
         </div>
-        <div className="peer relative inline-block max-w-full whitespace-pre-wrap break-words rounded-[18px] rounded-tr-sm border border-black/10 bg-[#eef1f5] px-4 py-2.5 text-left text-[15px] leading-relaxed text-[#1f2328] shadow-sm empty:hidden dark:border-white/10 dark:bg-[#2b2d33] dark:text-[#f4f6fb] dark:shadow-[0_10px_28px_rgba(0,0,0,0.22)]">
-          <div className="max-w-full whitespace-pre-wrap break-words">
-            {visibleContent}
+        {editing ? (
+          <div className="peer w-full max-w-full rounded-[18px] rounded-tr-sm border border-[#00d1bf]/40 bg-white p-2 shadow-sm dark:bg-[#2b2d33]">
+            <textarea
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              className="min-h-24 w-full resize-y rounded-xl border border-black/10 bg-transparent px-3 py-2 text-left text-[15px] leading-relaxed text-[#1f2328] outline-none focus:border-[#00d1bf]/60 dark:border-white/10 dark:text-[#f4f6fb]"
+              autoFocus
+            />
+            {localError ? <div className="mt-2 text-left text-[12px] text-[#b03939]">{localError}</div> : null}
+            <div className="mt-2 flex justify-end gap-2">
+              <Button type="button" variant="ghost" className="h-7 px-3 text-[12px]" disabled={busyAction} onClick={() => { setEditing(false); setLocalError(""); setDraft(message.content); }}>
+                取消
+              </Button>
+              <Button type="button" className="h-7 bg-agent-accent px-3 text-[12px] text-white hover:brightness-110" disabled={busyAction} onClick={() => void submitEditedMessage()}>
+                {busyAction ? "发送中..." : "保存并重新发送"}
+              </Button>
+            </div>
           </div>
-        </div>
-        <VirtualMessageFooter
-          align="right"
-          content={message.content}
-          isLong={isLong}
-          expanded={expanded}
-          onToggleExpanded={onToggleExpanded}
-          metadata={message.metadata}
-          isUser={true}
-        />
+        ) : (
+          <div className="peer relative inline-block max-w-full whitespace-pre-wrap break-words rounded-[18px] rounded-tr-sm border border-black/10 bg-[#eef1f5] px-4 py-2.5 text-left text-[15px] leading-relaxed text-[#1f2328] shadow-sm empty:hidden dark:border-white/10 dark:bg-[#2b2d33] dark:text-[#f4f6fb] dark:shadow-[0_10px_28px_rgba(0,0,0,0.22)]">
+            <div className="max-w-full whitespace-pre-wrap break-words">
+              {visibleContent}
+            </div>
+          </div>
+        )}
+        {!editing ? <MessageAttachmentList metadata={message.metadata} align="right" /> : null}
+        {!editing ? (
+          <VirtualMessageFooter
+            align="right"
+            content={message.content}
+            isLong={isLong}
+            expanded={expanded}
+            onToggleExpanded={onToggleExpanded}
+            metadata={message.metadata}
+            isUser={true}
+            busyAction={busyAction}
+            onEditUserMessage={() => setEditing(true)}
+            onResendUserMessage={() => onResendContent(message.content)}
+          />
+        ) : null}
       </div>
     </div>
   );
@@ -772,7 +983,11 @@ const VirtualMessageFooter: FC<{
   onToggleExpanded: () => void;
   metadata?: Record<string, unknown>;
   isUser?: boolean;
-}> = ({ content, isLong, expanded, align = "left", onToggleExpanded, metadata, isUser }) => {
+  busyAction?: boolean;
+  onEditUserMessage?: () => void;
+  onResendUserMessage?: () => Promise<void>;
+  onRegenerateAssistant?: () => Promise<void>;
+}> = ({ content, isLong, expanded, align = "left", onToggleExpanded, metadata, isUser, busyAction, onEditUserMessage, onResendUserMessage, onRegenerateAssistant }) => {
   const [copied, setCopied] = useState(false);
 
   async function copyMessage() {
@@ -816,19 +1031,34 @@ const VirtualMessageFooter: FC<{
         <button
           type="button"
           className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
+          disabled={busyAction}
+          onClick={() => void onRegenerateAssistant?.()}
         >
-          <RefreshCwIcon className="h-3 w-3" />
-          重试
+          <RefreshCwIcon className={cn("h-3 w-3", busyAction && "animate-spin")} />
+          {isAgentRuntimeErrorMetadata(metadata) ? "重试" : "重新生成"}
         </button>
       )}
       {isUser && (
-        <button
-          type="button"
-          className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
-        >
-          <PencilIcon className="h-3 w-3" />
-          编辑
-        </button>
+        <>
+          <button
+            type="button"
+            className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
+            disabled={busyAction}
+            onClick={onEditUserMessage}
+          >
+            <PencilIcon className="h-3 w-3" />
+            编辑
+          </button>
+          <button
+            type="button"
+            className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"
+            disabled={busyAction}
+            onClick={() => void onResendUserMessage?.()}
+          >
+            <RefreshCwIcon className={cn("h-3 w-3", busyAction && "animate-spin")} />
+            重发
+          </button>
+        </>
       )}
       {isLong ? (
         <button
@@ -842,6 +1072,139 @@ const VirtualMessageFooter: FC<{
     </div>
   );
 };
+
+const MessageAttachmentList: FC<{ metadata: Record<string, unknown>; align?: "left" | "right" }> = ({ metadata, align = "left" }) => {
+  const attachments = readMessageAttachments(metadata);
+  if (!attachments.length) return null;
+  return (
+    <div className={cn("mt-2 flex flex-wrap gap-2", align === "right" ? "justify-end" : "justify-start")}>
+      {attachments.map((attachment) => (
+        <div
+          key={attachment.id}
+          className="group flex max-w-[320px] flex-col gap-2 rounded-xl border border-black/10 bg-white/80 px-2.5 py-2 text-left text-[12px] text-agent-text shadow-sm transition hover:border-[#00d1bf]/40 hover:bg-[#00d1bf]/5 dark:border-white/10 dark:bg-white/5"
+          title={`${attachment.fileName} · ${attachment.mimeType} · ${formatBytes(attachment.sizeBytes)}`}
+        >
+          <a href={attachment.url} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-2">
+            {attachment.kind === "image" ? (
+              <img src={attachment.url} alt={attachment.fileName} className="h-9 w-9 rounded-lg object-cover ring-1 ring-black/10 dark:ring-white/10" />
+            ) : (
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-black/5 text-agent-muted dark:bg-white/10">
+                {attachment.kind === "text" ? <FileTextIcon className="h-4 w-4" /> : <PaperclipIcon className="h-4 w-4" />}
+              </span>
+            )}
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{attachment.fileName}</span>
+              <span className="mt-0.5 block truncate text-[11px] text-agent-muted">{attachment.mimeType || "application/octet-stream"} · {formatBytes(attachment.sizeBytes)}</span>
+            </span>
+          </a>
+          {attachment.textPreview ? (
+            <pre className="max-h-28 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-black/[0.04] p-2 font-mono text-[11px] leading-4 text-agent-muted dark:bg-black/20">
+              {attachment.textPreview}{attachment.textTruncated ? "\n……" : ""}
+            </pre>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+function readMessageAttachments(metadata: Record<string, unknown>): AgentMessageAttachmentRecord[] {
+  const raw = metadata.attachments;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const record = item as Record<string, unknown>;
+    if (typeof record.id !== "string" || typeof record.fileName !== "string" || typeof record.url !== "string") return [];
+    return [{
+      id: record.id,
+      fileName: record.fileName,
+      mimeType: typeof record.mimeType === "string" ? record.mimeType : "application/octet-stream",
+      sizeBytes: typeof record.sizeBytes === "number" ? record.sizeBytes : 0,
+      kind: record.kind === "image" || record.kind === "text" || record.kind === "file" ? record.kind : "file",
+      url: record.url,
+      textPreview: typeof record.textPreview === "string" ? record.textPreview : undefined,
+      textTruncated: record.textTruncated === true,
+      createdAt: typeof record.createdAt === "string" ? record.createdAt : ""
+    }];
+  });
+}
+
+function isAgentRuntimeErrorMetadata(metadata: Record<string, unknown> | undefined) {
+  return metadata?.runtimeError === true;
+}
+
+const PendingAttachmentTray: FC<{
+  attachments: PendingAgentAttachment[];
+  error: string;
+  onRemove: (id: string) => void;
+}> = ({ attachments, error, onRemove }) => {
+  if (!attachments.length && !error) return null;
+  return (
+    <div className="mx-4 mb-2 flex flex-col gap-2">
+      {attachments.length ? (
+        <div className="flex flex-wrap gap-2">
+          {attachments.map((attachment) => (
+            <div key={attachment.id} className="group flex max-w-[260px] items-center gap-2 rounded-xl border border-black/10 bg-black/[0.03] px-2.5 py-2 text-[12px] dark:border-white/10 dark:bg-white/[0.04]">
+              {attachment.previewUrl ? (
+                <img src={attachment.previewUrl} alt={attachment.fileName} className="h-9 w-9 rounded-lg object-cover ring-1 ring-black/10 dark:ring-white/10" />
+              ) : (
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-black/5 text-agent-muted dark:bg-white/10">
+                  {attachment.mimeType.startsWith("image/") ? <ImageIcon className="h-4 w-4" /> : attachment.mimeType.startsWith("text/") ? <FileTextIcon className="h-4 w-4" /> : <PaperclipIcon className="h-4 w-4" />}
+                </span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-agent-text">{attachment.fileName}</span>
+                <span className="mt-0.5 block truncate text-[11px] text-agent-muted">{attachment.mimeType || "application/octet-stream"} · {formatBytes(attachment.sizeBytes)}</span>
+              </span>
+              <button
+                type="button"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-agent-muted opacity-70 transition hover:bg-black/5 hover:text-[#b03939] group-hover:opacity-100 dark:hover:bg-white/5"
+                title="移除附件"
+                onClick={() => onRemove(attachment.id)}
+              >
+                <Trash2Icon className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {error ? <div className="rounded-lg border border-[#b03939]/20 bg-[#b03939]/10 px-3 py-2 text-[12px] text-[#b03939]">{error}</div> : null}
+    </div>
+  );
+};
+
+function fileToPendingAttachment(file: File): Promise<PendingAgentAttachment> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error ?? new Error(`读取附件失败：${file.name}`));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) {
+        reject(new Error(`读取附件失败：${file.name}`));
+        return;
+      }
+      const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      resolve({
+        id,
+        fileName: file.name,
+        mimeType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+        dataUrl,
+        previewUrl: file.type.startsWith("image/") ? dataUrl : undefined
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatBytes(sizeBytes: number) {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return "0 B";
+  if (sizeBytes < 1024) return `${sizeBytes} B`;
+  if (sizeBytes < 1024 * 1024) return `${(sizeBytes / 1024).toFixed(1)} KB`;
+  return `${(sizeBytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 
 function useTypewriterText(messageId: string, content: string, enabled: boolean) {
@@ -1008,7 +1371,10 @@ const defaultWorkStatusMode = {
   icon: CheckIcon,
 };
 
-const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = ({ onOpenWorkspaceTab }) => {
+const Composer: FC<{
+  onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
+  onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
+}> = ({ onOpenWorkspaceTab, onSendMessage }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>("full-access");
   const [workStatusMode, setWorkStatusMode] = useState<WorkStatusMode>("default");
@@ -1020,7 +1386,12 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
   const [runtimeModelListError, setRuntimeModelListError] = useState("");
   const [runtimeModelListLoading, setRuntimeModelListLoading] = useState(false);
   const [modelSettingsBusy, setModelSettingsBusy] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAgentAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState("");
+  const [sendingWithAttachments, setSendingWithAttachments] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerControlsRef = useRef<HTMLDivElement | null>(null);
+  const composerInput = unstable_useComposerInput();
   const selectedPermissionMode = permissionModes.find((mode) => mode.value === permissionMode) ?? permissionModes[0];
   const selectedWorkStatusMode = workStatusModes.find((mode) => mode.value === workStatusMode) ?? defaultWorkStatusMode;
 
@@ -1123,16 +1494,95 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
     }
   }
 
+  async function addFiles(files: File[]) {
+    setAttachmentError("");
+    const nextFiles = files.slice(0, Math.max(0, MAX_PENDING_ATTACHMENTS - pendingAttachments.length));
+    if (files.length > nextFiles.length) {
+      setAttachmentError(`单条消息最多支持 ${MAX_PENDING_ATTACHMENTS} 个附件。`);
+    }
+    const converted: PendingAgentAttachment[] = [];
+    for (const file of nextFiles) {
+      if (file.size > MAX_PENDING_ATTACHMENT_BYTES) {
+        setAttachmentError(`附件 ${file.name} 超过 ${Math.floor(MAX_PENDING_ATTACHMENT_BYTES / 1024 / 1024)} MB 限制。`);
+        continue;
+      }
+      converted.push(await fileToPendingAttachment(file));
+    }
+    if (converted.length) setPendingAttachments((current) => [...current, ...converted]);
+  }
+
+  function removePendingAttachment(id: string) {
+    setPendingAttachments((current) => current.filter((attachment) => attachment.id !== id));
+  }
+
+  async function sendComposerMessage() {
+    const text = composerInput.value.trim();
+    if (!text && pendingAttachments.length === 0) return;
+    setSendingWithAttachments(true);
+    setAttachmentError("");
+    try {
+      await onSendMessage(text || "请查看附件。", pendingAttachments.map(({ id, previewUrl, ...attachment }) => attachment));
+      setPendingAttachments([]);
+      composerInput.setText("");
+    } catch (caught) {
+      setAttachmentError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSendingWithAttachments(false);
+    }
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    const files = Array.from(event.dataTransfer.files);
+    if (!files.length) return;
+    event.preventDefault();
+    void addFiles(files);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = Array.from(event.clipboardData.files);
+    if (!files.length) return;
+    void addFiles(files);
+  }
+
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col px-4">
-      <div className="agent-composer-shell flex w-full flex-col rounded-[18px] border border-[#d6d9de] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.12)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.14)] focus-within:shadow-[0_8px_24px_rgba(15,23,42,0.14)] dark:border-white/12 dark:bg-[#2a2b30] dark:shadow-[0_10px_28px_rgba(0,0,0,0.24)]">
-        <ComposerPrimitive.Input
+      <div
+        className="agent-composer-shell flex w-full flex-col rounded-[18px] border border-[#d6d9de] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.12)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.14)] focus-within:shadow-[0_8px_24px_rgba(15,23,42,0.14)] dark:border-white/12 dark:bg-[#2a2b30] dark:shadow-[0_10px_28px_rgba(0,0,0,0.24)]"
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+      >
+        <textarea
+          value={composerInput.value}
+          onChange={(event) => composerInput.setText(event.target.value)}
+          onPaste={handlePaste}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void sendComposerMessage();
+            }
+          }}
           placeholder="提出创意、问题，或随便聊聊..."
           className="max-h-[180px] min-h-[58px] w-full resize-none overflow-y-auto bg-transparent px-4 pt-4 font-sans text-[15px] font-normal leading-relaxed text-[#1f2328] outline-none placeholder:font-normal placeholder:text-[#8b8f97] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 md:text-[15px] dark:text-[#f4f6fb] dark:placeholder:text-[#8f949f]"
           rows={1}
           autoFocus
           aria-label="Agent Message Input"
         />
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.currentTarget.value = "";
+            void addFiles(files);
+          }}
+        />
+        <PendingAttachmentTray attachments={pendingAttachments} error={attachmentError} onRemove={removePendingAttachment} />
         <div ref={composerControlsRef} className="flex items-center justify-between gap-2 px-4 pb-3">
           <div className="flex min-w-0 items-center gap-2">
             <div className="relative flex shrink-0 items-center">
@@ -1155,7 +1605,7 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
                     >
                       <button
                         className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] text-agent-text transition-colors hover:bg-black/5 dark:hover:bg-white/5"
-                        onClick={() => { setIsExpanded(false); onOpenWorkspaceTab("files"); }}
+                        onClick={() => { setIsExpanded(false); fileInputRef.current?.click(); }}
                       >
                         <FileUpIcon className="h-4 w-4 shrink-0 text-agent-muted" />
                         上传文件
@@ -1320,11 +1770,14 @@ const Composer: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }> = (
               onSelectReasoningEffort={(reasoningEffort) => updateModelSettings({ reasoningEffort })}
             />
             <AuiIf condition={(state) => !state.thread.isRunning}>
-              <ComposerPrimitive.Send asChild>
-                <TooltipIconButton tooltip="发送消息" className="h-9 w-9 rounded-full bg-[#00d1bf] text-[#062421] shadow-[0_0_12px_rgba(0,209,191,0.4)] transition-all hover:bg-[#00e2cf] hover:shadow-[0_0_16px_rgba(0,209,191,0.6)]">
-                  <ArrowUpIcon className="h-5 w-5 shrink-0" />
-                </TooltipIconButton>
-              </ComposerPrimitive.Send>
+              <TooltipIconButton
+                tooltip="发送消息"
+                className="h-9 w-9 rounded-full bg-[#00d1bf] text-[#062421] shadow-[0_0_12px_rgba(0,209,191,0.4)] transition-all hover:bg-[#00e2cf] hover:shadow-[0_0_16px_rgba(0,209,191,0.6)] disabled:opacity-60"
+                disabled={sendingWithAttachments || (!composerInput.value.trim() && pendingAttachments.length === 0)}
+                onClick={() => void sendComposerMessage()}
+              >
+                {sendingWithAttachments ? <Loader2Icon className="h-5 w-5 shrink-0 animate-spin" /> : <ArrowUpIcon className="h-5 w-5 shrink-0" />}
+              </TooltipIconButton>
             </AuiIf>
             <AuiIf condition={(state) => state.thread.isRunning}>
               <ComposerPrimitive.Cancel asChild>
@@ -1541,7 +1994,11 @@ const AssistantMessage: FC = () => (
       />
     </div>
     <div className="min-w-0 flex-1 pt-1">
-      <div className="min-w-0 max-w-[760px] break-words rounded-none p-0 text-[15px] leading-relaxed text-[#1f2328] shadow-none [contain-intrinsic-size:auto_24px] [content-visibility:auto] dark:text-[#e4e7ee]">
+      <SharedAssistantMessage
+        actionBar={<AssistantActionBar />}
+        branchPicker={<BranchPicker />}
+        contentClassName="[contain-intrinsic-size:auto_24px] [content-visibility:auto]"
+      >
         <MessagePrimitive.Parts>
           {({ part }) => {
             if (part.type === "text") return <MarkdownText />;
@@ -1550,11 +2007,7 @@ const AssistantMessage: FC = () => (
           }}
         </MessagePrimitive.Parts>
         <MessageError />
-      </div>
-      <div className="mt-2 flex min-h-7 items-center gap-2">
-        <AssistantActionBar />
-        <BranchPicker />
-      </div>
+      </SharedAssistantMessage>
     </div>
   </MessagePrimitive.Root>
 );
@@ -1588,19 +2041,22 @@ const UserMessage: FC = () => (
     className="fade-in slide-in-from-bottom-1 animate-in group mx-auto mb-5 grid w-full max-w-[var(--thread-max-width)] grid-cols-[minmax(42px,1fr)_auto] content-start gap-y-1.5 px-5 duration-150 [&:where(>*)]:col-start-2"
     data-role="user"
   >
-    <div className="relative col-start-2 min-w-0">
-      <div className="peer relative ml-auto w-fit max-w-[min(800px,82%)] rounded-[18px] rounded-tr-sm border border-black/10 bg-[#eef1f5] px-4 py-2.5 text-[15px] leading-relaxed text-[#1f2328] shadow-sm empty:hidden dark:border-white/10 dark:bg-[#2b2d33] dark:text-[#f4f6fb] dark:shadow-[0_10px_28px_rgba(0,0,0,0.22)]">
-        <div className="min-h-0 min-w-0 max-w-full break-words rounded-none p-0 shadow-none">
-          <div className="whitespace-pre-wrap text-[15px] leading-relaxed">
-        <MessagePrimitive.Parts />
-          </div>
+    <SharedUserBubble
+      className="col-start-2 min-w-0"
+      bubbleClassName="max-w-[min(800px,82%)]"
+      actionBar={
+        <div className="absolute top-1/2 left-0 -translate-x-full -translate-y-1/2 pr-2 peer-empty:hidden">
+          <UserActionBar />
+        </div>
+      }
+      branchPicker={<BranchPicker className="col-span-full col-start-1 row-start-3 -mr-1 justify-end" />}
+    >
+      <div className="min-h-0 min-w-0 max-w-full break-words rounded-none p-0 shadow-none">
+        <div className="whitespace-pre-wrap text-[15px] leading-relaxed">
+          <MessagePrimitive.Parts />
         </div>
       </div>
-      <div className="absolute top-1/2 left-0 -translate-x-full -translate-y-1/2 pr-2 peer-empty:hidden">
-        <UserActionBar />
-      </div>
-    </div>
-    <BranchPicker className="col-span-full col-start-1 row-start-3 -mr-1 justify-end" />
+    </SharedUserBubble>
   </MessagePrimitive.Root>
 );
 

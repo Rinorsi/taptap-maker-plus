@@ -9,7 +9,7 @@ export async function getAgentRuntimeStatus(projectId?: string): Promise<AgentRu
   const codex = await getCodexRuntimeStatus();
   const missing = getMissingOpenAiCompatibleFields();
   const openaiConfigured = missing.length === 0;
-  const ready = settings.provider === "openai-compatible" ? openaiConfigured : codex.cliAvailable && codex.authDetected;
+  const ready = settings.provider === "codex-cli" ? codex.cliAvailable && codex.authDetected : openaiConfigured;
   return {
     selectedProvider: settings.provider,
     ready,

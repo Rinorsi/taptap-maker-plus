@@ -199,7 +199,7 @@ function buildCodexPrompt(input: {
   const recent = input.messages
     .filter((message) => message.role === "user" || message.role === "assistant")
     .slice(-10)
-    .map((message) => `${message.role}: ${message.content}`)
+    .map((message) => `${message.role}: ${formatCodexPromptMessageContent(message)}`)
     .join("\n\n");
   return [
     "你是 TapTap Maker Plus 内置 Codex Agent。",
@@ -210,6 +210,25 @@ function buildCodexPrompt(input: {
     `最近对话:\n${recent}`,
     "请回复最新用户消息；如用户要求创建或修改文件，可在当前游戏项目 root 内直接操作。"
   ].join("\n\n");
+}
+
+function formatCodexPromptMessageContent(message: AgentMessageRecord) {
+  const attachments = Array.isArray(message.metadata.attachments) ? message.metadata.attachments : [];
+  if (!attachments.length) return message.content;
+  const attachmentLines = attachments.map((attachment, index) => {
+    if (!attachment || typeof attachment !== "object") return undefined;
+    const item = attachment as Record<string, unknown>;
+    const fileName = typeof item.fileName === "string" ? item.fileName : "";
+    const mimeType = typeof item.mimeType === "string" ? item.mimeType : "";
+    const sizeBytes = typeof item.sizeBytes === "number" ? item.sizeBytes : 0;
+    const kind = typeof item.kind === "string" ? item.kind : "file";
+    const url = typeof item.url === "string" ? item.url : "";
+    const textPreview = typeof item.textPreview === "string" && item.textPreview.trim() ? item.textPreview.trim() : "";
+    const textTruncated = item.textTruncated === true;
+    return `${index + 1}. ${fileName || "未命名附件"} · ${kind} · ${mimeType || "application/octet-stream"} · ${sizeBytes} bytes${url ? ` · ${url}` : ""}${textPreview ? `\n   文本预览${textTruncated ? "（已截断）" : ""}：\n${textPreview}` : ""}`;
+  }).filter((line): line is string => Boolean(line));
+  if (!attachmentLines.length) return message.content;
+  return `${message.content}\n\n[用户随消息附加了文件]\n${attachmentLines.join("\n")}`;
 }
 
 function buildCodexRunArgs(input: {

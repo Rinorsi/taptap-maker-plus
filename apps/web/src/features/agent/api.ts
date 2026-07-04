@@ -23,7 +23,8 @@ import type {
   AgentFirstByteTestResult,
   AgentMessageCursor,
   AgentMessageIndex,
-  AgentMessagePage
+  AgentMessagePage,
+  AgentMessageAttachmentInput
 } from "./contracts";
 
 export type {
@@ -56,7 +57,10 @@ export type {
   AgentRuntimeSettings,
   AgentRuntimeSettingsUpdate,
   AgentModelListResult,
-  AgentFirstByteTestResult
+  AgentFirstByteTestResult,
+  AgentMessageAttachmentInput,
+  AgentMessageAttachmentRecord,
+  AgentMessageAttachmentKind
 } from "./contracts";
 
 type AgentSessionDetailResponse = Omit<AgentControlSurfaceResponse, "sessions" | "activeSession"> & { session: AgentSessionRecord };
@@ -152,7 +156,7 @@ export async function archiveAgentSession(sessionId: string): Promise<{ ok: true
 
 export async function sendAgentMessage(
   sessionId: string,
-  input: { content: string; projectId?: string; page?: AgentPageState }
+  input: { content: string; projectId?: string; page?: AgentPageState; attachments?: AgentMessageAttachmentInput[] }
 ): Promise<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string; session?: AgentSessionRecord; messages: AgentMessageRecord[]; messagePage?: AgentMessagePage; messageIndex?: AgentMessageIndex; pi?: PiAgentRuntimeStatus }> {
   return json<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string; session?: AgentSessionRecord; messages: AgentMessageRecord[]; messagePage?: AgentMessagePage; messageIndex?: AgentMessageIndex; pi?: PiAgentRuntimeStatus }>(
     await apiFetch(`/api/agent/sessions/${encodeURIComponent(sessionId)}/messages`, {

@@ -92,7 +92,11 @@ export function buildPendingAgentTimelineEvents(stage: string): AgentTimelineEve
       id: "pending-reasoning",
       status: "running",
       title: stage,
-      summary: "等待 runtime 回传 reasoning / tool / command / fileChange 事件。",
+      expandedText: [
+        "分析你的最新请求和当前界面状态。",
+        "检查对话、工具调用、文件变化和状态栏是否需要更新。",
+        "等待 runtime 回传 reasoning / tool / command / fileChange 事件。",
+      ].join("\n"),
     },
   ];
 }
@@ -101,34 +105,38 @@ export function AgentProcessTimeline({
   events,
   defaultOpen = false,
   title,
+  variant = "timeline",
 }: {
   events: AgentTimelineEvent[];
   defaultOpen?: boolean;
   title?: string;
+  variant?: "timeline" | "reasoning";
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const summary = useMemo(() => summarizeTimeline(events), [events]);
   if (!events.length) return null;
 
+  if (variant === "reasoning") {
+    return <AgentReasoningSummary events={events} title={title ?? "思考过程"} />;
+  }
+
   return (
-    <div className="my-3 w-full max-w-[760px] overflow-hidden rounded-xl border border-black/10 bg-[#fbfbfb] text-[13px] shadow-sm dark:border-white/10 dark:bg-[#16181d]">
+    <div className="w-full max-w-[760px] text-[13px]">
       <button
         type="button"
-        className="flex w-full items-center justify-between gap-3 bg-white px-4 py-3 text-left transition-colors hover:bg-black/5 dark:bg-[#1a1c21] dark:hover:bg-white/5"
+        className="group flex w-fit max-w-full items-center gap-1.5 rounded text-left transition-colors hover:text-[#1f2328] dark:hover:text-[#e4e7ee]"
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="flex min-w-0 items-center gap-3">
-          <SparklesIcon className="h-4 w-4 shrink-0 text-[#00a99a] dark:text-[#00c5b5]" />
-          <span className="min-w-0">
-            <span className="block truncate font-semibold text-[#1f2328] dark:text-[#f4f6fb]">{title ?? "Agent 执行过程"}</span>
-            <span className="mt-0.5 block truncate text-[11px] text-[#656d76] dark:text-[#8a94a6]">{summary}</span>
-          </span>
+        <SparklesIcon className="h-3.5 w-3.5 shrink-0 text-[#00a99a] dark:text-[#00c5b5]" />
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="truncate font-medium text-[#1f2328] dark:text-[#e4e7ee]">{title ?? "执行过程"}</span>
+          <span className="truncate text-[12px] text-[#656d76] dark:text-[#8a94a6]">{summary}</span>
         </span>
-        <ChevronDownIcon className={cn("h-4 w-4 shrink-0 text-[#656d76] transition-transform dark:text-[#7d8590]", open && "rotate-180")} />
+        <ChevronDownIcon className={cn("ml-1 h-3.5 w-3.5 shrink-0 text-[#656d76] opacity-0 transition-all group-hover:opacity-100 dark:text-[#7d8590]", open && "rotate-180 opacity-100")} />
       </button>
       {open ? (
-        <div className="border-t border-black/5 px-4 py-3 dark:border-white/5">
-          <div className="space-y-3 border-l border-black/10 pl-4 dark:border-white/10">
+        <div className="mt-2">
+          <div className="space-y-3 border-l border-black/10 pl-4 ml-2.5 dark:border-white/10">
             {events.map((event, index) => (
               <AgentTimelineEventRow key={event.id ?? `${event.type}:${index}`} event={event} />
             ))}
@@ -137,6 +145,45 @@ export function AgentProcessTimeline({
       ) : null}
     </div>
   );
+}
+
+function AgentReasoningSummary({ events, title }: { events: AgentTimelineEvent[]; title: string }) {
+  const lines = events.flatMap((event) => reasoningSummaryLines(event)).filter(Boolean);
+  if (!lines.length) return null;
+
+  return (
+    <div className="w-full max-w-[760px] py-2 text-[13px]">
+      <div className="flex items-center gap-2 font-medium text-[#1f2328] dark:text-[#e4e7ee]">
+        <SparklesIcon className="h-4 w-4 text-[#00a99a] dark:text-[#00c5b5]" />
+        {title}
+      </div>
+      <ol className="mt-2 space-y-1.5 border-l-2 border-black/10 pl-4 text-[#656d76] dark:border-white/10 dark:text-[#8a94a6]">
+        {lines.map((line, index) => (
+          <li key={`${index}:${line}`} className="flex gap-2 leading-6">
+            <span className="shrink-0 tabular-nums">{index + 1}.</span>
+            <span className="min-w-0 break-words">{line}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function reasoningSummaryLines(event: AgentTimelineEvent) {
+  if (event.type === "reasoning") {
+    if (event.expandedText) return splitReasoningText(event.expandedText);
+    return [event.summary || event.title];
+  }
+  const subtitle = eventSubtitle(event);
+  const title = eventTitle(event);
+  return [subtitle ? `${title}：${subtitle}` : title];
+}
+
+function splitReasoningText(value: string) {
+  return value
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^\d+[.、]\s*/, ""))
+    .filter(Boolean);
 }
 
 function AgentTimelineEventRow({ event }: { event: AgentTimelineEvent }) {

@@ -18,6 +18,7 @@ import {
   type AgentActionKind,
   type AgentContextSnapshot,
   type AgentContextSnapshotRecord,
+  type AgentMessageAttachmentInput,
   type AgentMessageIndex,
   type AgentMessagePage,
   type AgentMessageRecord,
@@ -211,9 +212,9 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     }
   }
 
-  async function sendMessage(contentOverride?: string) {
+  async function sendMessage(contentOverride?: string, attachments: AgentMessageAttachmentInput[] = []) {
     const content = contentOverride?.trim() || draft.trim();
-    if (!content) return;
+    if (!content && attachments.length === 0) return;
     setDraft("");
     setSending(true);
     setError("");
@@ -221,7 +222,7 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     const optimisticSessionId = targetSessionId ?? createOptimisticSessionId();
     const currentRuntimeSettings = await getAgentRuntimeSettings().catch(() => runtimeSettings);
     if (currentRuntimeSettings) setRuntimeSettings(currentRuntimeSettings);
-    const optimisticMessage = createOptimisticUserMessage(optimisticSessionId, content, project?.id);
+    const optimisticMessage = createOptimisticUserMessage(optimisticSessionId, content, project?.id, attachments);
     const optimisticAssistantMessage = createOptimisticAssistantRuntimeMessage(optimisticSessionId, project?.id, currentRuntimeSettings ?? runtimeSettings);
     setMessages((current) => mergeMessages(current, [optimisticMessage, optimisticAssistantMessage]));
     setMessagePage((current) => appendOptimisticMessagePage(appendOptimisticMessagePage(current, optimisticMessage), optimisticAssistantMessage));
@@ -235,7 +236,7 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
         setActiveSession(created.session);
         setSessions((items) => items.some((item) => item.id === created.session.id) ? items : [created.session, ...items]);
       }
-      const result = await sendAgentMessage(targetSessionId, { content, projectId: project?.id, page });
+      const result = await sendAgentMessage(targetSessionId, { content: content || "请查看附件。", projectId: project?.id, page, attachments });
       if (result.session) setActiveSession(result.session);
       setMessages(result.messagePage?.messages ?? result.messages);
       setMessagePage(result.messagePage);
@@ -282,6 +283,27 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
         messages: merged,
         hasMoreAfter: messagePage.hasMoreAfter,
         newestCursor: messagePage.newestCursor
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
+  async function loadLaterMessages() {
+    if (!activeSession || !messagePage?.hasMoreAfter || !messagePage.newestCursor) return;
+    setError("");
+    try {
+      const laterPage = await getAgentMessages(activeSession.id, {
+        after: messagePage.newestCursor,
+        limit: messagePage.window.limit
+      });
+      const merged = mergeMessages(messages, laterPage.messages);
+      setMessages(merged);
+      setMessagePage({
+        ...laterPage,
+        messages: merged,
+        hasMoreBefore: messagePage.hasMoreBefore,
+        oldestCursor: messagePage.oldestCursor
       });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -418,6 +440,7 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     refreshWorkspace,
     loadSession,
     loadEarlierMessages,
+    loadLaterMessages,
     jumpToMessage,
     jumpToTurn,
     createSession,
@@ -446,7 +469,7 @@ function mergeMessages(...groups: AgentMessageRecord[][]) {
   });
 }
 
-function createOptimisticUserMessage(sessionId: string, content: string, projectId?: string): AgentMessageRecord {
+function createOptimisticUserMessage(sessionId: string, content: string, projectId?: string, attachments: AgentMessageAttachmentInput[] = []): AgentMessageRecord {
   const createdAt = new Date().toISOString();
   const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
@@ -459,9 +482,24 @@ function createOptimisticUserMessage(sessionId: string, content: string, project
     createdAt,
     metadata: {
       optimistic: true,
-      projectId
+      projectId,
+      attachments: attachments.map((attachment, index) => ({
+        id: `optimistic:attachment:${index}`,
+        fileName: attachment.fileName,
+        mimeType: attachment.mimeType,
+        sizeBytes: attachment.sizeBytes,
+        kind: optimisticAttachmentKind(attachment),
+        url: attachment.dataUrl,
+        createdAt
+      }))
     }
   };
+}
+
+function optimisticAttachmentKind(attachment: AgentMessageAttachmentInput) {
+  if (attachment.mimeType.startsWith("image/")) return "image";
+  if (attachment.mimeType.startsWith("text/") || /\.(txt|md|markdown|json|log|csv|xml|yaml|yml|lua|js|ts|tsx|jsx|css|html)$/i.test(attachment.fileName)) return "text";
+  return "file";
 }
 
 
@@ -530,7 +568,7 @@ function appendOptimisticMessagePage(page: AgentMessagePage | undefined, message
   return {
     ...page,
     messages,
-    total: page.total + 1,
+    total: message.role === "user" && message.content.trim() ? page.total + 1 : page.total,
     hasMoreAfter: false,
     newestCursor
   };
@@ -543,7 +581,7 @@ function removeOptimisticMessagePage(page: AgentMessagePage | undefined, message
   return {
     ...page,
     messages,
-    total: Math.max(0, page.total - (messages.length === page.messages.length ? 0 : 1)),
+    total: Math.max(0, page.total - (page.messages.some((message) => message.id === messageId && message.role === "user" && message.content.trim()) ? 1 : 0)),
     newestCursor: newest ? { id: newest.id, createdAt: newest.createdAt } : undefined
   };
 }

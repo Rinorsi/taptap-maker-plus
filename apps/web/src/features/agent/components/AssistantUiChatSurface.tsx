@@ -5,7 +5,7 @@ import {
   useExternalStoreRuntime
 } from "@assistant-ui/react";
 import { useMemo } from "react";
-import type { AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
+import type { AgentMessageAttachmentInput, AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
 import type { AgentWorkspaceTab } from "../types";
 import { Thread } from "../assistant-ui/Thread";
 
@@ -19,6 +19,7 @@ export function AssistantUiChatSurface({
   onSynced,
   onSendMessage,
   onLoadEarlierMessages,
+  onLoadLaterMessages,
   onJumpToMessage,
   activeRunCount,
   pendingPreviewCount,
@@ -33,8 +34,9 @@ export function AssistantUiChatSurface({
   projectId?: string;
   page: AgentPageState;
   onSynced: () => void;
-  onSendMessage: (content: string) => Promise<void>;
+  onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onLoadEarlierMessages: () => Promise<void>;
+  onLoadLaterMessages: () => Promise<void>;
   onJumpToMessage: (messageId: string) => Promise<void>;
   activeRunCount: number;
   pendingPreviewCount: number;
@@ -68,6 +70,8 @@ export function AssistantUiChatSurface({
         error={error}
         showWelcome={showWelcome}
         onLoadEarlierMessages={onLoadEarlierMessages}
+        onLoadLaterMessages={onLoadLaterMessages}
+        onResendMessage={onSendMessage}
         onJumpToMessage={onJumpToMessage}
         onOpenWorkspaceTab={onOpenWorkspaceTab}
       />

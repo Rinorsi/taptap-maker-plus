@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import type { ProjectSummary, RuntimeSummary, ToolSummary } from "../../api";
 import type { Command } from "../../commands";
 import { openDesktopDevtools, setDeveloperModeEnabled } from "../../lib/developerMode";
-import type { SettingsTab } from "./settingsTabs";
+import { settingsTabGroups, type SettingsTab } from "./settingsTabs";
 import { defaultSettingsPreferences, settingsPreferenceKeys, writeLocalPreference, type SettingsPreferences } from "./preferences";
 import { useAppUpdateUi } from "../updates/appUpdateUi";
 import { SettingsPersistenceBar } from "./SettingsPersistenceBar";
@@ -11,7 +12,6 @@ import { useSettingsPreferences } from "./useSettingsPreferences";
 import { useWindowMinimumSizePreference } from "./useWindowMinimumSizePreference";
 import { useMakerProjectsRootSettings } from "./useMakerProjectsRootSettings";
 import { useSettingsDiagnostics } from "./useSettingsDiagnostics";
-import { useSettingsScrollSpy } from "./useSettingsScrollSpy";
 import { useResetInitialStateAction } from "./useResetInitialStateAction";
 import { useDeveloperModeState } from "./useDeveloperModeState";
 import { AdvancedDeveloperSettingsSection } from "./sections/AdvancedDeveloperSettingsSection";
@@ -73,7 +73,69 @@ export function SettingsView({
   const [developerOptionsUnlocked, setDeveloperOptionsUnlocked] = useState(false);
   const updateState = useAppUpdateUi(developerMode);
   const settingsPersistence = useSettingsPersistence();
-  const scrollContainerRef = useSettingsScrollSpy({ activeTab, onActiveTabChange });
+  const pageScrollRef = useRef<HTMLDivElement | null>(null);
+  const activeTabChangeSourceRef = useRef<"scroll" | null>(null);
+  const activeGroup = useMemo(
+    () => settingsTabGroups.find((group) => group.tabs.includes(activeTab)) ?? settingsTabGroups[0],
+    [activeTab],
+  );
+
+  useEffect(() => {
+    if (activeTabChangeSourceRef.current === "scroll") {
+      activeTabChangeSourceRef.current = null;
+      return;
+    }
+
+    const container = pageScrollRef.current;
+    if (!container) return;
+    window.requestAnimationFrame(() => {
+      const element = document.getElementById(`settings-${activeTab}`);
+      if (!element) {
+        container.scrollTo({ top: 0, behavior: "auto" });
+        return;
+      }
+      const containerRect = container.getBoundingClientRect();
+      const sectionRect = element.getBoundingClientRect();
+      const top = container.scrollTop + sectionRect.top - containerRect.top - 24;
+      container.scrollTo({ top: Math.max(0, top), behavior: "auto" });
+    });
+  }, [activeGroup.id, activeTab]);
+
+  const handleSettingsScroll = useCallback(() => {
+    const container = pageScrollRef.current;
+    if (!container) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const anchorY = containerRect.top + Math.min(180, containerRect.height * 0.3);
+    let nextTab: SettingsTab | undefined;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+
+    for (const tabId of activeGroup.tabs) {
+      const section = document.getElementById(`settings-${tabId}`);
+      if (!section) continue;
+
+      const sectionRect = section.getBoundingClientRect();
+      if (sectionRect.top <= anchorY && sectionRect.bottom > anchorY) {
+        nextTab = tabId;
+        break;
+      }
+
+      if (sectionRect.bottom < containerRect.top || sectionRect.top > containerRect.bottom) {
+        continue;
+      }
+
+      const distance = Math.abs(sectionRect.top - anchorY);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nextTab = tabId;
+      }
+    }
+
+    if (nextTab && nextTab !== activeTab) {
+      activeTabChangeSourceRef.current = "scroll";
+      onActiveTabChange(nextTab);
+    }
+  }, [activeGroup.tabs, activeTab, onActiveTabChange]);
   const {
     windowMinimumDraft,
     setWindowMinimumDraft,
@@ -141,61 +203,103 @@ export function SettingsView({
             onResetDefaults={() => void handleResetSettingsDefaults()}
             onSaveNow={() => void handleSaveSettingsNow()}
           />
-          <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto px-12 pb-32 scrollbar-thin flex flex-col gap-12 max-w-4xl mx-auto w-full pt-12">
-            <GeneralSettingsSection
-              prefs={prefs}
-              setPref={setPref}
-              windowMinimumDraft={windowMinimumDraft}
-              setWindowMinimumDraft={setWindowMinimumDraft}
-              applyWindowMinimumSizePreset={applyWindowMinimumSizePreset}
-              commitWindowMinimumSize={commitWindowMinimumSize}
-            />
-            <ProjectWorkspaceSettingsSection
-              makerRootSettings={makerRootSettings}
-              makerRootDraft={makerRootDraft}
-              makerRootNotice={makerRootNotice}
-              setMakerRootDraft={setMakerRootDraft}
-              onSaveMakerRoot={() => void saveMakerRoot()}
-            />
-            <AppearanceSettingsSection
-              prefs={prefs}
-              setPref={setPref}
-              onThemePreferenceChange={onThemePreferenceChange}
-            />
-            <GenerationDefaultsSettingsSection prefs={prefs} setPref={setPref} />
-            <CanvasAssetsSettingsSection prefs={prefs} setPref={setPref} />
-            <TasksNotificationsSettingsSection prefs={prefs} setPref={setPref} />
-            <GameDevelopmentSettingsSection prefs={prefs} setPref={setPref} />
-            <ModelIntegrationSettingsSection project={project} />
-            <RuntimeSettingsSection
-              prefs={prefs}
-              setPref={setPref}
-              runtime={runtime}
-              busy={busy}
-              onStartRuntime={onStartRuntime}
-              onStopRuntime={onStopRuntime}
-              onRefreshTools={onRefreshTools}
-              onDeveloperUnlock={() => setDeveloperOptionsUnlocked(true)}
-            />
-            <SoftwareUpdateSettingsSection updateState={updateState} />
-            <ShortcutsSettingsSection commands={commands} />
-            <AdvancedDeveloperSettingsSection
-              prefs={prefs}
-              setPref={setPref}
-              developerOptionsUnlocked={developerOptionsUnlocked}
-              developerMode={developerMode}
-              developerLogCount={developerLogCount}
-              diagnosticExportState={diagnosticExportState}
-              resetInitialStateText={resetInitialStateText}
-              resetInitialStateNotice={resetInitialStateNotice}
-              setResetInitialStateText={setResetInitialStateText}
-              setDeveloperModeEnabled={setDeveloperModeEnabled}
-              onCheckDesktopResources={() => void checkDesktopResources()}
-              onExportLogs={() => void exportLogs()}
-              onClearLogs={() => void clearLogs()}
-              onOpenDesktopDevtools={() => void openDesktopDevtools()}
-              onResetInitialState={() => void resetInitialState()}
-            />
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeGroup.id}
+                initial={{ opacity: 0, x: 18, filter: "blur(6px)" }}
+                animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
+                exit={{ opacity: 0, x: -18, filter: "blur(6px)" }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                ref={pageScrollRef}
+                onScroll={handleSettingsScroll}
+                className="h-full min-h-0 overflow-y-auto px-12 pb-32 pt-12 scrollbar-thin"
+              >
+                <div className="mx-auto flex w-full max-w-4xl flex-col gap-12">
+                  <div className="rounded-[22px] border border-border bg-surface-panel/65 px-5 py-4 shadow-sm">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand">
+                        <activeGroup.icon className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[18px] font-bold text-text">{activeGroup.label}</div>
+                        <div className="mt-1 text-[13px] leading-relaxed text-text-muted">{activeGroup.description}</div>
+                      </div>
+                    </div>
+                  </div>
+                  {activeGroup.id === "foundation" ? (
+                    <>
+                      <GeneralSettingsSection
+                        prefs={prefs}
+                        setPref={setPref}
+                        windowMinimumDraft={windowMinimumDraft}
+                        setWindowMinimumDraft={setWindowMinimumDraft}
+                        applyWindowMinimumSizePreset={applyWindowMinimumSizePreset}
+                        commitWindowMinimumSize={commitWindowMinimumSize}
+                      />
+                      <ProjectWorkspaceSettingsSection
+                        makerRootSettings={makerRootSettings}
+                        makerRootDraft={makerRootDraft}
+                        makerRootNotice={makerRootNotice}
+                        setMakerRootDraft={setMakerRootDraft}
+                        onSaveMakerRoot={() => void saveMakerRoot()}
+                      />
+                      <AppearanceSettingsSection
+                        prefs={prefs}
+                        setPref={setPref}
+                        onThemePreferenceChange={onThemePreferenceChange}
+                      />
+                    </>
+                  ) : null}
+                  {activeGroup.id === "resource-generation" ? (
+                    <>
+                      <GenerationDefaultsSettingsSection prefs={prefs} setPref={setPref} />
+                      <CanvasAssetsSettingsSection prefs={prefs} setPref={setPref} />
+                      <TasksNotificationsSettingsSection prefs={prefs} setPref={setPref} />
+                    </>
+                  ) : null}
+                  {activeGroup.id === "game-development" ? (
+                    <>
+                      <GameDevelopmentSettingsSection prefs={prefs} setPref={setPref} />
+                      <ModelIntegrationSettingsSection project={project} />
+                      <RuntimeSettingsSection
+                        prefs={prefs}
+                        setPref={setPref}
+                        runtime={runtime}
+                        busy={busy}
+                        onStartRuntime={onStartRuntime}
+                        onStopRuntime={onStopRuntime}
+                        onRefreshTools={onRefreshTools}
+                        onDeveloperUnlock={() => setDeveloperOptionsUnlocked(true)}
+                      />
+                    </>
+                  ) : null}
+                  {activeGroup.id === "system" ? (
+                    <>
+                      <SoftwareUpdateSettingsSection updateState={updateState} />
+                      <ShortcutsSettingsSection commands={commands} />
+                      <AdvancedDeveloperSettingsSection
+                        prefs={prefs}
+                        setPref={setPref}
+                        developerOptionsUnlocked={developerOptionsUnlocked}
+                        developerMode={developerMode}
+                        developerLogCount={developerLogCount}
+                        diagnosticExportState={diagnosticExportState}
+                        resetInitialStateText={resetInitialStateText}
+                        resetInitialStateNotice={resetInitialStateNotice}
+                        setResetInitialStateText={setResetInitialStateText}
+                        setDeveloperModeEnabled={setDeveloperModeEnabled}
+                        onCheckDesktopResources={() => void checkDesktopResources()}
+                        onExportLogs={() => void exportLogs()}
+                        onClearLogs={() => void clearLogs()}
+                        onOpenDesktopDevtools={() => void openDesktopDevtools()}
+                        onResetInitialState={() => void resetInitialState()}
+                      />
+                    </>
+                  ) : null}
+                </div>
+              </motion.div>
+            </AnimatePresence>
           </div>
         </div>
       </div>

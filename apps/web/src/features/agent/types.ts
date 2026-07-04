@@ -3,6 +3,7 @@ import type {
   AgentActionKind,
   AgentContextSnapshot,
   AgentContextSnapshotRecord,
+  AgentMessageAttachmentInput,
   AgentMessageIndex,
   AgentMessagePage,
   AgentMessageRecord,
@@ -58,12 +59,13 @@ export type AgentWorkspaceActions = {
   refreshWorkspace: (sessionId?: string) => Promise<void>;
   loadSession: (sessionId: string, withSpinner?: boolean) => Promise<void>;
   loadEarlierMessages: () => Promise<void>;
+  loadLaterMessages: () => Promise<void>;
   jumpToMessage: (messageId: string) => Promise<void>;
   jumpToTurn: (turnIndex: number) => Promise<void>;
   createSession: () => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
   archiveSession: (sessionId?: string) => Promise<void>;
-  sendMessage: (contentOverride?: string) => Promise<void>;
+  sendMessage: (contentOverride?: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   changeMode: (mode: AgentMode) => Promise<void>;
   decideActionPreview: (previewId: string, decision: "approved" | "rejected") => Promise<void>;
   createActionPreview: (input: { actionKind: AgentActionKind; projectId?: string; args?: Record<string, unknown> }) => Promise<void>;

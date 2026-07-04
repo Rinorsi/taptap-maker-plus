@@ -15,12 +15,16 @@ import {
   saveAgentContextSnapshot,
   updateAgentSession
 } from "./sessionRepository.js";
+import fs from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { createAgentSessionActionPreview, executeAgentSessionActionPreview, type AgentActionKind } from "./actionExecutor.js";
 import { buildAgentContext, type BuildAgentContextInput } from "./contextBuilder.js";
 import { compressAgentContext } from "./contextCompressor.js";
 import { getAgentRuntimeStatus } from "./agentRuntimeStatus.js";
 import { runAgentRuntime } from "./agentRuntimeBridge.js";
-import type { AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
+import { config } from "../lib/config.js";
+import type { AgentMessageAttachmentInput, AgentMessageAttachmentKind, AgentMessageAttachmentRecord, AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
 
 
 function formatRuntimeFailureMessage(error: unknown) {
@@ -50,6 +54,80 @@ function toCompatPiStatus(connected: boolean) {
     sdkPreferred: false,
     rpcFallbackAvailable: true
   };
+}
+
+const MAX_AGENT_ATTACHMENTS_PER_MESSAGE = 8;
+const MAX_AGENT_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+const MAX_AGENT_ATTACHMENT_TEXT_PREVIEW_CHARS = 4000;
+
+function attachmentKind(mimeType: string, fileName: string): AgentMessageAttachmentKind {
+  const normalizedMimeType = mimeType.toLowerCase();
+  const extension = path.extname(fileName).toLowerCase();
+  if (normalizedMimeType.startsWith("image/")) return "image";
+  if (
+    normalizedMimeType.startsWith("text/") ||
+    ["application/json", "application/javascript", "application/xml"].includes(normalizedMimeType) ||
+    [".txt", ".md", ".markdown", ".json", ".log", ".csv", ".xml", ".yaml", ".yml", ".lua", ".js", ".ts", ".tsx", ".jsx", ".css", ".html"].includes(extension)
+  ) return "text";
+  return "file";
+}
+
+function sanitizeAttachmentFileName(fileName: string) {
+  return path.basename(fileName).replace(/[<>:"/\\|?*\x00-\x1F]/g, "_").trim().slice(0, 160) || "attachment";
+}
+
+function decodeAttachmentDataUrl(dataUrl: string) {
+  const match = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(dataUrl);
+  if (!match) throw new Error("附件 dataUrl 格式无效。");
+  const encoded = match[3] ?? "";
+  if (match[2]) return Buffer.from(encoded, "base64");
+  return Buffer.from(decodeURIComponent(encoded), "utf8");
+}
+
+function buildAttachmentTextPreview(kind: AgentMessageAttachmentKind, buffer: Buffer) {
+  if (kind !== "text") return {};
+  const text = buffer.toString("utf8").replace(/\u0000/g, "").trim();
+  if (!text) return {};
+  return {
+    textPreview: text.slice(0, MAX_AGENT_ATTACHMENT_TEXT_PREVIEW_CHARS),
+    textTruncated: text.length > MAX_AGENT_ATTACHMENT_TEXT_PREVIEW_CHARS
+  };
+}
+
+function saveAgentMessageAttachments(sessionId: string, attachments?: AgentMessageAttachmentInput[]): AgentMessageAttachmentRecord[] {
+  if (!attachments?.length) return [];
+  if (attachments.length > MAX_AGENT_ATTACHMENTS_PER_MESSAGE) {
+    throw new Error(`单条消息最多支持 ${MAX_AGENT_ATTACHMENTS_PER_MESSAGE} 个附件。`);
+  }
+  const now = new Date().toISOString();
+  const sessionDir = path.join(config.dataDir, "agent-attachments", sessionId);
+  fs.mkdirSync(sessionDir, { recursive: true });
+  return attachments.map((attachment) => {
+    const fileName = sanitizeAttachmentFileName(attachment.fileName);
+    const mimeType = attachment.mimeType.trim() || "application/octet-stream";
+    const buffer = decodeAttachmentDataUrl(attachment.dataUrl);
+    if (buffer.byteLength > MAX_AGENT_ATTACHMENT_BYTES) {
+      throw new Error(`附件 ${fileName} 超过 ${Math.floor(MAX_AGENT_ATTACHMENT_BYTES / 1024 / 1024)} MB 限制。`);
+    }
+    if (attachment.sizeBytes > MAX_AGENT_ATTACHMENT_BYTES) {
+      throw new Error(`附件 ${fileName} 超过 ${Math.floor(MAX_AGENT_ATTACHMENT_BYTES / 1024 / 1024)} MB 限制。`);
+    }
+    const id = randomUUID();
+    const diskName = `${id}-${fileName}`;
+    const kind = attachmentKind(mimeType, fileName);
+    const textPreview = buildAttachmentTextPreview(kind, buffer);
+    fs.writeFileSync(path.join(sessionDir, diskName), buffer);
+    return {
+      id,
+      fileName,
+      mimeType,
+      sizeBytes: buffer.byteLength,
+      kind,
+      url: `/api/agent/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(diskName)}`,
+      ...textPreview,
+      createdAt: now
+    };
+  });
 }
 
 export async function getAgentControlSurface() {
@@ -206,6 +284,7 @@ export async function appendUserAgentMessage(input: {
   content: string;
   projectId?: string;
   page?: AgentPageState;
+  attachments?: AgentMessageAttachmentInput[];
   contextInput?: BuildAgentContextInput;
 }): Promise<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string } | undefined> {
   const session = getAgentSession(input.sessionId);
@@ -220,6 +299,7 @@ export async function appendUserAgentMessage(input: {
     projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
     snapshot
   });
+  const attachments = saveAgentMessageAttachments(session.id, input.attachments);
   const userMessage = addAgentMessage({
     sessionId: session.id,
     role: "user",
@@ -228,7 +308,8 @@ export async function appendUserAgentMessage(input: {
     metadata: {
       mode: session.mode,
       projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
-      counts: snapshot.counts
+      counts: snapshot.counts,
+      attachments
     }
   });
   const runtimeMessages = listAgentMessages(session.id);

@@ -182,7 +182,7 @@ export async function testOpenAiCompatibleFirstByte(): Promise<AgentFirstByteTes
   }
 }
 
-function buildSystemPrompt(input: {
+export function buildAgentRuntimeSystemPrompt(input: {
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
@@ -200,18 +200,37 @@ function buildSystemPrompt(input: {
   return parts.join("\n\n");
 }
 
-function buildMessages(input: {
+export function buildAgentRuntimeMessages(input: {
   context: AgentContextSnapshot;
   instruction: AgentProjectInstruction;
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
 }): ChatMessage[] {
-  const result: ChatMessage[] = [{ role: "system", content: buildSystemPrompt(input) }];
+  const result: ChatMessage[] = [{ role: "system", content: buildAgentRuntimeSystemPrompt(input) }];
   const recent = input.messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-12);
   for (const message of recent) {
-    result.push({ role: message.role, content: message.content });
+    result.push({ role: message.role, content: formatAgentRuntimeMessageContent(message) });
   }
   return result;
+}
+
+function formatAgentRuntimeMessageContent(message: AgentMessageRecord) {
+  const attachments = Array.isArray(message.metadata.attachments) ? message.metadata.attachments : [];
+  if (!attachments.length) return message.content;
+  const attachmentLines = attachments.map((attachment, index) => {
+    if (!attachment || typeof attachment !== "object") return undefined;
+    const item = attachment as Record<string, unknown>;
+    const fileName = typeof item.fileName === "string" ? item.fileName : "";
+    const mimeType = typeof item.mimeType === "string" ? item.mimeType : "";
+    const sizeBytes = typeof item.sizeBytes === "number" ? item.sizeBytes : 0;
+    const kind = typeof item.kind === "string" ? item.kind : "file";
+    const url = typeof item.url === "string" ? item.url : "";
+    const textPreview = typeof item.textPreview === "string" && item.textPreview.trim() ? item.textPreview.trim() : "";
+    const textTruncated = item.textTruncated === true;
+    return `${index + 1}. ${fileName || "未命名附件"} · ${kind} · ${mimeType || "application/octet-stream"} · ${sizeBytes} bytes${url ? ` · ${url}` : ""}${textPreview ? `\n   文本预览${textTruncated ? "（已截断）" : ""}：\n${textPreview}` : ""}`;
+  }).filter((line): line is string => Boolean(line));
+  if (!attachmentLines.length) return message.content;
+  return `${message.content}\n\n[用户随消息附加了文件]\n${attachmentLines.join("\n")}`;
 }
 
 function buildResponsesInput(input: {
@@ -220,7 +239,7 @@ function buildResponsesInput(input: {
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
 }) {
-  return buildMessages(input).map((message) => ({
+  return buildAgentRuntimeMessages(input).map((message) => ({
     role: message.role,
     content: message.content
   }));
@@ -289,7 +308,7 @@ export async function runOpenAiCompatibleChat(input: {
     } : {
       model: cfg.modelId,
       stream: false,
-      messages: buildMessages(input),
+      messages: buildAgentRuntimeMessages(input),
       temperature: 0.2
     })
   }, REQUEST_TIMEOUT_MS);

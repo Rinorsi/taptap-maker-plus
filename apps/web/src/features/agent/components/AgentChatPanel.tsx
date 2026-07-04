@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AgentActionPreviewRecord, AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
+import type { AgentActionPreviewRecord, AgentMessageAttachmentInput, AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
 import type { AgentWorkspaceTab } from "../types";
 import { AssistantUiChatSurface } from "./AssistantUiChatSurface";
 import { AgentDebugConversationGallery } from "./AgentDebugConversationGallery";
@@ -22,6 +22,7 @@ export function AgentChatPanel({
   onSynced,
   onSendMessage,
   onLoadEarlierMessages,
+  onLoadLaterMessages,
   onJumpToMessage,
   pendingPreviewCount,
   activeRunCount,
@@ -41,8 +42,9 @@ export function AgentChatPanel({
   onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void;
   onExecuteActionPreview: (previewId: string) => void;
   onSynced: () => void;
-  onSendMessage: (content: string) => Promise<void>;
+  onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onLoadEarlierMessages: () => Promise<void>;
+  onLoadLaterMessages: () => Promise<void>;
   onJumpToMessage: (messageId: string) => Promise<void>;
   pendingPreviewCount: number;
   activeRunCount: number;
@@ -83,6 +85,7 @@ export function AgentChatPanel({
           onSynced={onSynced}
           onSendMessage={onSendMessage}
           onLoadEarlierMessages={onLoadEarlierMessages}
+          onLoadLaterMessages={onLoadLaterMessages}
           onJumpToMessage={onJumpToMessage}
           activeRunCount={activeRunCount}
           pendingPreviewCount={pendingPreviewCount}

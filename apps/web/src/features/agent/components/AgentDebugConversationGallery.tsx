@@ -43,6 +43,12 @@ import { AgentProcessTimeline, type AgentTimelineEvent } from "./AgentProcessTim
 import { AgentRuntimeStatusParts } from "./AgentRuntimeStatusParts";
 import { buildAgentRuntimeParts } from "./agentRuntimeParts";
 import type { AgentMessageRecord } from "../api";
+import {
+  UserBubble as SharedUserBubble,
+  AssistantMessage as SharedAssistantMessage,
+  PendingAssistantMessage as SharedPendingAssistantMessage,
+  RuntimeErrorCard as SharedRuntimeErrorCard,
+} from "./AgentChatUiComponents";
 
 type TranscriptItem = {
   id: string;
@@ -542,45 +548,47 @@ function Avatar({ event }: { event?: boolean }) {
 
 function UserBubble({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-col items-end group">
-      <div className="w-fit max-w-[800px] whitespace-pre-wrap break-words rounded-[18px] rounded-tr-sm border border-black/10 bg-[#eef1f5] px-4 py-2.5 text-[15px] leading-relaxed text-[#1f2328] text-left shadow-sm dark:border-white/10 dark:bg-[#2b2d33] dark:text-[#f4f6fb] dark:shadow-[0_10px_28px_rgba(0,0,0,0.22)]">{children}</div>
-      <div className="mt-2 flex min-h-7 items-center gap-2 text-[11px] text-agent-subtle opacity-0 transition group-hover:opacity-100 justify-end">
-        <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><Copy className="h-3 w-3" />复制</button>
-        <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><Wrench className="h-3 w-3" />编辑</button>
-      </div>
-    </div>
+    <SharedUserBubble
+      className="flex flex-col items-end w-full group"
+      actionBar={
+        <div className="mt-2 flex min-h-7 items-center gap-2 text-[11px] text-agent-subtle opacity-0 transition group-hover:opacity-100 justify-end">
+          <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><Copy className="h-3 w-3" />复制</button>
+          <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><Wrench className="h-3 w-3" />编辑</button>
+        </div>
+      }
+    >
+      {children}
+    </SharedUserBubble>
   );
 }
 
 function AssistantMessage({ children }: { children: ReactNode }) {
   return (
-    <div className="w-full max-w-[760px] group flex flex-col items-start pt-1">
-      <div className="text-[15px] leading-relaxed text-[#1f2328] dark:text-[#e4e7ee] w-full">{children}</div>
-      <div className="mt-2 flex min-h-7 items-center gap-2 text-[11px] text-agent-subtle opacity-0 transition group-hover:opacity-100 justify-start">
+    <SharedAssistantMessage
+      modelInfo={
         <div className="flex items-center gap-1.5 text-[#656d76] dark:text-[#8a94a6] mr-1">
           <span>gpt-5.4</span><span className="text-black/20 dark:text-white/20">|</span><span>思考: high</span>
         </div>
-        <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><Copy className="h-3 w-3" />复制</button>
-        <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><RefreshCcw className="h-3 w-3" />重试</button>
-      </div>
-    </div>
+      }
+      actionBar={
+        <>
+          <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><Copy className="h-3 w-3" />复制</button>
+          <button type="button" className="flex items-center gap-1 rounded-full px-2 py-1 transition-colors hover:bg-black/5 hover:text-agent-text dark:hover:bg-white/5"><RefreshCcw className="h-3 w-3" />重试</button>
+        </>
+      }
+      footerClassName="text-[11px] text-agent-subtle opacity-0 transition group-hover:opacity-100 justify-start"
+    >
+      {children}
+    </SharedAssistantMessage>
   );
 }
 
 function PendingAssistantMessage() {
   return (
-    <div className="flex w-full flex-col gap-1.5 py-1">
-      <div className="flex items-center gap-2 text-[12px] text-[#656d76] dark:text-[#8a94a6]">
-        <span className="flex items-center gap-1.5 rounded-full bg-black/5 px-2 py-0.5 font-medium dark:bg-white/10">
-          <Settings className="h-3 w-3" /> gpt-5.5
-        </span>
-        <span>•</span>
-        <span className="flex items-center gap-1.5">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00a99a] dark:text-[#00c5b5]" />
-          嗒啦啦正在飞速运转小脑瓜...
-        </span>
-      </div>
-    </div>
+    <SharedPendingAssistantMessage
+      modelName="gpt-5.5"
+      stage="嗒啦啦正在飞速运转小脑瓜..."
+    />
   );
 }
 
@@ -967,35 +975,15 @@ function OptimisticSessionState() {
 
 function ErrorBlock({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
   return (
-    <div className="w-full max-w-[760px] overflow-hidden rounded-xl border border-rose-200 bg-[#fff5f5] dark:border-rose-900/50 dark:bg-[#2c1518] my-2">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-rose-600 dark:text-rose-400">
-            <AlertTriangle className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-rose-900 dark:text-rose-200 break-words">运行失败：codex exec timed out after 180000ms</div>
-            <div className="text-[12px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">发生于 Tool 执行阶段</div>
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 self-end sm:self-auto">
-          <button type="button" onClick={onToggle} className="rounded-md px-3 py-1.5 text-[12px] font-medium text-rose-700 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-900/50 transition-colors">
-            {expanded ? "收起日志" : "查看日志"}
-          </button>
-          <button type="button" className="flex items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-[12px] font-medium text-rose-700 shadow-sm border border-rose-200 hover:bg-rose-50 dark:bg-[#3b1c21] dark:border-rose-800 dark:text-rose-300 dark:hover:bg-[#4a2329] transition-colors">
-            <RefreshCcw className="h-3.5 w-3.5" />
-            重试
-          </button>
-        </div>
-      </div>
-      {expanded ? (
-        <div className="border-t border-rose-200 bg-[#fdf5f5] p-4 dark:border-rose-900/50 dark:bg-black/40">
-          <pre className="max-h-[200px] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-5 text-rose-800 dark:text-rose-300 custom-scrollbar">
-            {`报错了报错了: 终端指令去吃宵夜超时未归\n  at runTool (agent.ts:145:11)\n  at execute (runtime.ts:88:23)\n控制台最后喊了句:\n  正在翻箱倒柜...\n  努力编译中...\n最后它啥也没说就挂了:\n  未收到最后的心跳包`}
-          </pre>
-        </div>
-      ) : null}
-    </div>
+    <SharedRuntimeErrorCard
+      summary="运行失败：codex exec timed out after 180000ms"
+      stageText="发生于 Tool 执行阶段"
+      detail={`报错了报错了: 终端指令去吃宵夜超时未归\n  at runTool (agent.ts:145:11)\n  at execute (runtime.ts:88:23)\n控制台最后喊了句:\n  正在翻箱倒柜...\n  努力编译中...\n最后它啥也没说就挂了:\n  未收到最后的心跳包`}
+      expanded={expanded}
+      onToggleExpanded={onToggle}
+      onRetry={() => {}}
+      iconType="warning"
+    />
   );
 }
 

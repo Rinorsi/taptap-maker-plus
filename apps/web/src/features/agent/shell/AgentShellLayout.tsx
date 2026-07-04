@@ -16,6 +16,7 @@ import type {
   AgentActionKind,
   AgentActionPreviewRecord,
   AgentContextSnapshot,
+  AgentMessageAttachmentInput,
   AgentMessageIndex,
   AgentMessagePage,
   AgentMessageRecord,
@@ -172,6 +173,7 @@ export function AgentShellLayout({
   onExecuteActionPreview,
   onSynced,
   onLoadEarlierMessages,
+  onLoadLaterMessages,
   onJumpToMessage,
 }: {
   sessionRailCollapsed: boolean;
@@ -198,7 +200,7 @@ export function AgentShellLayout({
   error: string;
   onToggleSessionRail: () => void;
   onNewSession: () => void;
-  onSendMessage: (content: string) => Promise<void>;
+  onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onSelectSession: (sessionId: string) => void;
   onRenameSession: (sessionId: string, title: string) => Promise<void> | void;
   onArchiveSession: (sessionId?: string) => Promise<void> | void;
@@ -214,6 +216,7 @@ export function AgentShellLayout({
   onExecuteActionPreview: (previewId: string) => void;
   onSynced: () => void;
   onLoadEarlierMessages: () => Promise<void>;
+  onLoadLaterMessages: () => Promise<void>;
   onJumpToMessage: (messageId: string) => Promise<void>;
 }) {
   const [sessionsOpen, setSessionsOpen] = useState(false);
@@ -362,6 +365,7 @@ export function AgentShellLayout({
               onSynced={onSynced}
               onSendMessage={onSendMessage}
               onLoadEarlierMessages={onLoadEarlierMessages}
+              onLoadLaterMessages={onLoadLaterMessages}
               onJumpToMessage={onJumpToMessage}
               pendingPreviewCount={pendingPreviewCount}
               activeRunCount={sending ? 1 : 0}
@@ -438,6 +442,7 @@ export function AgentShellLayout({
                 onSynced={onSynced}
                 onSendMessage={onSendMessage}
                 onLoadEarlierMessages={onLoadEarlierMessages}
+                onLoadLaterMessages={onLoadLaterMessages}
                 onJumpToMessage={onJumpToMessage}
                 pendingPreviewCount={pendingPreviewCount}
                 activeRunCount={sending ? 1 : 0}

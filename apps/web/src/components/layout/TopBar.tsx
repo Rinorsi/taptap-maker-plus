@@ -157,20 +157,24 @@ export function TopBar({ project, runtime, notice, toolCount, theme, projects = 
         onPointerCancel={clearTitlebarPointer}
         onDoubleClick={handleTitlebarDoubleClick}
       >
-        <div className="flex items-center rounded-[10px] border border-border-soft bg-surface-panel/90 p-1 shadow-[0_8px_24px_rgba(6,10,38,0.06)]" data-no-window-drag>
+        <div className="flex items-center gap-2" data-no-window-drag>
+          <img src="/files.png" alt="TapTap Maker Plus" className="h-8 w-8 rounded-[9px] object-contain shadow-sm" />
+          <div className="flex items-center rounded-[10px] border border-border-soft bg-surface-panel/90 p-1 shadow-[0_8px_24px_rgba(6,10,38,0.06)]">
           <button
             type="button"
-            className="flex h-7 items-center gap-1.5 rounded-[7px] px-3 text-[12px] font-medium text-text-muted transition-colors hover:bg-surface-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+            className="flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium text-text-muted transition-colors hover:bg-surface-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
             onClick={onToggleAgent}
             title="切换到资源生成"
             aria-label="切换到资源生成"
           >
-            资源生成
+            <Boxes className="h-3.5 w-3.5" />
+            生成
           </button>
-          <div className="flex h-7 items-center gap-1.5 rounded-[7px] border border-brand/20 bg-brand/10 px-3 text-[12px] font-semibold text-text shadow-[0_0_0_1px_rgba(0,217,197,0.08),0_8px_18px_rgba(0,217,197,0.10)]">
-            <img src="/files.png" alt="" className="h-4 w-4 rounded-[3px] object-contain" />
-            <span>游戏开发</span>
+          <div className="flex h-7 items-center gap-1.5 rounded-[7px] border border-brand/20 bg-brand/10 px-2.5 text-[12px] font-semibold text-text shadow-[0_0_0_1px_rgba(0,217,197,0.08),0_8px_18px_rgba(0,217,197,0.10)]">
+            <Wrench className="h-3.5 w-3.5" />
+            <span>开发</span>
             <PreviewInstanceDot active={gamePreviewInstanceActive} muted={gamePreviewInstanceMuted} />
+          </div>
           </div>
         </div>
         <div className="ml-auto flex items-center gap-4 px-4" data-no-window-drag>
@@ -235,21 +239,25 @@ export function TopBar({ project, runtime, notice, toolCount, theme, projects = 
       onDoubleClick={handleTitlebarDoubleClick}
     >
       <div className="flex items-center min-w-0 shrink-0 w-[520px] pl-1 gap-3">
-        <div className="mr-2 flex items-center rounded-[10px] border border-border-soft bg-surface-panel/90 p-1 shadow-[0_8px_24px_rgba(6,10,38,0.06)]" data-no-window-drag>
-          <div className="flex h-7 items-center gap-1.5 rounded-[7px] border border-brand/20 bg-brand/10 px-3 text-[12px] font-semibold text-text shadow-[0_0_0_1px_rgba(0,217,197,0.08),0_8px_18px_rgba(0,217,197,0.10)]">
-            资源生成
+        <div className="mr-2 flex items-center gap-2" data-no-window-drag>
+          <img src="/files.png" alt="TapTap Maker Plus" className="h-8 w-8 rounded-[9px] object-contain shadow-sm" />
+          <div className="flex items-center rounded-[10px] border border-border-soft bg-surface-panel/90 p-1 shadow-[0_8px_24px_rgba(6,10,38,0.06)]">
+          <div className="flex h-7 items-center gap-1.5 rounded-[7px] border border-brand/20 bg-brand/10 px-2.5 text-[12px] font-semibold text-text shadow-[0_0_0_1px_rgba(0,217,197,0.08),0_8px_18px_rgba(0,217,197,0.10)]">
+            <Boxes className="h-3.5 w-3.5" />
+            生成
           </div>
           <button
             type="button"
-            className="flex h-7 items-center gap-1.5 rounded-[7px] px-3 text-[12px] font-medium text-text-muted transition-colors hover:bg-surface-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+            className="flex h-7 items-center gap-1.5 rounded-[7px] px-2.5 text-[12px] font-medium text-text-muted transition-colors hover:bg-surface-muted hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
             onClick={onToggleAgent}
             title={gamePreviewInstanceActive ? `打开游戏开发。活跃实例：运行中；静音：${gamePreviewInstanceMuted ? "是" : "否"}` : "打开游戏开发"}
             aria-label="打开游戏开发"
           >
-            <img src="/files.png" alt="" className="h-4 w-4 rounded-[3px] object-contain opacity-70" />
-            <span>游戏开发</span>
+            <Wrench className="h-3.5 w-3.5" />
+            <span>开发</span>
             <PreviewInstanceDot active={gamePreviewInstanceActive} muted={gamePreviewInstanceMuted} />
           </button>
+          </div>
         </div>
         <div className="min-w-0">{appMenu}</div>
       </div>

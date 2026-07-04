@@ -16,12 +16,14 @@ import {
   type AgentRuntimeSettings,
   type AgentRuntimeStatus
 } from "../../agent/api";
+import type { AgentRuntimeProvider } from "../../agent/contracts";
 import { SectionHeader } from "../settingsUi";
 
 type AgentApiPreset = {
   id: string;
   label: string;
   description: string;
+  provider: AgentRuntimeProvider;
   baseUrl: string;
   apiProtocol: AgentRuntimeApiProtocol;
 };
@@ -31,13 +33,23 @@ const API_PRESETS: AgentApiPreset[] = [
     id: "openai-responses",
     label: "OpenAI Responses",
     description: "原生 Responses API，路径预览为 /v1/responses。",
+    provider: "openai-compatible",
     baseUrl: "https://api.openai.com/v1",
     apiProtocol: "responses"
+  },
+  {
+    id: "anthropic-messages",
+    label: "Anthropic Claude",
+    description: "Anthropic Messages API，路径预览为 /v1/messages，模型列表来自 /v1/models。",
+    provider: "anthropic",
+    baseUrl: "https://api.anthropic.com/v1",
+    apiProtocol: "chat-completions"
   },
   {
     id: "deepseek-chat",
     label: "DeepSeek Chat",
     description: "Chat Completions 兼容端点，路径预览为 /v1/chat/completions。",
+    provider: "openai-compatible",
     baseUrl: "https://api.deepseek.com/v1",
     apiProtocol: "chat-completions"
   },
@@ -45,6 +57,7 @@ const API_PRESETS: AgentApiPreset[] = [
     id: "dashscope-chat",
     label: "Qwen / DashScope",
     description: "阿里云百炼 OpenAI-compatible endpoint。",
+    provider: "openai-compatible",
     baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
     apiProtocol: "chat-completions"
   },
@@ -52,6 +65,7 @@ const API_PRESETS: AgentApiPreset[] = [
     id: "openrouter-chat",
     label: "OpenRouter",
     description: "OpenRouter OpenAI-compatible endpoint。",
+    provider: "openai-compatible",
     baseUrl: "https://openrouter.ai/api/v1",
     apiProtocol: "chat-completions"
   },
@@ -59,6 +73,7 @@ const API_PRESETS: AgentApiPreset[] = [
     id: "siliconflow-chat",
     label: "SiliconFlow",
     description: "硅基流动 OpenAI-compatible endpoint。",
+    provider: "openai-compatible",
     baseUrl: "https://api.siliconflow.cn/v1",
     apiProtocol: "chat-completions"
   },
@@ -66,6 +81,7 @@ const API_PRESETS: AgentApiPreset[] = [
     id: "local-chat",
     label: "本地 OpenAI-compatible",
     description: "LM Studio / Ollama / 自部署网关。",
+    provider: "openai-compatible",
     baseUrl: "http://127.0.0.1:1234/v1",
     apiProtocol: "chat-completions"
   }
@@ -75,18 +91,13 @@ function normalizeBaseUrl(baseUrl: string) {
   return baseUrl.trim().replace(/\/+$/, "").replace(/\/chat\/completions$/, "").replace(/\/responses$/, "");
 }
 
-function endpointPreview(baseUrl: string, apiProtocol: AgentRuntimeApiProtocol) {
-  const normalized = normalizeBaseUrl(baseUrl);
-  if (!normalized) return apiProtocol === "responses" ? "/responses" : "/chat/completions";
-  return `${normalized}${apiProtocol === "responses" ? "/responses" : "/chat/completions"}`;
-}
-
 export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary }) {
   const [runtimeSettings, setRuntimeSettings] = useState<AgentRuntimeSettings>();
   const [runtimeStatus, setRuntimeStatus] = useState<AgentRuntimeStatus>();
   const [baseUrl, setBaseUrl] = useState("");
   const [modelId, setModelId] = useState("");
   const [apiProtocol, setApiProtocol] = useState<AgentRuntimeApiProtocol>("responses");
+  const [provider, setProvider] = useState<AgentRuntimeProvider>("openai-compatible");
   const [apiKey, setApiKey] = useState("");
   const [runtimeNotice, setRuntimeNotice] = useState("");
   const [runtimeBusy, setRuntimeBusy] = useState(false);
@@ -99,8 +110,8 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
 
   const selectedPresetId = useMemo(() => {
     const normalized = normalizeBaseUrl(baseUrl);
-    return API_PRESETS.find((preset) => normalizeBaseUrl(preset.baseUrl) === normalized && preset.apiProtocol === apiProtocol)?.id ?? "custom";
-  }, [apiProtocol, baseUrl]);
+    return API_PRESETS.find((preset) => preset.provider === provider && normalizeBaseUrl(preset.baseUrl) === normalized && preset.apiProtocol === apiProtocol)?.id ?? "custom";
+  }, [apiProtocol, baseUrl, provider]);
 
   const activePresetLabel = useMemo(() => {
     if (selectedPresetId === "custom") return "自定义 API 连接";
@@ -120,6 +131,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
       setBaseUrl(settings.baseUrl);
       setModelId(settings.modelId);
       setApiProtocol(settings.apiProtocol);
+      setProvider(settings.provider);
     } catch (error) {
       setRuntimeNotice(error instanceof Error ? error.message : String(error));
     } finally {
@@ -132,7 +144,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
     setRuntimeNotice("");
     try {
       const result = await saveAgentRuntimeSettings({
-        provider: runtimeSettings?.provider ?? "openai-compatible",
+        provider,
         apiProtocol,
         baseUrl,
         modelId,
@@ -157,7 +169,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
     setRuntimeNotice("");
     try {
       await saveAgentRuntimeSettings({
-        provider: runtimeSettings?.provider ?? "openai-compatible",
+        provider,
         apiProtocol,
         baseUrl,
         modelId,
@@ -180,7 +192,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
     setRuntimeNotice("");
     try {
       await saveAgentRuntimeSettings({
-        provider: runtimeSettings?.provider ?? "openai-compatible",
+        provider,
         apiProtocol,
         baseUrl,
         modelId,
@@ -220,6 +232,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
     if (!preset) return;
     setBaseUrl(preset.baseUrl);
     setApiProtocol(preset.apiProtocol);
+    setProvider(preset.provider);
   }
 
   const isConnected = firstByte?.ok || runtimeStatus?.openaiCompatible.configured;
@@ -227,6 +240,9 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
     ? 'bg-green-500/10 text-green-500' 
     : (runtimeStatus?.openaiCompatible.configured ? 'bg-blue-500/10 text-blue-500' : 'bg-red-500/10 text-red-500');
   const connectionBadgeText = firstByte?.ok ? "已连接" : (runtimeStatus?.openaiCompatible.configured ? "已配置" : "未配置");
+  const endpointKindLabel = provider === "anthropic" ? "Anthropic Messages" : (apiProtocol === 'responses' ? 'Responses' : 'Chat');
+  const endpointPlaceholder = provider === "anthropic" ? "https://api.anthropic.com/v1" : "https://api.example.com/v1";
+  const apiKeyPlaceholder = runtimeStatus?.openaiCompatible.apiKeyConfigured ? "已配置，留空不修改" : (provider === "anthropic" ? "sk-ant-..." : "sk-...");
 
   return (
     <div className="flex flex-col gap-6">
@@ -234,7 +250,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
         title="AI 模型接入"
         icon={<Bot />}
         badge={runtimeStatus?.openaiCompatible.configured ? "可用" : "需配置"}
-        description="配置第三方 OpenAI-compatible API，支持 /v1/responses 与 /v1/chat/completions。"
+        description="配置 OpenAI-compatible 或 Anthropic API，支持模型列表获取与首字节测试。"
       />
 
       {/* API Connection Split-Pane Card */}
@@ -271,7 +287,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
           <div className="mt-6 grid grid-cols-2 gap-3">
             <div className="rounded-lg bg-surface-app/80 p-3 shadow-sm border border-white/5">
               <div className="text-[10px] font-medium text-text-subtle">当前协议</div>
-              <div className="mt-1 truncate text-[12px] font-semibold text-text">{apiProtocol === 'responses' ? 'Responses' : 'Chat'}</div>
+              <div className="mt-1 truncate text-[12px] font-semibold text-text">{endpointKindLabel}</div>
             </div>
             <div className="rounded-lg bg-surface-app/80 p-3 shadow-sm border border-white/5">
               <div className="text-[10px] font-medium text-text-subtle">AGENTS.md</div>
@@ -338,22 +354,25 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
           
           {/* Protocol Row */}
           <div className="flex items-center justify-between border-b border-border-soft py-4">
-            <div className="flex flex-col pr-4 min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col pr-4">
               <span className="text-[13px] font-medium text-text">API 标准协议</span>
+              {provider === "anthropic" ? <span className="mt-1 text-[11px] text-text-muted">Anthropic Messages API。</span> : null}
             </div>
             <div className="shrink-0">
               <div className="flex max-w-full bg-surface-app/50 p-1 rounded-lg border border-border-soft shadow-inner">
                 <button 
+                  disabled={provider === "anthropic"}
                   onClick={() => setApiProtocol('responses')}
-                  className={`relative whitespace-nowrap px-4 py-1.5 text-center text-[12px] font-medium transition-all duration-200 rounded-md outline-none ${apiProtocol === 'responses' ? 'text-brand shadow-[0_1px_3px_rgba(0,0,0,0.1)] bg-surface-panel border border-border-soft' : 'text-text-subtle hover:text-text hover:bg-surface-muted/50 border border-transparent'}`}
+                  className={`relative whitespace-nowrap px-4 py-1.5 text-center text-[12px] font-medium transition-all duration-200 rounded-md outline-none disabled:cursor-not-allowed disabled:opacity-45 ${apiProtocol === 'responses' && provider !== "anthropic" ? 'text-brand shadow-[0_1px_3px_rgba(0,0,0,0.1)] bg-surface-panel border border-border-soft' : 'text-text-subtle hover:text-text hover:bg-surface-muted/50 border border-transparent'}`}
                 >
                   Responses
                 </button>
                 <button 
+                  disabled={provider === "anthropic"}
                   onClick={() => setApiProtocol('chat-completions')}
-                  className={`relative whitespace-nowrap px-4 py-1.5 text-center text-[12px] font-medium transition-all duration-200 rounded-md outline-none ${apiProtocol === 'chat-completions' ? 'text-brand shadow-[0_1px_3px_rgba(0,0,0,0.1)] bg-surface-panel border border-border-soft' : 'text-text-subtle hover:text-text hover:bg-surface-muted/50 border border-transparent'}`}
+                  className={`relative whitespace-nowrap px-4 py-1.5 text-center text-[12px] font-medium transition-all duration-200 rounded-md outline-none disabled:cursor-not-allowed disabled:opacity-45 ${apiProtocol === 'chat-completions' || provider === "anthropic" ? 'text-brand shadow-[0_1px_3px_rgba(0,0,0,0.1)] bg-surface-panel border border-border-soft' : 'text-text-subtle hover:text-text hover:bg-surface-muted/50 border border-transparent'}`}
                 >
-                  Chat
+                  {provider === "anthropic" ? "Messages" : "Chat"}
                 </button>
               </div>
             </div>
@@ -365,7 +384,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
               <span className="text-[13px] font-medium text-text">Base URL</span>
             </div>
             <div className="w-[220px] shrink-0">
-              <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} className="h-8 w-full rounded-md border border-border/50 bg-surface-app px-2.5 font-mono text-[11px] text-text outline-none focus:border-brand transition-colors" spellCheck={false} placeholder="https://api.example.com/v1" />
+              <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} className="h-8 w-full rounded-md border border-border/50 bg-surface-app px-2.5 font-mono text-[11px] text-text outline-none focus:border-brand transition-colors" spellCheck={false} placeholder={endpointPlaceholder} />
             </div>
           </div>
           
@@ -375,7 +394,7 @@ export function AgentRuntimeSettingsCard({ project }: { project?: ProjectSummary
               <span className="text-[13px] font-medium text-text">API Key</span>
             </div>
             <div className="w-[220px] shrink-0">
-              <input value={apiKey} onChange={e => setApiKey(e.target.value)} type="password" className="h-8 w-full rounded-md border border-border/50 bg-surface-app px-2.5 font-mono text-[11px] text-text outline-none focus:border-brand transition-colors" spellCheck={false} placeholder={runtimeStatus?.openaiCompatible.apiKeyConfigured ? "已配置，留空不修改" : "sk-..."} />
+              <input value={apiKey} onChange={e => setApiKey(e.target.value)} type="password" className="h-8 w-full rounded-md border border-border/50 bg-surface-app px-2.5 font-mono text-[11px] text-text outline-none focus:border-brand transition-colors" spellCheck={false} placeholder={apiKeyPlaceholder} />
             </div>
           </div>
 

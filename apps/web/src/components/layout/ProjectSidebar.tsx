@@ -5,7 +5,7 @@ import type { ProjectSummary, TaskRecord } from "../../api";
 import { workbenchRoutes, type WorkbenchModule } from "../../app/routes";
 import { AppContextMenu } from "../../commands";
 import { cn } from "../../lib/utils";
-import { settingsTabs, type SettingsTab } from "../../features/settings/settingsTabs";
+import { settingsTabGroups, settingsTabs, type SettingsTab } from "../../features/settings/settingsTabs";
 import { ProjectIcon } from "./ProjectIcon";
 
 type Props = {
@@ -55,6 +55,7 @@ function normalizeSettingsSearchText(value: string) {
 export function ProjectSidebar({ projects, selectedProjectId, activeModule, activeSettingsTab, collapsed, width, developerMode, announcementUnread = false, gamePreviewInstanceActive = false, gamePreviewInstanceMuted = false, onToggleCollapsed, onClearProject, onSelectModule, onSelectSettingsTab, onExitSettings, onOpenAnnouncement }: Props) {
   const [settingsSearch, setSettingsSearch] = useState("");
   const [disabledPagesOpen, setDisabledPagesOpen] = useState(false);
+  const [openSettingsGroups, setOpenSettingsGroups] = useState<Set<string>>(() => new Set(settingsTabGroups.map((group) => group.id)));
   
   const activeProject = projects.find(p => p.id === selectedProjectId);
 
@@ -74,6 +75,28 @@ export function ProjectSidebar({ projects, selectedProjectId, activeModule, acti
       return searchableText.includes(query);
     });
   }, [settingsSearch]);
+  const visibleSettingsGroups = useMemo(() => {
+    const visibleIds = new Set(visibleSettingsTabs.map((tab) => tab.id));
+    return settingsTabGroups
+      .map((group) => ({
+        group,
+        tabs: group.tabs
+          .flatMap((tabId) => {
+            const tab = settingsTabs.find((entry) => entry.id === tabId);
+            if (!tab || !visibleIds.has(tab.id)) return [];
+            return [tab];
+          }),
+      }))
+      .filter((entry) => entry.tabs.length > 0);
+  }, [visibleSettingsTabs]);
+  const toggleSettingsGroup = (groupId: string) => {
+    setOpenSettingsGroups((current) => {
+      const next = new Set(current);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  };
 
   if (isSettingsMode) {
     return (
@@ -113,41 +136,86 @@ export function ProjectSidebar({ projects, selectedProjectId, activeModule, acti
 
         <div className="flex-1 overflow-y-auto scrollbar-thin">
           <div className={cn("p-3", collapsed ? "px-2" : "px-3")}>
-            <ul className="space-y-1">
-              {visibleSettingsTabs.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeSettingsTab === tab.id;
+            <div className="space-y-3">
+              {visibleSettingsGroups.map(({ group, tabs }) => {
+                const GroupIcon = group.icon;
+                const groupOpen = settingsSearch.trim() ? true : openSettingsGroups.has(group.id);
+                const groupActive = group.tabs.includes(activeSettingsTab);
                 return (
-                  <li key={tab.id}>
-                    <button
-                      type="button"
-                      title={tab.label}
+                  <div key={group.id} className="min-w-0">
+                    <div
                       className={cn(
                         "flex w-full cursor-pointer select-none items-center rounded-lg outline-none transition-colors",
-                        collapsed ? "h-[44px] justify-center p-0" : "justify-start gap-3 px-3 py-[10px] text-left",
-                        active
-                          ? "bg-brand/10 font-semibold text-brand-strong shadow-[inset_3px_0_0_0_var(--brand)]"
-                          : "text-text-muted hover:bg-surface-muted hover:text-text",
+                        collapsed ? "h-[42px] justify-center p-0" : "justify-start text-left",
+                        groupActive
+                          ? "bg-surface-muted text-text"
+                          : "text-text-subtle hover:bg-surface-muted hover:text-text",
                       )}
-                      onClick={() => onSelectSettingsTab(tab.id)}
                     >
-                      <Icon className="h-[20px] w-[20px] shrink-0" strokeWidth={active ? 2.5 : 2} />
-                      {!collapsed ? <span className="min-w-0 flex-1 truncate text-[14px] text-left">{tab.label}</span> : null}
-                      {!collapsed && settingsSearch.trim() ? (
-                        <span className="ml-auto max-w-[92px] truncate text-[10px] font-normal text-text-subtle">
-                          {tab.keywords.find((keyword) =>
-                            normalizeSettingsSearchText(keyword).includes(normalizeSettingsSearchText(settingsSearch)),
-                          ) ?? "相关设置"}
-                        </span>
+                      <button
+                        type="button"
+                        title={group.label}
+                        className={cn(
+                          "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg outline-none",
+                          collapsed ? "h-[42px] justify-center p-0" : "px-2.5 py-2 text-left",
+                        )}
+                        onClick={() => onSelectSettingsTab(tabs[0]?.id ?? activeSettingsTab)}
+                      >
+                        <GroupIcon className="h-[18px] w-[18px] shrink-0" strokeWidth={groupActive ? 2.4 : 2} />
+                        {!collapsed ? <span className="min-w-0 flex-1 truncate text-left text-[12px] font-bold uppercase tracking-wide">{group.label}</span> : null}
+                      </button>
+                      {!collapsed ? (
+                        <button
+                          type="button"
+                          title={groupOpen ? "收起分类" : "展开分类"}
+                          className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-text-subtle transition-colors hover:bg-surface-muted hover:text-text"
+                          onClick={() => toggleSettingsGroup(group.id)}
+                        >
+                          <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", groupOpen ? "rotate-180" : "")} />
+                        </button>
                       ) : null}
-                    </button>
-                  </li>
+                    </div>
+                    {!collapsed && groupOpen ? (
+                      <ul className="mt-1 space-y-1 border-l border-border-soft pl-2 ml-[17px]">
+                        {tabs.map((tab) => {
+                          const Icon = tab.icon;
+                          const active = activeSettingsTab === tab.id;
+                          return (
+                            <li key={tab.id}>
+                              <button
+                                type="button"
+                                title={tab.label}
+                                className={cn(
+                                  "flex w-full cursor-pointer select-none items-center rounded-lg outline-none transition-colors",
+                                  "justify-start gap-2.5 px-2.5 py-2 text-left",
+                                  active
+                                    ? "bg-brand/10 font-semibold text-brand-strong shadow-[inset_3px_0_0_0_var(--brand)]"
+                                    : "text-text-muted hover:bg-surface-muted hover:text-text",
+                                )}
+                                onClick={() => onSelectSettingsTab(tab.id)}
+                              >
+                                <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={active ? 2.5 : 2} />
+                                <span className="min-w-0 flex-1 truncate text-[13px] text-left">{tab.label}</span>
+                                {settingsSearch.trim() ? (
+                                  <span className="ml-auto max-w-[92px] truncate text-[10px] font-normal text-text-subtle">
+                                    {tab.keywords.find((keyword) =>
+                                      normalizeSettingsSearchText(keyword).includes(normalizeSettingsSearchText(settingsSearch)),
+                                    ) ?? "相关设置"}
+                                  </span>
+                                ) : null}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : null}
+                  </div>
                 );
               })}
-              {!visibleSettingsTabs.length ? (
-                <li className="px-3 py-2 text-[12px] text-text-subtle">没有找到相关设置项</li>
+              {!visibleSettingsGroups.length ? (
+                <div className="px-3 py-2 text-[12px] text-text-subtle">没有找到相关设置项</div>
               ) : null}
-            </ul>
+            </div>
           </div>
         </div>
       </motion.aside>

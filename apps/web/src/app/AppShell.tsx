@@ -2,6 +2,7 @@ import { Terminal, FolderSync, Search, Settings, Moon, Sun, PanelLeft, PanelRigh
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { toast } from "sonner";
+import { AgentDebugConversationGallery } from "../features/agent/components/AgentDebugConversationGallery";
 import {
   callTool,
   bindExistingOnboardingProject,
@@ -164,7 +165,22 @@ function isWorkbenchDrag(event: DragEvent) {
   );
 }
 
+function readDebugGalleryEnabled() {
+  return typeof window !== "undefined" && new URLSearchParams(window.location.search).get("agentUiDebug") === "1";
+}
+
 export function AppShell() {
+  const [debugGalleryEnabled, setDebugGalleryEnabled] = useState(readDebugGalleryEnabled);
+
+  useEffect(() => {
+    const syncDebugGalleryEnabled = () => setDebugGalleryEnabled(readDebugGalleryEnabled());
+    window.addEventListener("popstate", syncDebugGalleryEnabled);
+    window.addEventListener("taptap:agent-ui-debug-change", syncDebugGalleryEnabled);
+    return () => {
+      window.removeEventListener("popstate", syncDebugGalleryEnabled);
+      window.removeEventListener("taptap:agent-ui-debug-change", syncDebugGalleryEnabled);
+    };
+  }, []);
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     resolveThemePreference(readStoredPreference("themePreference") as ThemePreference),
   );
@@ -3947,6 +3963,14 @@ export function AppShell() {
         {command.icon && <span className="shrink-0 text-text-muted flex items-center">{command.icon}</span>}
         <span className="min-w-0 flex-1 truncate">{command.title}</span>
       </button>
+    );
+  }
+
+  if (debugGalleryEnabled) {
+    return (
+      <div className="w-full h-full overflow-hidden">
+        <AgentDebugConversationGallery />
+      </div>
     );
   }
 

@@ -1,5 +1,8 @@
 import type { FastifyInstance } from "fastify";
+import fs from "node:fs";
+import path from "node:path";
 import { z } from "zod";
+import { config } from "../lib/config.js";
 import { buildAgentContext } from "./contextBuilder.js";
 import { probeAgentBrowserUrl } from "./browserProbe.js";
 import { readAgentGitDiffSnapshot } from "./gitDiffSnapshot.js";
@@ -18,6 +21,7 @@ import {
 import { runAgentTerminalSnapshot } from "./terminalSnapshot.js";
 import { getAgentRuntimeSettings, saveAgentRuntimeSettings } from "./agentRuntimeSettings.js";
 import { getAgentRuntimeStatus } from "./agentRuntimeStatus.js";
+import { listAnthropicModels, testAnthropicFirstByte } from "./anthropicProvider.js";
 import { listOpenAiCompatibleModels, testOpenAiCompatibleFirstByte } from "./openaiCompatibleProvider.js";
 import { setupBundledCodexCli } from "./codexRuntimeBridge.js";
 import { getAgentSession as getAgentSessionRecord, listAgentMessageIndex, listAgentMessagesPage } from "./sessionRepository.js";
@@ -46,9 +50,17 @@ const agentSessionUpdateSchema = z.object({
   projectId: z.string().min(1).nullable().optional()
 });
 
+const agentMessageAttachmentSchema = z.object({
+  fileName: z.string().min(1).max(180),
+  mimeType: z.string().max(120).default("application/octet-stream"),
+  sizeBytes: z.number().int().min(0).max(8 * 1024 * 1024),
+  dataUrl: z.string().min(1)
+});
+
 const agentMessageCreateSchema = z.object({
   content: z.string().min(1).max(20000),
   projectId: z.string().min(1).optional(),
+  attachments: z.array(agentMessageAttachmentSchema).max(8).optional(),
   page: z.object({
     activeTab: z.enum(["status", "tools", "gameLogs", "logs", "errors"]).optional(),
     selection: z.union([
@@ -99,7 +111,7 @@ const agentActionCreateSchema = z.object({
   args: z.record(z.string(), z.unknown()).optional()
 });
 const agentRuntimeSettingsSchema = z.object({
-  provider: z.enum(["openai-compatible", "codex-cli"]).optional(),
+  provider: z.enum(["openai-compatible", "anthropic", "codex-cli"]).optional(),
   apiProtocol: z.enum(["responses", "chat-completions"]).optional(),
   baseUrl: z.string().max(1000).optional(),
   modelId: z.string().max(240).optional(),
@@ -166,10 +178,15 @@ export function registerAgentRoutes(app: FastifyInstance) {
   app.post<{ Body: unknown }>("/api/agent/runtime/models", async (request, reply) => {
     const parsed = agentRuntimeModelsSchema.safeParse(request.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const settings = getAgentRuntimeSettings();
+    if (settings.provider === "anthropic") return { result: await listAnthropicModels({ forceRefresh: parsed.data.forceRefresh }) };
     return { result: await listOpenAiCompatibleModels({ forceRefresh: parsed.data.forceRefresh }) };
   });
 
-  app.post("/api/agent/runtime/test-first-byte", async () => ({ result: await testOpenAiCompatibleFirstByte() }));
+  app.post("/api/agent/runtime/test-first-byte", async () => {
+    const settings = getAgentRuntimeSettings();
+    return { result: settings.provider === "anthropic" ? await testAnthropicFirstByte() : await testOpenAiCompatibleFirstByte() };
+  });
 
   app.post("/api/agent/runtime/open-setup", async () => ({ result: await setupBundledCodexCli(), status: await getAgentRuntimeStatus() }));
   app.get("/api/agent/sessions", async () => getAgentControlSurface());
@@ -235,11 +252,26 @@ export function registerAgentRoutes(app: FastifyInstance) {
       sessionId: request.params.sessionId,
       content: parsed.data.content,
       projectId: parsed.data.projectId,
-      page: parsed.data.page
+      page: parsed.data.page,
+      attachments: parsed.data.attachments
     });
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
     const session = await readAgentSession(request.params.sessionId);
     return { ...result, session: session?.session, messages: session?.messages ?? [], messagePage: session?.messagePage, messageIndex: session?.messageIndex, pi: session?.pi };
+  });
+
+  app.get<{ Params: { sessionId: string; fileName: string } }>("/api/agent/sessions/:sessionId/attachments/:fileName", async (request, reply) => {
+    const session = getAgentSessionRecord(request.params.sessionId);
+    if (!session) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
+    const fileName = path.basename(request.params.fileName);
+    const filePath = path.join(config.dataDir, "agent-attachments", request.params.sessionId, fileName);
+    const root = path.join(config.dataDir, "agent-attachments", request.params.sessionId);
+    const resolvedRoot = path.resolve(root);
+    const resolvedFilePath = path.resolve(filePath);
+    if (!resolvedFilePath.startsWith(resolvedRoot + path.sep) || !fs.existsSync(resolvedFilePath)) {
+      return reply.code(404).send({ error: "Attachment not found" });
+    }
+    return reply.send(fs.createReadStream(resolvedFilePath));
   });
 
   app.get<{ Params: { sessionId: string } }>("/api/agent/sessions/:sessionId/context-snapshots", async (request, reply) => {

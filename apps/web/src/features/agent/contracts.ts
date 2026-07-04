@@ -58,6 +58,27 @@ export type AgentMode = "observe" | "draft" | "execute";
 
 export type AgentMessageRole = "user" | "assistant" | "system";
 
+export type AgentMessageAttachmentKind = "image" | "text" | "file";
+
+export type AgentMessageAttachmentRecord = {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  kind: AgentMessageAttachmentKind;
+  url: string;
+  textPreview?: string;
+  textTruncated?: boolean;
+  createdAt: string;
+};
+
+export type AgentMessageAttachmentInput = {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl: string;
+};
+
 export type CompressedAgentContext = {
   generatedAt: string;
   selectedProjectId?: string;
@@ -289,7 +310,7 @@ export type AgentGitDiffSnapshot = {
   durationMs: number;
 };
 
-export type AgentRuntimeProvider = "openai-compatible" | "codex-cli";
+export type AgentRuntimeProvider = "openai-compatible" | "anthropic" | "codex-cli";
 export type AgentRuntimeApiProtocol = "responses" | "chat-completions";
 export type AgentReasoningEffort = "low" | "medium" | "high" | "xhigh";
 

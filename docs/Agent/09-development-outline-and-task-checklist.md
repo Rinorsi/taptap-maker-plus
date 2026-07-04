@@ -102,7 +102,7 @@
 | [x] | 上传文件按钮 | 输入框上传按钮真正挂到当前消息，不只是打开 Files tab。本轮实现说明：`Thread.tsx` 的“上传文件”打开本地 file input，生成待发送附件卡，发送后写入后端并随消息展示。 |
 | [x] | 拖拽文件上传 | 文件拖进对话框后出现附件卡片。本轮实现说明：composer shell 已接 `drop/dragover`，文件拖入后生成待发送附件卡；单条消息最多 8 个附件。 |
 | [~] | 粘贴图片/截图 | 从剪贴板粘贴图片或 Windows 截图，生成预览附件。本轮实现说明：输入框 paste 会读取 `clipboardData.files` 并生成附件卡；发送后会进入消息附件持久化链路；Windows 截图路径仍需桌面端 WebView 实测。 |
-| [ ] | 粘贴文档/长文本 | 支持文档、日志、JSON、Markdown；长文本不撑坏输入框。 |
+| [~] | 粘贴文档/长文本 | 支持文档、日志、JSON、Markdown；长文本不撑坏输入框。本轮实现说明：composer paste 在无文件且文本长度达到 4000 字符时，会阻止长文本直接塞入输入框，并转成 `pasted-text-<timestamp>.txt` 待发送文本附件；发送后复用现有附件持久化和文本预览上下文链路。PDF/DOCX 解析未做，桌面 WebView 长文本粘贴仍需人工验收。 |
 | [~] | 附件预览 | 图片缩略图；文本/日志摘要；二进制显示文件名、大小、类型。本轮实现说明：发送前/发送后均显示文件名、类型、大小；图片显示缩略图；Slice 4 已为文本附件显示最多 4000 字符预览，并标记截断状态；PDF/DOCX/二进制摘要未做。 |
 | [~] | 附件进入上下文 | 附件与 message/session/project 关联；文本摘要受限进入上下文；图片用引用，不塞大 base64。本轮实现说明：runtime 消息序列化会把附件文件名、类型、大小、引用 URL 加入模型上下文，不塞 base64；Slice 4 已把文本附件预览按 4000 字符预算写入 openai-compatible 与 codex-cli 上下文；图片多模态理解和文档解析未做。 |
 | [~] | 附件错误体验 | 大小、类型、上传失败、剪贴板读取失败都有明确提示。本轮实现说明：前后端限制单文件 8 MB、单消息 8 个附件，并在 composer 显示错误；Slice 4 文本预览解码失败时降级为普通附件，不阻断发送；类型白名单、服务端写盘失败分层提示和桌面剪贴板异常分类未做。 |
@@ -390,5 +390,6 @@ P1 通过标准：
 半完成：模式、上下文压缩、action preview、资产 provenance、构建日志读取、资源管理。
 未完成：P0-UX 附件/粘贴/编辑重发完整闭环、真正的对话控制器、文件 action、Maker tool authority、Evidence Bundle、Butler、Asset Sidecar、Stage Router、UrhoX 知识库索引、游戏架构守卫、subagent runner、记忆治理、Plan executor。
 ```
+
 
 

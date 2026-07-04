@@ -682,6 +682,7 @@ function findNearestUserMessageAtOrBefore(messages: AgentMessageRecord[], index:
 const LONG_MESSAGE_TEXT_LENGTH = 3600;
 const MAX_PENDING_ATTACHMENTS = 8;
 const MAX_PENDING_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+const LONG_PASTE_ATTACHMENT_CHARS = 4000;
 
 type PendingAgentAttachment = AgentMessageAttachmentInput & {
   id: string;
@@ -1239,6 +1240,12 @@ const PendingAttachmentTray: FC<{
   );
 };
 
+function createPendingAttachmentId() {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 function fileToPendingAttachment(file: File): Promise<PendingAgentAttachment> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -1249,11 +1256,8 @@ function fileToPendingAttachment(file: File): Promise<PendingAgentAttachment> {
         reject(new Error(`读取附件失败：${file.name}`));
         return;
       }
-      const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       resolve({
-        id,
+        id: createPendingAttachmentId(),
         fileName: file.name,
         mimeType: file.type || "application/octet-stream",
         sizeBytes: file.size,
@@ -1263,6 +1267,19 @@ function fileToPendingAttachment(file: File): Promise<PendingAgentAttachment> {
     };
     reader.readAsDataURL(file);
   });
+}
+
+function textToPendingAttachment(text: string): PendingAgentAttachment {
+  const mimeType = "text/plain;charset=utf-8";
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const sizeBytes = new Blob([text], { type: mimeType }).size;
+  return {
+    id: createPendingAttachmentId(),
+    fileName: `pasted-text-${timestamp}.txt`,
+    mimeType,
+    sizeBytes,
+    dataUrl: `data:${mimeType},${encodeURIComponent(text)}`
+  };
 }
 
 function formatBytes(sizeBytes: number) {
@@ -1611,8 +1628,24 @@ const Composer: FC<{
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const files = Array.from(event.clipboardData.files);
-    if (!files.length) return;
-    void addFiles(files);
+    if (files.length) {
+      void addFiles(files);
+      return;
+    }
+    const text = event.clipboardData.getData("text/plain");
+    if (text.length < LONG_PASTE_ATTACHMENT_CHARS) return;
+    event.preventDefault();
+    if (pendingAttachments.length >= MAX_PENDING_ATTACHMENTS) {
+      setAttachmentError(`单条消息最多支持 ${MAX_PENDING_ATTACHMENTS} 个附件。`);
+      return;
+    }
+    const attachment = textToPendingAttachment(text);
+    if (attachment.sizeBytes > MAX_PENDING_ATTACHMENT_BYTES) {
+      setAttachmentError(`粘贴文本超过 ${Math.floor(MAX_PENDING_ATTACHMENT_BYTES / 1024 / 1024)} MB 限制。`);
+      return;
+    }
+    setAttachmentError("已将长文本粘贴为文本附件，发送后会进入上下文预览。");
+    setPendingAttachments((current) => [...current, attachment]);
   }
 
   return (

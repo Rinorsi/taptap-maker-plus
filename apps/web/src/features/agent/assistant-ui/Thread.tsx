@@ -74,6 +74,8 @@ type ThreadProps = {
   messages: AgentMessageRecord[];
   messagePage?: AgentMessagePage;
   messageIndex?: AgentMessageIndex;
+  projectName?: string;
+  projectId?: string;
   activeRunCount: number;
   pendingPreviewCount: number;
   error: string;
@@ -97,6 +99,8 @@ export const Thread: FC<ThreadProps> = ({
   messages,
   messagePage,
   messageIndex,
+  projectName,
+  projectId,
   activeRunCount,
   pendingPreviewCount,
   error,
@@ -311,6 +315,7 @@ export const Thread: FC<ThreadProps> = ({
         ["--composer-padding" as string]: "10px",
       }}
     >
+      {!showEmptyWelcome ? <ConversationIdentityBar projectName={projectName} projectId={projectId} activeRunCount={activeRunCount} /> : null}
       {!showEmptyWelcome && messageIndex && messageIndex.total >= 6 ? (
         <ConversationIndexRail
           index={messageIndex}
@@ -405,6 +410,26 @@ export const Thread: FC<ThreadProps> = ({
         </div>
       </div>
     </ThreadPrimitive.Root>
+  );
+};
+
+const ConversationIdentityBar: FC<{ projectName?: string; projectId?: string; activeRunCount: number }> = ({ projectName, projectId, activeRunCount }) => {
+  const label = projectName?.trim() || projectId?.trim() || "未绑定项目";
+  return (
+    <div className="z-10 mx-auto flex w-full max-w-[var(--thread-max-width)] shrink-0 items-center justify-between px-5 pt-3 text-[12px] text-agent-muted">
+      <div className="flex min-w-0 items-center gap-2 rounded-full border border-black/10 bg-white/80 px-3 py-1.5 shadow-sm backdrop-blur dark:border-white/10 dark:bg-[#222326]/80">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#00d1bf]/15 text-[11px] font-bold text-[#008f84] ring-1 ring-[#00d1bf]/25 dark:text-[#00d1bf]">PG</span>
+        <span className="min-w-0 truncate">
+          <span className="font-semibold text-agent-text">Project Game Agent</span>
+          <span className="mx-1.5 text-agent-subtle">·</span>
+          <span title={label}>{label}</span>
+        </span>
+      </div>
+      <span className="hidden shrink-0 items-center gap-1 rounded-full bg-black/5 px-2 py-1 dark:bg-white/5 sm:flex">
+        <span className={cn("h-1.5 w-1.5 rounded-full", activeRunCount > 0 ? "bg-[#00d1bf]" : "bg-agent-subtle")} />
+        {activeRunCount > 0 ? "生成中" : "就绪"}
+      </span>
+    </div>
   );
 };
 
@@ -755,7 +780,7 @@ const VirtualRuntimePendingMessage: FC<{ message: AgentMessageRecord }> = ({ mes
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
           <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
-            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Agent</span>
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Project Game Agent</span>
             <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
           </div>
           <span>{formatMessageTime(message.createdAt)}</span>
@@ -798,7 +823,7 @@ const VirtualRuntimeErrorMessage: FC<{
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
           <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
-            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Agent</span>
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Project Game Agent</span>
             <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
           </div>
           <span>{formatMessageTime(message.createdAt)}</span>
@@ -859,7 +884,7 @@ const VirtualAssistantMessage: FC<{
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
           <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
-            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Agent</span>
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">Project Game Agent</span>
             <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
           </div>
           <span>{formatMessageTime(message.createdAt)}</span>
@@ -918,7 +943,7 @@ const VirtualUserMessage: FC<{
   return (
     <div
       id={`agent-message-${message.id}`}
-      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] justify-end px-5 [contain-intrinsic-size:auto_120px] [content-visibility:auto]"
+      className="group mx-auto flex w-full max-w-[var(--thread-max-width)] justify-end gap-3 px-5 [contain-intrinsic-size:auto_120px] [content-visibility:auto]"
       data-role="user"
       data-message-id={message.id}
     >
@@ -926,7 +951,7 @@ const VirtualUserMessage: FC<{
         <div className="mb-1.5 flex items-center gap-2 text-[13px] text-[#8a94a6] dark:text-[#98a1b2]">
           <span>{formatMessageTime(message.createdAt)}</span>
           <div className="group/name flex items-center gap-1 cursor-pointer transition-colors hover:text-[#1f2328] dark:hover:text-[#f4f6fb]">
-            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">我</span>
+            <span className="font-semibold text-[#1f2328] dark:text-[#f4f6fb]">你</span>
             <PencilIcon className="h-3 w-3 opacity-0 transition-opacity group-hover/name:opacity-100" />
           </div>
         </div>
@@ -970,6 +995,9 @@ const VirtualUserMessage: FC<{
             onResendUserMessage={() => onResendContent(message.content)}
           />
         ) : null}
+      </div>
+      <div className="mt-6 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#eef1f5] text-[12px] font-bold text-[#4b5563] shadow-sm ring-1 ring-black/10 dark:bg-[#2b2d33] dark:text-[#e4e7ee] dark:ring-white/10" title="你">
+        你
       </div>
     </div>
   );

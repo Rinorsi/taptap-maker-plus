@@ -14,6 +14,7 @@ export function AssistantUiChatSurface({
   messages,
   messagePage,
   messageIndex,
+  projectName,
   projectId,
   page,
   onSynced,
@@ -32,6 +33,7 @@ export function AssistantUiChatSurface({
   messages: AgentMessageRecord[];
   messagePage?: AgentMessagePage;
   messageIndex?: AgentMessageIndex;
+  projectName?: string;
   projectId?: string;
   page: AgentPageState;
   onSynced: () => void;
@@ -67,6 +69,8 @@ export function AssistantUiChatSurface({
         messages={messages}
         messagePage={messagePage}
         messageIndex={messageIndex}
+        projectName={projectName}
+        projectId={activeSession?.projectId ?? projectId}
         activeRunCount={activeRunCount}
         pendingPreviewCount={pendingPreviewCount}
         error={error}

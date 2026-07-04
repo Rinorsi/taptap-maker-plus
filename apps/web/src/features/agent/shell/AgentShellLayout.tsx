@@ -234,6 +234,10 @@ export function AgentShellLayout({
     muted: false,
   });
   const hasActiveConversation = Boolean(activeSession);
+  const activeSessionProject = activeSession?.projectId
+    ? context?.projects.find((project) => project.id === activeSession.projectId)
+    : undefined;
+  const chatProject = activeSessionProject ?? selectedProject;
   const previewInstanceActive = makerPreviewInstance.active;
   const previewInstanceMuted = makerPreviewInstance.muted;
 
@@ -353,8 +357,8 @@ export function AgentShellLayout({
               <Menu className="h-5 w-5" />
             </button>
             <AgentChatPanel
-              projectName={selectedProject?.name}
-              projectId={selectedProject?.id}
+              projectName={chatProject?.name}
+              projectId={chatProject?.id}
               page={page}
               activeSession={activeSession}
               messages={messages}
@@ -431,8 +435,8 @@ export function AgentShellLayout({
 
             <div className="min-h-0 flex-1">
               <AgentChatPanel
-                projectName={selectedProject?.name}
-                projectId={selectedProject?.id}
+                projectName={chatProject?.name}
+                projectId={chatProject?.id}
                 page={page}
                 activeSession={activeSession}
                 messages={messages}

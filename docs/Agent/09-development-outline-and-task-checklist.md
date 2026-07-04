@@ -87,7 +87,7 @@
 |---|---|---|
 | [~] | 会话列表/新建/切换 | 当前已有会话侧栏和 session API；需要 UI 运行验证、空状态和项目归属显示。 |
 | [~] | 会话重命名/归档 | 当前已有侧栏重命名、归档和后端 PATCH/DELETE；需要失败态、空标题、归档后 active session 行为验证。 |
-| [ ] | 用户头像 / Agent 头像 / 项目身份 | 用户、Project Game Agent、Butler、系统消息视觉区分清楚；会话显示绑定项目。 |
+| [~] | 用户头像 / Agent 头像 / 项目身份 | 用户、Project Game Agent、Butler、系统消息视觉区分清楚；会话显示绑定项目。本轮实现说明：聊天区新增 Project Game Agent 身份条，使用 `activeSession.projectId` / `context.projects` 显示绑定项目；Assistant 消息统一显示 Project Game Agent，用户消息显示“你”头像；会话侧栏项目分组和单条会话补充项目 identity。Butler 和系统消息独立视觉仍未做，头像自定义仍未做。 |
 | [~] | 消息复制 | 当前 `Thread.tsx` 有复制 UI，且本轮 typecheck/build 通过；仍需要浏览器实测 markdown、代码块、长文本剪贴板效果。 |
 | [x] | 用户消息编辑后重新发送 | 已在 `Thread.tsx` 接入编辑态；保存后复用现有 `sendAgentMessage` 追加新 user message + assistant reply，不静默覆盖历史。 |
 | [x] | 用户消息重发 | 已在历史用户消息 footer 接入“重发”；复用原消息文本走现有持久化发送链路；附件引用仍等待附件模型切片。 |
@@ -390,3 +390,4 @@ P1 通过标准：
 半完成：模式、上下文压缩、action preview、资产 provenance、构建日志读取、资源管理。
 未完成：P0-UX 附件/粘贴/编辑重发完整闭环、真正的对话控制器、文件 action、Maker tool authority、Evidence Bundle、Butler、Asset Sidecar、Stage Router、UrhoX 知识库索引、游戏架构守卫、subagent runner、记忆治理、Plan executor。
 ```
+

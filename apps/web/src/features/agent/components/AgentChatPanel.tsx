@@ -9,6 +9,7 @@ function readDebugGalleryEnabled() {
 }
 
 export function AgentChatPanel({
+  projectName,
   projectId,
   page,
   activeSession,
@@ -80,6 +81,7 @@ export function AgentChatPanel({
         <AssistantUiChatSurface
           activeSession={activeSession}
           messages={messages}
+          projectName={projectName}
           messagePage={messagePage}
           messageIndex={messageIndex}
           projectId={projectId}

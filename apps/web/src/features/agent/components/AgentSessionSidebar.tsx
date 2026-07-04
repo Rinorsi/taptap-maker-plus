@@ -140,6 +140,7 @@ export function AgentSessionSidebar({
                     exit={{ opacity: 0, height: 0 }}
                     className="mb-1 flex items-center gap-2 px-2 text-[12px] font-medium text-agent-muted overflow-hidden"
                   >
+                    <ProjectIdentityDot label={getProjectName(pId)} />
                     <span className="truncate py-1">{getProjectName(pId)}</span>
                     {previewInstanceActive && pId === previewProjectId ? (
                       <PreviewInstanceDot muted={previewInstanceMuted} />
@@ -218,7 +219,8 @@ export function AgentSessionSidebar({
                           onClick={() => onSelectSession(session.id)}
                           className="min-w-0 flex-1 truncate text-left text-[13px] font-medium"
                         >
-                          {session.title}
+                          <span className="block truncate">{session.title}</span>
+                          <span className="mt-0.5 block truncate text-[10px] font-normal text-agent-subtle">{getProjectName(session.projectId || "unassigned")}</span>
                         </button>
                         <span className="shrink-0 text-[10px] text-agent-subtle group-hover/session:hidden">
                           {busySessionId === session.id && busyAction === "rename" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : formatShortTime(session.updatedAt)}
@@ -277,6 +279,15 @@ export function AgentSessionSidebar({
         </button>
       </div>
     </aside>
+  );
+}
+
+function ProjectIdentityDot({ label }: { label: string }) {
+  const initials = label.trim().slice(0, 2) || "项目";
+  return (
+    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#00d1bf]/10 text-[10px] font-bold text-[#008f84] ring-1 ring-[#00d1bf]/20 dark:text-[#00d1bf]" title={label}>
+      {initials}
+    </span>
   );
 }
 

@@ -68,6 +68,7 @@
 - [ ] Maker MCP tool authority / schema resolver。
 - [ ] Evidence Bundle。
 - [ ] RuntimeEventBus / AgentEventBus。
+- [ ] Maker Agent Harness：规则、阶段、上下文、知识库、工具权限、动作预览、证据、验证和 UI timeline 的执行外壳。
 - [ ] subagent 调度、回传、销毁协议。
 - [ ] progress / decisions / interface-contract 三件套的轻量落地。
 - [ ] Plan v2 dependency executor。
@@ -111,8 +112,12 @@
 
 ### P0-A：对话控制层
 
+Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视为 Harness 的分层落地，而不是彼此无关的功能点。
+
 | 状态 | Task | 验收 |
 |---|---|---|
+| [ ] | 新增 Maker Agent Harness 骨架 | 有统一 orchestrator 入口；能接收 sessionId/projectId/message/attachments/runtimeSettings，并输出 runtime events、assistant message、action previews、evidence refs。 |
+| [ ] | Runtime Event Contract | pending、context_loading、file_read、knowledge_search、plan_created、approval_requested、tool_call、file_changed、build、validation、blocked、error、final_report 有统一事件语义。 |
 | [ ] | 新增 Rule Gate | 能从用户输入中提取只读、允许改文件、允许联网、允许 Maker MCP、禁止猜字段、需先调研等限制。 |
 | [ ] | 新增 Evidence Gate | 具体路径、字段、工具 schema、错误日志、构建问题必须先读证据；读不到时向用户要证据。 |
 | [ ] | 新增 Mode Router | 后台路由到问答、规划、制作、修复、构建预览、资源、管家，不把“搜索模式”当主模式。 |
@@ -225,7 +230,22 @@
 | [ ] | Reference-only 标记 | 检索结果明确标明“知识库参考”，不得覆盖当前项目事实。 |
 | [ ] | 当前项目事实优先 | 与项目文件、`tools.json`、日志、LSP/引擎定义冲突时，自动采用当前事实。 |
 
-### P0-L：游戏架构 P0 守卫
+### P0-L：Maker Agent Harness 执行外壳
+
+目标：把 P0-A 到 P0-G、P0-J、P0-K 串成统一 runtime，而不是让 UI、provider、工具和验证各自散落。
+
+| 状态 | Task | 验收 |
+|---|---|---|
+| [x] | Harness 设计文档 | 已新增 `15-maker-agent-harness-design.md`，明确 Harness 定义、模块、状态机、UI 事件、落地切片和成熟标准。 |
+| [ ] | Harness turn 状态机 | 单轮对话能从 idle 进入 rule_gate、stage_routing、context_loading、planning、awaiting_approval、executing、validating、reporting、done 或 blocked/failed/canceled。 |
+| [ ] | Runtime event bus | Harness 内部事件能落到正式对话 timeline，不再靠拼 metadata 文本。 |
+| [ ] | Harness result contract | 每轮返回 assistantMessage、runtimeEvents、actionPreviews、evidenceBundle、updatedSessionState。 |
+| [ ] | Harness error taxonomy | missing_evidence、permission_denied、tool_unavailable、recoverable、terminal、canceled 有专用错误卡和恢复动作。 |
+| [ ] | UI timeline 映射 | thinking/context/file/tool/diff/build/validation/error/final report 用正式对话框通用组件展示。 |
+| [ ] | Harness 与 provider 解耦 | Codex CLI、OpenAI-compatible、Anthropic 只作为模型执行层，不能承载工具权限和验证决策。 |
+| [ ] | Harness 与知识库解耦 | `urhox-distilled-docs` 只通过 Knowledge Retriever 进入，并带 reference-only 和来源路径。 |
+
+### P0-M：游戏架构 P0 守卫
 
 | 状态 | Task | 验收 |
 |---|---|---|
@@ -291,16 +311,23 @@
 
 ## 6. 开发顺序
 
-### 第一批：先把对话能力接稳
+### 第一批：先把聊天 Agent 修改游戏闭环接稳
+
+当前优先级调整：下一轮先做“聊天对话可以根据用户选择的项目、文件和图片上下文修改游戏”的最小闭环。Codex CLI / OpenAI-compatible / Anthropic 只是模型执行层；软件侧先把上下文选择、文件读写、图片附件、Maker MCP 调用、构建和日志证据串起来。Butler、subagent、长期记忆、Studio Mode 暂时后置。
 
 1. [x] 先完成 P0-UX Slice 0/1：基础聊天体验审查 + 消息动作闭环。  
-   本轮实现说明：消息编辑后重新发送、用户消息重发、Assistant 重新生成、失败重试已形成真实发送/持久化闭环；停止生成仍是后续独立切片。
-2. [ ] 新增 Dialogue Orchestrator。
-3. [ ] 接入 Rule Gate / Evidence Gate / Mode Router / Validation Gate。
-4. [ ] 保持现有 assistant-ui 前台，只新增状态条和计划卡。
-5. [ ] 将 action preview 扩展到文件和 Maker tool call。
-6. [ ] 最终报告统一带 Evidence Bundle。
-7. [ ] 增加 Stage Router 与阶段门禁卡，先支持 Concept / Prototype / Vertical Slice / Production / QA / Release。
+   本轮实现说明：消息编辑后重新发送、用户消息重发、Assistant 重新生成、失败重试已形成真实发送/持久化闭环；停止生成、附件/粘贴和基础图片预览已有切片，但仍需桌面端真实验收。
+2. [ ] 聊天 Agent 上下文选择入口：当前项目、用户选中文件、用户粘贴/上传图片、相关日志和当前预览状态能进入一次 turn 的上下文，且不把大文件/base64 直接塞满上下文。
+3. [ ] Codex 基础能力接入软件：把系统指令、项目指令、模型/思考程度、工作区、工具权限和会话 ID 明确传给 Codex runtime；Codex 模式下上下文压缩继续交给 runtime 管理。
+4. [ ] 文件新增/读取/修改最小 action：支持文本文件 list/read/search/create/edit/write，路径必须限制在当前 Maker 项目和允许的工作区内；修改前生成 diff/action preview。
+5. [ ] 图片上下文最小可用：粘贴截图、上传图片、选择资源图片后，Agent 能看到图片引用和必要的缩略/元数据；支持把图片作为 Maker MCP 参考图传入，而不是只显示文件名。
+6. [ ] Maker MCP 调用最小闭环：从真实工具列表和 `tools.json` 读取 schema，允许 Agent 受控调用 `maker_status_lite`、`maker_build_current_directory` 和生成类工具；调用前有参数预览和额度/副作用提示。
+7. [ ] 构建与日志验证：修改游戏后能触发 Maker build，读取 build logs/runtime logs，把成功、失败、未验证状态写入最终回复。
+8. [ ] 正式对话 timeline：thinking、读取文件、查看图片、修改文件、MCP 调用、构建、日志、diff、错误卡和最终报告都用正式对话框展示，不只输出一整段最终文本。
+9. [ ] 新增 Maker Agent Harness 骨架和 Runtime Event Contract，只覆盖本轮所需的 context_loading、file_read、file_changed、tool_call、build、validation、error、final_report 事件。
+10. [ ] 接入 Rule Gate / Evidence Gate / Validation Gate 的最小版：禁止猜路径/字段/schema；读不到证据就向用户要文件、日志或截图。
+11. [ ] 最终报告统一带 Evidence Bundle 简版：列出改了哪些文件、调用了什么 MCP、构建/日志证据和未验证项。
+12. [ ] Stage Router、Butler、Asset Sidecar、subagent runner、长期记忆和 Studio Mode 后置到聊天修改游戏闭环稳定之后。
 
 ### 第二批：项目只读内省 + 构建预览
 
@@ -326,7 +353,7 @@
 2. [ ] subagent prompt 七要素。
 3. [ ] progress / decisions / interface-contract 轻量模板。
 4. [ ] Plan dependency executor。
-5. [ ] Studio Mode。
+5. [ ] Studio Mode（P3，可选入口；不属于 P1 subagent runner 的默认范围）。
 
 ---
 
@@ -359,6 +386,8 @@ G:\TapTap_Maker\MCP\tools.json
 P0 通过标准：
 
 - [ ] 基础聊天体验 P0-UX 通过：会话、消息动作、附件、粘贴、错误状态可用。
+- [ ] Maker Agent Harness 有统一 turn 状态机和 runtime event contract。
+- [ ] 正式对话框能展示 Harness timeline，而不是只显示最终文本。
 - [ ] 一个项目 Agent 会话可以完成只读问答。
 - [ ] 一个项目 Agent 会话可以先计划，再经确认修改一个小文件。
 - [ ] 文件修改前有 action preview。
@@ -386,9 +415,11 @@ P1 通过标准：
 ## 9. 当前清单总览
 
 ```text
-已具备：会话存储、消息存储、上下文快照、摘要、action preview 表、项目/MCP/资产 API、provider 双路径。
-半完成：模式、上下文压缩、action preview、资产 provenance、构建日志读取、资源管理。
-未完成：P0-UX 附件/粘贴/编辑重发完整闭环、真正的对话控制器、文件 action、Maker tool authority、Evidence Bundle、Butler、Asset Sidecar、Stage Router、UrhoX 知识库索引、游戏架构守卫、subagent runner、记忆治理、Plan executor。
+已具备：会话存储、消息存储、上下文快照、摘要、action preview 表、项目/MCP/资产 API、provider 双路径；P0-UX 已完成消息编辑后重发、用户消息重发、Assistant 重新生成、失败重试等闭环，附件/粘贴/停止生成已有基础切片。
+当前最高优先级：先把聊天 Agent 的“选择项目/文件/图片上下文 -> 读证据 -> 新增/修改文件 -> 调 Maker MCP -> 构建 -> 读日志 -> 输出证据报告”接成最小闭环，让软件能通过对话修改游戏。
+半完成：Codex runtime 接入、P0-UX 附件/粘贴/图片上下文、停止生成/继续生成/错误态、模式、上下文压缩、action preview、资产 provenance、构建日志读取、资源管理。
+未完成：Harness Runtime Event Contract、真正的对话控制器、文件 action、Maker tool authority、Evidence Bundle、Butler、Asset Sidecar、Stage Router、UrhoX 知识库索引、游戏架构守卫、subagent runner、记忆治理、Plan executor。
+后置：Butler、Asset Sidecar、subagent、长期记忆、Studio Mode 不抢在聊天修改游戏闭环之前。
 ```
 
 

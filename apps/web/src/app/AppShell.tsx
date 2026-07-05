@@ -93,6 +93,7 @@ import { ContextMenuStyles } from "../components/ui/ContextMenuStyles";
 import { PromptDialog, type PromptConfig } from "../components/ui/PromptDialog";
 import { ConfirmDialog, type ConfirmConfig } from "../components/ui/ConfirmDialog";
 import { Button } from "../components/ui/Button";
+import { getMcpReleaseNotesForVersion } from "../features/settings/mcpReleaseNotes";
 import { ASSET_DRAG_MIME, clearAssetDragData } from "../components/interaction/assetDragData";
 import {
   SETTINGS_PREFERENCES_CHANGED_EVENT,
@@ -4354,6 +4355,8 @@ function getTaskCopyPayload(task: TaskRecord) {
 }
 
 function McpUpdateConfirmBody({ status }: { status: McpPackageUpdateStatus }) {
+  const releaseNotesVersion = status.latestVersion || status.currentVersion || "";
+  const releaseNotesContent = getMcpReleaseNotesForVersion(status, releaseNotesVersion);
   return (
     <div className="flex flex-col gap-4 mt-1">
       <p className="text-sm text-text-subtle">
@@ -4365,7 +4368,7 @@ function McpUpdateConfirmBody({ status }: { status: McpPackageUpdateStatus }) {
         <InfoRow label="最新版本" value={status.latestVersion ?? "未检查"} />
         <InfoRow label="日志来源" value={`${formatMcpReleaseNotesSource(status)} · ${status.releaseNotesPath}`} />
       </div>
-      <McpReleaseNotesMarkdown content={status.releaseNotes || "暂无更新日志"} />
+      <McpReleaseNotesMarkdown content={releaseNotesContent} />
     </div>
   );
 }

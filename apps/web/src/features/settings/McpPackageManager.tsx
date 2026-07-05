@@ -10,14 +10,13 @@ import {
 import { Button } from "../../components/ui/Button";
 import { SelectField } from "../../components/ui/SelectField";
 import { cn } from "../../lib/utils";
+import { getMcpReleaseNotesForVersion } from "./mcpReleaseNotes";
 
 type Props = {
   busy?: boolean;
   compact?: boolean;
   onDeveloperUnlock?: () => void;
 };
-
-const DEFAULT_CHANGELOG_TEXT = "暂无更新日志";
 
 const pendingUninstallSteps = [
   { id: "stop_runtime", label: "停止 MCP 运行时", status: "done", detail: "正在请求停止当前 MCP 运行时。" },
@@ -84,40 +83,6 @@ function formatReleaseNotesError(status?: McpPackageUpdateStatus) {
   if (!status?.releaseNotesError) return "";
   const firstError = status.releaseNotesError.split("；").find(Boolean) ?? status.releaseNotesError;
   return `云端更新日志读取失败，已使用兜底内容：${firstError}`;
-}
-
-function getReleaseNotesForVersion(status: McpPackageUpdateStatus | undefined, version: string) {
-  const content = status?.releaseNotes?.trim() || DEFAULT_CHANGELOG_TEXT;
-  const normalizedVersion = version.trim().replace(/^v/i, "");
-  if (!normalizedVersion) return content;
-
-  const lines = content.split("\n");
-  const headingPattern = /^##\s+@taptap\/maker@(.+?)\s*$/;
-  let startIndex = -1;
-  let endIndex = lines.length;
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const match = headingPattern.exec(lines[index].trim());
-    if (!match) continue;
-    const headingVersion = match[1].trim().replace(/^v/i, "");
-    if (startIndex >= 0) {
-      endIndex = index;
-      break;
-    }
-    if (headingVersion === normalizedVersion) {
-      startIndex = index;
-    }
-  }
-
-  if (startIndex < 0) {
-    return [
-      `## @taptap/maker@${normalizedVersion}`,
-      "",
-      "当前更新日志中没有找到这个版本的条目。"
-    ].join("\n");
-  }
-
-  return lines.slice(startIndex, endIndex).join("\n").trim() || DEFAULT_CHANGELOG_TEXT;
 }
 
 function isBetaVersion(version: string) {
@@ -351,7 +316,7 @@ export function McpPackageManager({ busy, compact = false, onDeveloperUnlock }: 
   const useOriginalLayout = layoutWidth >= 725;
   const useTwoColumnActions = layoutWidth >= 560;
   const releaseNotesVersion = selectedVersion || status?.latestVersion || status?.currentVersion || "";
-  const releaseNotesContent = getReleaseNotesForVersion(status, releaseNotesVersion);
+  const releaseNotesContent = getMcpReleaseNotesForVersion(status, releaseNotesVersion);
 
   useEffect(() => {
     if (!status || versionOptions.length === 0) return;

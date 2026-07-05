@@ -3,7 +3,7 @@ dist/
 apps/*/dist/
 apps/*/.vite/
 desktop-dist/node-runtime/
-docs/
+docs/archive/
 local-docs/
 dev-notes/
 updates/*
@@ -33,3 +33,4 @@ patch*.cjs
 restore.cjs
 update_*.cjs
 old_view.txt
+

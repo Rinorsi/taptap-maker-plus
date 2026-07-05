@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-06-29T09:30:00.000Z",
+  "repositoryUrl": "https://github.com/Rinorsi/taptap-maker-plus",
+  "latestVersion": "v0.14.0",
+  "announcements": [],
+  "releases": [
+    {
+      "version": "v0.14.0",
+      "title": "v0.14.0 开箱即用测试版",
+      "publishedAt": "2026-06-29T09:30:00.000Z",
+      "changelogPath": "release-notes/v0.14.0.md",
+      "assets": [
+        {
+          "name": "TapTap.Maker.Plus._0.14.0_x64-setup.exe",
+          "size": 43097968,
+          "sha256": "6B3F26542A275FD2B49526A54C13E4A921A84B48C46050F1EC4407B94FE425CF",
+          "contentType": "application/x-msdownload",
+          "downloadSources": [
+            {
+              "label": "GitHub 官方源",
+              "url": "https://github.com/Rinorsi/taptap-maker-plus/releases/download/v0.14.0/TapTap.Maker.Plus._0.14.0_x64-setup.exe"
+            },
+            {
+              "label": "gh-proxy.com 加速源（第三方非官方）",
+              "url": "https://gh-proxy.com/https://github.com/Rinorsi/taptap-maker-plus/releases/download/v0.14.0/TapTap.Maker.Plus._0.14.0_x64-setup.exe"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "v0.13.5-alpha",
+      "title": "v0.13.5-ALPHA 诊断与更新源整理",
+      "publishedAt": "2026-06-28T09:10:00.000Z",
+      "changelogPath": "release-notes/v0.13.5-alpha.md"
+    },
+    {
+      "version": "v0.13.4-alpha",
+      "title": "v0.13.4-ALPHA 设置与更新链路打磨",
+      "publishedAt": "2026-06-28T01:00:00.000Z",
+      "changelogPath": "release-notes/v0.13.4-alpha.md"
+    },
+    {
+      "version": "v0.13.3-alpha",
+      "title": "v0.13.3-ALPHA 测试包",
+      "publishedAt": "2026-06-28T00:00:00.000Z",
+      "changelogPath": "release-notes/v0.13.3-alpha.md"
+    },
+    {
+      "version": "v0.13.1-alpha",
+      "title": "v0.13.1-ALPHA 覆盖更新测试包",
+      "publishedAt": "2026-06-27T00:00:00.000Z",
+      "changelogPath": "release-notes/v0.13.1-alpha.md"
+    }
+  ]
+}

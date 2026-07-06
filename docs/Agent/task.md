@@ -337,7 +337,9 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
    本轮实现说明：runtime prompt、Harness 初始事件、文件路径解析、Maker tool schema resolver 均加入“禁止猜路径/字段/schema”约束；工具 schema 来自项目工具表或真实 `tools.json`；文件路径越界/缺失会拒绝。复杂 Evidence Gate 尚未做自动追问状态机，当前由 prompt + action 执行错误 + timeline error 承载。
 11. [x] 最终报告统一带 Evidence Bundle 简版：列出改了哪些文件、调用了什么 MCP、构建/日志证据和未验证项。  
    本轮实现说明：assistant metadata 新增 `evidenceBundle`，记录 context、attachment、preview_state、action_preview、file/tool/build evidence 和未验证项；普通 assistant 回复和 action 执行后的 assistant 消息都会把 Evidence Bundle 简版追加到正文“证据报告”，用户不需要查看 raw metadata 也能看到已验证/未执行/未验证项。专用 Evidence 卡片仍可后续优化，但最小报告已落地。
-12. [ ] Stage Router、Butler、Asset Sidecar、subagent runner、长期记忆和 Studio Mode 后置到聊天修改游戏闭环稳定之后。
+12. [x] Agent Harness 最小闭环自动验证脚本。  
+   本轮实现说明：新增 `scripts/verify-agent-harness.ts` 与 `npm run verify:agent-harness`，使用临时数据目录和临时 Maker 项目验证 `MAKER_AGENT_ACTIONS` 解析、项目内路径限制、文本文件 list/read/search/create/edit/write、diff 预览、Maker build/tool action preview、`tools.json` schema 证据和生成类工具额度提示。
+13. [ ] Stage Router、Butler、Asset Sidecar、subagent runner、长期记忆和 Studio Mode 后置到聊天修改游戏闭环稳定之后。
 
 ### 第二批：项目只读内省 + 构建预览
 

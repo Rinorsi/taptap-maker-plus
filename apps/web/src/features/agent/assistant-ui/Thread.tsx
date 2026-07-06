@@ -1879,37 +1879,31 @@ const Composer: FC<{
         <AnimatePresence>
           {slashMenuOpen && visibleSlashCommands.length ? (
             <motion.div
-              className="absolute bottom-[104px] left-8 z-[10000] w-[360px] overflow-hidden rounded-2xl border border-black/10 bg-white p-2 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
+              className="absolute bottom-[76px] left-6 z-[10000] max-h-[320px] w-[320px] overflow-y-auto rounded-xl border border-black/10 bg-white p-1 shadow-[0_12px_34px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
               initial={{ opacity: 0, y: 8, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.97 }}
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
             >
-              <div className="px-3 py-2 text-[12px] font-semibold text-agent-muted">
-                Codex 指令
-              </div>
+              <div className="px-2 py-1.5 text-[11px] font-semibold text-agent-muted">Codex 指令</div>
               <div className="grid gap-1">
                 {visibleSlashCommands.map((option) => (
                   <button
                     key={option.command}
                     type="button"
+                    title={option.description}
                     disabled={!option.enabled}
                     className={cn(
-                      "flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/5",
+                      "flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/5",
                       !option.enabled && "hover:bg-transparent dark:hover:bg-transparent"
                     )}
                     onClick={() => selectSlashCommand(option)}
                   >
-                    <option.icon className="mt-0.5 h-4 w-4 shrink-0 text-agent-muted" />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2 text-[13px] font-semibold text-agent-text">
-                        <span>{option.label}</span>
-                        <span className="font-mono text-[12px] font-medium text-agent-muted">{option.command}</span>
-                      </span>
-                      <span className="mt-0.5 block text-[12px] leading-snug text-agent-muted">
-                        {option.description}
-                      </span>
+                    <option.icon className="h-4 w-4 shrink-0 text-agent-muted" />
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-agent-text">
+                      {option.label}
                     </span>
+                    <span className="shrink-0 font-mono text-[12px] font-medium text-agent-muted">{option.command}</span>
                   </button>
                 ))}
               </div>
@@ -1928,7 +1922,6 @@ const Composer: FC<{
           }}
         />
         <PendingAttachmentTray attachments={pendingAttachments} error={attachmentError} onRemove={removePendingAttachment} />
-        <ComposerRuleSummary permissionMode={permissionMode} workStatusMode={workStatusMode} />
         <div className="flex items-center justify-between gap-2 px-4 pb-3">
           <div className="flex min-w-0 items-center gap-2">
             <div className="relative flex shrink-0 items-center">
@@ -2138,23 +2131,6 @@ const Composer: FC<{
     </ComposerPrimitive.Root>
   );
 };
-
-const ComposerRuleSummary: FC<{ permissionMode: PermissionMode; workStatusMode: WorkStatusMode }> = ({ permissionMode, workStatusMode }) => {
-  const permission = permissionModes.find((mode) => mode.value === permissionMode) ?? permissionModes[0];
-  const workStatus = workStatusModes.find((mode) => mode.value === workStatusMode) ?? defaultWorkStatusMode;
-  return (
-    <div className="mx-4 mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-agent-muted">
-      <span className="rounded-full bg-black/[0.04] px-2 py-0.5 dark:bg-white/[0.06]">
-        本轮权限：{permission.label}
-      </span>
-      <span className="rounded-full bg-black/[0.04] px-2 py-0.5 dark:bg-white/[0.06]">
-        工作状态：{workStatus.label}
-      </span>
-      <span className="text-agent-subtle">当前对话设置，不写入消息正文</span>
-    </div>
-  );
-};
-
 
 function formatModelLabel(modelId?: string) {
   if (!modelId?.trim()) return "GPT-5.5";

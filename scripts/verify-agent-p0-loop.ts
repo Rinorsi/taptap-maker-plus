@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import Fastify from "fastify";
+import { registerAgentRoutes } from "../apps/server/src/agent/routes.js";
+
+const workspaceRoot = process.cwd();
+const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "taptap-agent-p0-loop-"));
+const tempDataDir = path.join(tempRoot, "data");
+const projectRoot = path.join(tempRoot, "project");
+const sourceDir = path.join(projectRoot, "src");
+const buildLogDir = path.join(projectRoot, ".maker", "logs", "build");
+const runtimeLogDir = path.join(projectRoot, ".maker", "logs", "runtime");
+
+process.env.TAPTAP_WORKSPACE_ROOT = workspaceRoot;
+process.env.TAPTAP_DATA_DIR = tempDataDir;
+
+type JsonRecord = Record<string, any>;
+
+function jsonResponse(response: { statusCode: number; body: string }, label: string): JsonRecord {
+  assert.ok(response.statusCode >= 200 && response.statusCode < 300, `${label} should succeed: ${response.statusCode} ${response.body}`);
+  return JSON.parse(response.body) as JsonRecord;
+}
+
+function latestAssistant(messages: JsonRecord[]) {
+  const found = [...messages].reverse().find((message) => message.role === "assistant");
+  assert.ok(found, "assistant message should exist");
+  return found;
+}
+
+function timeline(message: JsonRecord) {
+  const value = message.metadata?.timelineEvents;
+  assert.ok(Array.isArray(value), "message should include timeline events");
+  return value as JsonRecord[];
+}
+
+async function listActionPreviews(sessionId: string) {
+  const response = jsonResponse(await app.inject({
+    method: "GET",
+    url: `/api/agent/sessions/${sessionId}/action-previews`
+  }), "list action previews");
+  return response.actionPreviews as JsonRecord[];
+}
+
+let closeDatabase: (() => void) | undefined;
+const app = Fastify({ logger: false });
+
+try {
+  fs.mkdirSync(sourceDir, { recursive: true });
+  fs.mkdirSync(buildLogDir, { recursive: true });
+  fs.mkdirSync(runtimeLogDir, { recursive: true });
+  fs.writeFileSync(path.join(sourceDir, "main.lua"), "return 'before'\n", "utf8");
+  fs.writeFileSync(path.join(buildLogDir, "build-success.txt"), [
+    "Build result:",
+    "- stage: package",
+    "- classification: success",
+    "- exit_code: 0",
+    "remote build completed"
+  ].join("\n"), "utf8");
+  fs.writeFileSync(path.join(runtimeLogDir, "runtime.log"), JSON.stringify({ level: "info", message: "runtime ready" }) + "\n", "utf8");
+  fs.writeFileSync(path.join(runtimeLogDir, "watcher.out.log"), "watcher ready\n", "utf8");
+  fs.writeFileSync(path.join(runtimeLogDir, "watcher.err.log"), "", "utf8");
+  fs.writeFileSync(path.join(runtimeLogDir, "state.json"), JSON.stringify({ status: "ready" }), "utf8");
+
+  const db = await import("../apps/server/src/lib/db.js");
+  closeDatabase = () => db.sqlite.close();
+  const project = {
+    id: "p0-loop-project",
+    name: "P0 Loop Project",
+    rootPath: projectRoot,
+    makerProjectId: "maker-p0-loop-project",
+    configPath: path.join(projectRoot, ".project"),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+  db.upsertProject(project);
+  db.saveTools(project.id, [
+    {
+      name: "maker_build_current_directory",
+      category: "build",
+      required: [],
+      inputSchema: { type: "object", properties: { timeout_ms: { type: "number" } } },
+      description: "Build current Maker project"
+    },
+    {
+      name: "generate_image",
+      category: "image",
+      required: ["prompt", "name", "target_size"],
+      inputSchema: {
+        type: "object",
+        properties: {
+          prompt: { type: "string" },
+          name: { type: "string" },
+          target_size: { type: "string" }
+        },
+        required: ["prompt", "name", "target_size"]
+      },
+      description: "Generate project image"
+    }
+  ], { tools: ["maker_build_current_directory", "generate_image"] });
+
+  registerAgentRoutes(app);
+  await app.ready();
+
+  const created = jsonResponse(await app.inject({
+    method: "POST",
+    url: "/api/agent/sessions",
+    payload: { title: "P0 API loop", mode: "execute", projectId: project.id }
+  }), "create session");
+  const sessionId = created.session.id as string;
+
+  process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY = "只读回答：已读取当前项目、日志和预览状态，没有请求副作用动作。";
+  const readonlyTurn = jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/messages`,
+    payload: {
+      content: "先只读看一下当前项目状态。",
+      projectId: project.id,
+      page: { activeTab: "gameLogs", preview: { active: true, hidden: false, muted: false, projectId: project.id } }
+    }
+  }), "readonly turn");
+  const readonlyAssistant = latestAssistant(readonlyTurn.messages as JsonRecord[]);
+  assert.match(readonlyAssistant.content, /只读回答/, "readonly chat should return model text");
+  assert.equal((await listActionPreviews(sessionId)).length, 0, "readonly chat should not create action previews");
+  assert.ok(timeline(readonlyAssistant).some((event) => event.type === "final_report" && event.status === "success"), "readonly chat should include successful final_report timeline");
+
+  process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY = [
+    "我会生成文件修改和构建预览，等待确认后执行。",
+    "MAKER_AGENT_ACTIONS```json",
+    JSON.stringify({
+      actions: [
+        { actionKind: "file_write", args: { path: "src/main.lua", content: "return 'after api loop'\n" } },
+        { actionKind: "maker_build", args: { arguments: { timeout_ms: 1000 } } }
+      ]
+    }),
+    "```"
+  ].join("\n");
+  const actionTurn = jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/messages`,
+    payload: {
+      content: "把脚本改成 after api loop，然后构建。",
+      projectId: project.id,
+      page: { activeTab: "gameLogs", selection: { type: "asset", relativePath: "assets/image/reference.png" } }
+    }
+  }), "action turn");
+  const previews = await listActionPreviews(sessionId);
+  const filePreview = previews.find((preview) => preview.actionKind === "file_write");
+  const buildPreview = previews.find((preview) => preview.actionKind === "maker_build");
+  assert.ok(filePreview, "chat should create file_write preview");
+  assert.ok(buildPreview, "chat should create maker_build preview");
+  assert.match(String(filePreview.raw?.preview?.diff ?? ""), /\+return 'after api loop'/, "file preview should include diff");
+  assert.ok(buildPreview.raw?.toolSchema, "build preview should include schema evidence");
+
+  jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/action-previews/${filePreview.id}/decision`,
+    payload: { decision: "approved", reason: "verify p0 file edit" }
+  }), "approve file preview");
+  const executedFile = jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/action-previews/${filePreview.id}/execute`
+  }), "execute file preview");
+  assert.equal(fs.readFileSync(path.join(sourceDir, "main.lua"), "utf8"), "return 'after api loop'\n", "file action should modify project file");
+  const fileAssistant = latestAssistant(executedFile.messages as JsonRecord[]);
+  assert.match(fileAssistant.content, /未验证项/, "file execution report should keep unverified items explicit");
+
+  process.env.TAPTAP_MAKER_TOOL_FIXTURE_JSON = JSON.stringify({
+    maker_build_current_directory: {
+      content: [{ type: "text", text: "fixture build succeeded" }],
+      structuredContent: { status: "succeeded", artifact: "fixture" }
+    }
+  });
+  jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/action-previews/${buildPreview.id}/decision`,
+    payload: { decision: "approved", reason: "verify p0 build" }
+  }), "approve build preview");
+  const executedBuild = jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/action-previews/${buildPreview.id}/execute`
+  }), "execute build preview");
+  const buildAssistant = latestAssistant(executedBuild.messages as JsonRecord[]);
+  assert.match(buildAssistant.content, /构建日志文件：\.maker\\logs\\build\\build-success\.txt|构建日志文件：\.maker\/logs\/build\/build-success\.txt/, "build execution should report build log evidence");
+  assert.ok(timeline(buildAssistant).some((event) => event.type === "validation" && event.status === "success"), "build execution should include successful validation timeline");
+  assert.equal((buildAssistant.metadata?.evidenceBundle?.unverified ?? []).length, 0, "build execution evidence should not add unverified items");
+
+  process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY = [
+    "我会先生成资源生成预览。",
+    "MAKER_AGENT_ACTIONS```json",
+    JSON.stringify({
+      actions: [
+        { actionKind: "maker_tool_call", args: { toolName: "generate_image", arguments: { prompt: "coin", name: "coin", target_size: "128x128" } } }
+      ]
+    }),
+    "```"
+  ].join("\n");
+  const generationTurn = jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/messages`,
+    payload: { content: "生成一个金币图标。", projectId: project.id }
+  }), "generation preview turn");
+  const generationPreview = (await listActionPreviews(sessionId)).find((preview) => preview.actionKind === "maker_tool_call" && preview.toolName === "generate_image");
+  assert.ok(generationPreview, "generation request should create maker_tool_call preview");
+  assert.match(String(generationPreview.expectedCostText ?? ""), /额度/, "generation preview should warn about quota before execution");
+  assert.ok(latestAssistant(generationTurn.messages as JsonRecord[]).content.includes("未验证项"), "generation preview report should not claim completion");
+
+  console.log("Agent P0 API loop verification passed.");
+} finally {
+  delete process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY;
+  delete process.env.TAPTAP_MAKER_TOOL_FIXTURE_JSON;
+  await app.close().catch(() => undefined);
+  closeDatabase?.();
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}

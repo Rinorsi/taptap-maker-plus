@@ -85,8 +85,8 @@ type ThreadProps = {
   onResendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onStopGeneration: () => void;
   actionPreviews: AgentActionPreviewRecord[];
-  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void;
-  onExecuteActionPreview: (previewId: string) => void;
+  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void | Promise<void>;
+  onExecuteActionPreview: (previewId: string) => void | Promise<void>;
   onJumpToMessage: (messageId: string) => Promise<void>;
   onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
 };
@@ -132,14 +132,6 @@ export const Thread: FC<ThreadProps> = ({
     () => messages.filter((message) => message.role !== "system"),
     [messages],
   );
-  const latestAssistantMessageId = useMemo(() => {
-    for (let index = visibleMessages.length - 1; index >= 0; index -= 1) {
-      const message = visibleMessages[index];
-      if (message?.role === "assistant" && message.content.trim() && !isAgentRuntimeErrorMessage(message)) return message.id;
-    }
-    return undefined;
-  }, [visibleMessages]);
-
   const rows = useMemo<VirtualThreadRow[]>(() => {
     if (showEmptyWelcome) return [];
     const nextRows: VirtualThreadRow[] = [];
@@ -389,7 +381,7 @@ export const Thread: FC<ThreadProps> = ({
                           message={row.message}
                           expanded={expandedMessageIds.has(row.message.id)}
                           onToggleExpanded={() => toggleMessageExpanded(row.message.id)}
-                          streamText={activeRunCount > 0 && row.message.id === latestAssistantMessageId}
+                          streamText={isStreamingAssistantMessage(row.message)}
                           busyAction={busyMessageActionId === row.message.id}
                           onResendContent={(content) => resendMessageContent(content, row.message.id)}
                           onRegenerateAssistant={() => regenerateAssistantMessage(row.message)}
@@ -729,6 +721,10 @@ function getVisibleMessageContent(content: string, expanded: boolean) {
 function findMessageElement(container: HTMLElement | null, messageId: string) {
   if (!container) return undefined;
   return Array.from(container.querySelectorAll<HTMLElement>("[data-message-id]")).find((node) => node.dataset.messageId === messageId);
+}
+
+function isStreamingAssistantMessage(message: AgentMessageRecord) {
+  return message.role === "assistant" && message.metadata.optimistic === true && message.metadata.runtimeStatus === "running";
 }
 
 const VirtualAgentMessage = memo(function VirtualAgentMessage({
@@ -1374,18 +1370,52 @@ const ThreadWelcome: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }
 
 const ConversationActionPreviewStrip: FC<{
   previews: AgentActionPreviewRecord[];
-  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void;
-  onExecuteActionPreview: (previewId: string) => void;
+  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void | Promise<void>;
+  onExecuteActionPreview: (previewId: string) => void | Promise<void>;
 }> = ({ previews, onDecideActionPreview, onExecuteActionPreview }) => {
+  const [busyActionId, setBusyActionId] = useState<string>();
+  const [feedback, setFeedback] = useState("");
   const visiblePreviews = previews
     .filter((preview) => preview.status === "pending" || preview.status === "approved")
     .slice(0, 3);
   if (!visiblePreviews.length) return null;
+
+  async function decide(preview: AgentActionPreviewRecord, decision: "approved" | "rejected") {
+    setBusyActionId(`${preview.id}:${decision}`);
+    setFeedback("");
+    try {
+      await onDecideActionPreview(preview.id, decision);
+      setFeedback(decision === "approved" ? `已批准：${preview.title}` : `已拒绝：${preview.title}`);
+    } finally {
+      setBusyActionId(undefined);
+    }
+  }
+
+  async function execute(preview: AgentActionPreviewRecord) {
+    setBusyActionId(`${preview.id}:execute`);
+    setFeedback("");
+    try {
+      await onExecuteActionPreview(preview.id);
+      setFeedback(`已发送执行：${preview.title}`);
+    } finally {
+      setBusyActionId(undefined);
+    }
+  }
+
   return (
     <div className="mx-3 mb-2 grid gap-2">
+      {feedback ? (
+        <div className="rounded-full border border-[#00d1bf]/25 bg-[#00d1bf]/10 px-3 py-1 text-[11px] text-[#008f84] dark:text-[#00d1bf]">
+          {feedback}
+        </div>
+      ) : null}
       {visiblePreviews.map((preview) => {
         const diff = readPreviewDiff(preview);
         const schemaSummary = readPreviewSchemaSummary(preview);
+        const rejecting = busyActionId === `${preview.id}:rejected`;
+        const approving = busyActionId === `${preview.id}:approved`;
+        const executing = busyActionId === `${preview.id}:execute`;
+        const busy = Boolean(busyActionId);
         return (
           <article key={preview.id} className="overflow-hidden rounded-xl border border-amber-300/35 bg-amber-50/90 text-[12px] shadow-sm backdrop-blur dark:border-amber-300/20 dark:bg-amber-300/10">
             <div className="flex items-start justify-between gap-3 px-3 py-2">
@@ -1408,16 +1438,16 @@ const ConversationActionPreviewStrip: FC<{
               <div className="flex shrink-0 items-center gap-1">
                 {preview.status === "pending" ? (
                   <>
-                    <Button type="button" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => onDecideActionPreview(preview.id, "rejected")}>
-                      拒绝
+                    <Button type="button" variant="ghost" className="h-7 px-2 text-[11px]" disabled={busy} onClick={() => void decide(preview, "rejected")}>
+                      {rejecting ? "拒绝中..." : "拒绝"}
                     </Button>
-                    <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" onClick={() => onDecideActionPreview(preview.id, "approved")}>
-                      批准
+                    <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" disabled={busy} onClick={() => void decide(preview, "approved")}>
+                      {approving ? "批准中..." : "批准"}
                     </Button>
                   </>
                 ) : (
-                  <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" onClick={() => onExecuteActionPreview(preview.id)}>
-                    执行
+                  <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" disabled={busy} onClick={() => void execute(preview)}>
+                    {executing ? "执行中..." : "执行"}
                   </Button>
                 )}
               </div>
@@ -1554,6 +1584,21 @@ const defaultWorkStatusMode = {
   icon: CheckIcon,
 };
 
+const slashCommandOptions: Array<{
+  command: string;
+  label: string;
+  description: string;
+  workStatusMode: WorkStatusMode;
+  insertText: string;
+}> = [
+  { command: "/想法", label: "想法", description: "展开玩法、系统、关卡或资源方向，不改文件。", workStatusMode: "ask", insertText: "/想法 " },
+  { command: "/原型", label: "原型", description: "先做最小可玩切片，允许生成文件预览。", workStatusMode: "plan", insertText: "/原型 " },
+  { command: "/样板", label: "样板", description: "基于现有项目结构生成或修改模板文件。", workStatusMode: "plan", insertText: "/样板 " },
+  { command: "/体检", label: "体检", description: "只读检查项目、日志、构建状态和风险。", workStatusMode: "readonly", insertText: "/体检 " },
+  { command: "/发布", label: "发布", description: "读取构建、日志和发布材料，先列验证清单。", workStatusMode: "plan", insertText: "/发布 " },
+  { command: "/管家", label: "管家", description: "整理项目状态和下一步任务，不直接改项目。", workStatusMode: "learn", insertText: "/管家 " }
+];
+
 const Composer: FC<{
   onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
   onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
@@ -1564,6 +1609,7 @@ const Composer: FC<{
   const [workStatusMode, setWorkStatusMode] = useState<WorkStatusMode>("default");
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
   const [workStatusMenuOpen, setWorkStatusMenuOpen] = useState(false);
+  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSettings, setModelSettings] = useState<AgentRuntimeSettings>();
   const [runtimeModelIds, setRuntimeModelIds] = useState<string[]>([]);
@@ -1574,10 +1620,16 @@ const Composer: FC<{
   const [attachmentError, setAttachmentError] = useState("");
   const [sendingWithAttachments, setSendingWithAttachments] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const composerControlsRef = useRef<HTMLDivElement | null>(null);
+  const composerShellRef = useRef<HTMLDivElement | null>(null);
   const composerInput = unstable_useComposerInput();
   const selectedPermissionMode = permissionModes.find((mode) => mode.value === permissionMode) ?? permissionModes[0];
   const selectedWorkStatusMode = workStatusModes.find((mode) => mode.value === workStatusMode) ?? defaultWorkStatusMode;
+  const slashQuery = composerInput.value.startsWith("/") ? composerInput.value.slice(1).trim().toLowerCase() : "";
+  const visibleSlashCommands = slashCommandOptions.filter((option) => {
+    if (!composerInput.value.startsWith("/")) return false;
+    if (!slashQuery) return true;
+    return option.command.toLowerCase().includes(slashQuery) || option.label.toLowerCase().includes(slashQuery);
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -1592,18 +1644,19 @@ const Composer: FC<{
   }, []);
 
   useEffect(() => {
-    if (!isExpanded && !permissionMenuOpen && !workStatusMenuOpen && !modelMenuOpen) return;
+    if (!isExpanded && !permissionMenuOpen && !workStatusMenuOpen && !slashMenuOpen && !modelMenuOpen) return;
     const closeMenusOnOutsidePointerDown = (event: PointerEvent) => {
       const target = event.target;
-      if (target instanceof Node && composerControlsRef.current?.contains(target)) return;
+      if (target instanceof Node && composerShellRef.current?.contains(target)) return;
       setIsExpanded(false);
       setPermissionMenuOpen(false);
       setWorkStatusMenuOpen(false);
+      setSlashMenuOpen(false);
       setModelMenuOpen(false);
     };
     document.addEventListener("pointerdown", closeMenusOnOutsidePointerDown, true);
     return () => document.removeEventListener("pointerdown", closeMenusOnOutsidePointerDown, true);
-  }, [isExpanded, modelMenuOpen, permissionMenuOpen, workStatusMenuOpen]);
+  }, [isExpanded, modelMenuOpen, permissionMenuOpen, slashMenuOpen, workStatusMenuOpen]);
 
   useEffect(() => {
     if (!modelMenuOpen) return;
@@ -1702,17 +1755,25 @@ const Composer: FC<{
   async function sendComposerMessage() {
     const text = composerInput.value.trim();
     if (!text && pendingAttachments.length === 0) return;
+    const content = buildComposerMessageContent(text || "请查看附件。", permissionMode, workStatusMode);
     setSendingWithAttachments(true);
     setAttachmentError("");
     try {
-      await onSendMessage(text || "请查看附件。", pendingAttachments.map(({ id, previewUrl, ...attachment }) => attachment));
+      await onSendMessage(content, pendingAttachments.map(({ id, previewUrl, ...attachment }) => attachment));
       setPendingAttachments([]);
       composerInput.setText("");
+      setSlashMenuOpen(false);
     } catch (caught) {
       setAttachmentError(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setSendingWithAttachments(false);
     }
+  }
+
+  function selectSlashCommand(option: (typeof slashCommandOptions)[number]) {
+    setWorkStatusMode(option.workStatusMode);
+    composerInput.setText(option.insertText);
+    setSlashMenuOpen(false);
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -1751,15 +1812,25 @@ const Composer: FC<{
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col px-4">
       <div
+        ref={composerShellRef}
         className="agent-composer-shell flex w-full flex-col rounded-[18px] border border-[#d6d9de] bg-white shadow-[0_4px_18px_rgba(15,23,42,0.12)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.14)] focus-within:shadow-[0_8px_24px_rgba(15,23,42,0.14)] dark:border-white/12 dark:bg-[#2a2b30] dark:shadow-[0_10px_28px_rgba(0,0,0,0.24)]"
         onDrop={handleDrop}
         onDragOver={handleDragOver}
       >
         <textarea
           value={composerInput.value}
-          onChange={(event) => composerInput.setText(event.target.value)}
+          onChange={(event) => {
+            composerInput.setText(event.target.value);
+            setSlashMenuOpen(event.target.value.startsWith("/"));
+          }}
           onPaste={handlePaste}
           onKeyDown={(event) => {
+            if (event.key === "/" && !composerInput.value) setSlashMenuOpen(true);
+            if (event.key === "Escape" && slashMenuOpen) {
+              event.preventDefault();
+              setSlashMenuOpen(false);
+              return;
+            }
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               void sendComposerMessage();
@@ -1771,6 +1842,39 @@ const Composer: FC<{
           autoFocus
           aria-label="Agent Message Input"
         />
+        <AnimatePresence>
+          {slashMenuOpen && visibleSlashCommands.length ? (
+            <motion.div
+              className="absolute bottom-[104px] left-8 z-[10000] w-[360px] overflow-hidden rounded-2xl border border-black/10 bg-white p-2 shadow-[0_16px_50px_rgba(0,0,0,0.18)] dark:border-white/10 dark:bg-[#2b2c30]"
+              initial={{ opacity: 0, y: 8, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.97 }}
+              transition={{ type: "spring", stiffness: 420, damping: 28 }}
+            >
+              <div className="px-3 py-2 text-[12px] font-semibold text-agent-muted">
+                可用规则能力
+              </div>
+              <div className="grid gap-1">
+                {visibleSlashCommands.map((option) => (
+                  <button
+                    key={option.command}
+                    type="button"
+                    className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                    onClick={() => selectSlashCommand(option)}
+                  >
+                    <span className="mt-0.5 rounded-md bg-[#00d1bf]/10 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-[#008f84] dark:text-[#00d1bf]">
+                      {option.command}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-semibold text-agent-text">{option.label}</span>
+                      <span className="mt-0.5 block text-[12px] leading-snug text-agent-muted">{option.description}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
         <input
           ref={fileInputRef}
           type="file"
@@ -1783,7 +1887,8 @@ const Composer: FC<{
           }}
         />
         <PendingAttachmentTray attachments={pendingAttachments} error={attachmentError} onRemove={removePendingAttachment} />
-        <div ref={composerControlsRef} className="flex items-center justify-between gap-2 px-4 pb-3">
+        <ComposerRuleSummary permissionMode={permissionMode} workStatusMode={workStatusMode} />
+        <div className="flex items-center justify-between gap-2 px-4 pb-3">
           <div className="flex min-w-0 items-center gap-2">
             <div className="relative flex shrink-0 items-center">
               <TooltipIconButton
@@ -1992,6 +2097,48 @@ const Composer: FC<{
     </ComposerPrimitive.Root>
   );
 };
+
+const ComposerRuleSummary: FC<{ permissionMode: PermissionMode; workStatusMode: WorkStatusMode }> = ({ permissionMode, workStatusMode }) => {
+  const permission = permissionModes.find((mode) => mode.value === permissionMode) ?? permissionModes[0];
+  const workStatus = workStatusModes.find((mode) => mode.value === workStatusMode) ?? defaultWorkStatusMode;
+  return (
+    <div className="mx-4 mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-agent-muted">
+      <span className="rounded-full bg-black/[0.04] px-2 py-0.5 dark:bg-white/[0.06]">
+        本轮权限：{permission.label}
+      </span>
+      <span className="rounded-full bg-black/[0.04] px-2 py-0.5 dark:bg-white/[0.06]">
+        工作状态：{workStatus.label}
+      </span>
+      <span className="text-agent-subtle">会随消息发送给 Agent</span>
+    </div>
+  );
+};
+
+function buildComposerMessageContent(content: string, permissionMode: PermissionMode, workStatusMode: WorkStatusMode) {
+  const permissionText = permissionMode === "full-access"
+    ? "完全访问项目沙箱；文件/Maker/build 副作用仍必须先生成 action preview，生成类工具必须显示额度提示。"
+    : permissionMode === "auto-risk"
+      ? "替我批准低风险只读/诊断动作；文件写入、Maker 生成、构建和额度动作仍必须先生成 action preview。"
+      : "所有文件修改、Maker MCP、构建、联网和额度动作都必须先请求批准。";
+  const workStatusText = workStatusMode === "readonly"
+    ? "只读回答，不创建写入或 Maker 副作用动作。"
+    : workStatusMode === "ask"
+      ? "先给可选方案和需要的证据，不急着执行。"
+      : workStatusMode === "plan"
+        ? "先列计划、证据和验收点，再生成需要确认的动作预览。"
+        : workStatusMode === "goal"
+          ? "围绕当前目标持续推进；每轮输出证据和未验证项。"
+          : workStatusMode === "learn"
+            ? "总结项目状态和可复用知识，不把旧结论当当前事实。"
+            : "按当前上下文判断，只在有证据时行动。";
+  return [
+    "[本轮 Agent 规则]",
+    `权限：${permissionText}`,
+    `模式：${workStatusText}`,
+    "",
+    content
+  ].join("\n");
+}
 
 
 function formatModelLabel(modelId?: string) {

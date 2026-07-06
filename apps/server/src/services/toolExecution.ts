@@ -126,7 +126,7 @@ export async function executeToolCall(project: ProjectSummary, tool: ToolSummary
   updateTaskStatus(task.taskId, "running");
   const generation = isGenerationTool(tool) ? createGeneration(project.id, tool.name, args) : undefined;
   try {
-    const result = await runtimeManager.callTool(project, tool.name, args);
+    const result = readMakerToolFixtureResult(tool.name) ?? await runtimeManager.callTool(project, tool.name, args);
     const typedResult = result as { isError?: boolean };
     if (typedResult?.isError) {
       throw new Error(extractMcpText(result) || "MCP Tool returned an error");
@@ -154,4 +154,13 @@ export async function executeToolCall(project: ProjectSummary, tool: ToolSummary
     const failedGeneration = generation ? finishGeneration(generation.id, "failed", undefined, message) : undefined;
     throw Object.assign(new Error(message), { task: failedTask, generation: failedGeneration }) as ToolExecutionError;
   }
+}
+
+function readMakerToolFixtureResult(toolName: string): unknown | undefined {
+  const raw = process.env.TAPTAP_MAKER_TOOL_FIXTURE_JSON;
+  if (!raw) return undefined;
+  const parsed = JSON.parse(raw) as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return parsed;
+  const record = parsed as Record<string, unknown>;
+  return Object.prototype.hasOwnProperty.call(record, toolName) ? record[toolName] : parsed;
 }

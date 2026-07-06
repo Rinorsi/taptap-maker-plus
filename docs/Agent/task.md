@@ -97,7 +97,7 @@
 | [x] | 停止生成按钮 | 本轮实现说明：停止按钮已从 assistant-ui composer 透传到 `useAgentWorkspace.stopGeneration()`；前端用 `AbortController` 取消当前 `sendAgentMessage` 请求，`apiFetch` 对主动 abort 不再重试；后端在 `POST /api/agent/sessions/:sessionId/messages` 中监听请求中止并把 `AbortSignal` 传给 openai-compatible、Anthropic 和 Codex CLI runtime；中止后落库一条 `runtimeCanceled` / `runtimeStatus: "canceled"` assistant 消息。继续生成仍是独立 task。 |
 | [ ] | 继续生成 | 被停止或截断后可继续生成。 |
 | [~] | 输入框快捷体验 | 中文输入法、Enter/Shift+Enter、长文本粘贴、草稿保存。本轮实现说明：输入框改为可控 composer，支持 Enter 发送、Shift+Enter 换行，并通过 typecheck/build；中文输入法和草稿保存仍需后续实测/补齐。 |
-| [ ] | `/` 指令入口 | 先支持 `/想法`、`/原型`、`/样板`、`/体检`、`/发布`、`/管家`。 |
+| [x] | `/` 指令入口 | 先支持 `/想法`、`/原型`、`/样板`、`/体检`、`/发布`、`/管家`。本轮实现说明：composer 输入 `/` 会弹出可用规则能力面板，点击后插入对应指令并同步工作状态；权限模式和工作状态会以“本轮 Agent 规则”随消息发送，用户能看到“完全访问 / 替我批准 / 只读 / 计划”等设置是否进入本轮。 |
 | [ ] | `@` 引用入口 | 先支持 `@当前项目`、`@日志`、`@资源`、`@预览`、`@知识库`。 |
 | [~] | 对话附件数据模型 | 先读现有上传/资产 API，再决定表结构或 metadata 扩展。本轮实现说明：未新增 DB 表；附件文件保存到 `data/agent-attachments/<sessionId>/`，消息通过 `agent_messages.metadata_json.attachments` 持久化稳定引用；Slice 4 已补充 `textPreview` / `textTruncated` 元数据字段，用于文本附件上下文预览；正式附件表、索引和多模态语义仍未做。 |
 | [x] | 上传文件按钮 | 输入框上传按钮真正挂到当前消息，不只是打开 Files tab。本轮实现说明：`Thread.tsx` 的“上传文件”打开本地 file input，生成待发送附件卡，发送后写入后端并随消息展示。 |
@@ -316,7 +316,7 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
 当前优先级调整：下一轮先做“聊天对话可以根据用户选择的项目、文件和图片上下文修改游戏”的最小闭环。Codex CLI / OpenAI-compatible / Anthropic 只是模型执行层；软件侧先把上下文选择、文件读写、图片附件、Maker MCP 调用、构建和日志证据串起来。Butler、subagent、长期记忆、Studio Mode 暂时后置。
 
 1. [x] 先完成 P0-UX Slice 0/1：基础聊天体验审查 + 消息动作闭环。  
-   本轮实现说明：消息编辑后重新发送、用户消息重发、Assistant 重新生成、失败重试已形成真实发送/持久化闭环；停止生成、附件/粘贴和基础图片预览已有切片，但仍需桌面端真实验收。
+   本轮实现说明：消息编辑后重新发送、用户消息重发、Assistant 重新生成、失败重试已形成真实发送/持久化闭环；停止生成、附件/粘贴和基础图片预览已有切片，但仍需桌面端真实验收。最新补充：已修复发送新消息时上一条已完成 assistant 回复重复触发打字机的问题；action preview 审批/执行按钮现在有“审批中/执行中/已发送”反馈，避免用户点完不知道是否生效。
 2. [x] 聊天 Agent 上下文选择入口：当前项目、用户选中文件、用户粘贴/上传图片、相关日志和当前预览状态能进入一次 turn 的上下文，且不把大文件/base64 直接塞满上下文。  
    本轮实现说明：`appendUserAgentMessage` 每轮生成 Harness context/loading timeline 和 Evidence Bundle；当前项目、page activeTab/selection、工具/资产/构建日志摘要、附件引用进入 context snapshot；图片附件以 URL/元数据进入 timeline/evidence，不塞 base64；文本附件继续使用 4000 字符预览。补充实现：`AgentShellLayout` 将 `page.preview` 随消息发送，包含 `active/hidden/muted/projectId`，Harness 写入 `preview_state` evidence；预览交互本身仍单独标为未验证项。
 3. [x] Codex 基础能力接入软件：把系统指令、项目指令、模型/思考程度、工作区、工具权限和会话 ID 明确传给 Codex runtime；Codex 模式下上下文压缩继续交给 runtime 管理。  
@@ -339,7 +339,9 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
    本轮实现说明：assistant metadata 新增 `evidenceBundle`，记录 context、attachment、preview_state、action_preview、file/tool/build evidence 和未验证项；普通 assistant 回复和 action 执行后的 assistant 消息都会把 Evidence Bundle 简版追加到正文“证据报告”，用户不需要查看 raw metadata 也能看到已验证/未执行/未验证项。专用 Evidence 卡片仍可后续优化，但最小报告已落地。
 12. [x] Agent Harness 最小闭环自动验证脚本。  
    本轮实现说明：新增 `scripts/verify-agent-harness.ts` 与 `npm run verify:agent-harness`，使用临时数据目录和临时 Maker 项目验证 `MAKER_AGENT_ACTIONS` 解析、项目内路径限制、文本文件 list/read/search/create/edit/write、diff 预览、Maker build/tool action preview、`tools.json` schema 证据和生成类工具额度提示。补充实现：`agentRuntimeBridge` 支持测试专用 `TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY`，验证脚本已穿过 `appendUserAgentMessage -> action preview -> approve -> execute` 对话级链路，覆盖当前 page selection、preview state、文本/图片附件、图片附件 Maker MCP 引用解析、正式 assistant 证据报告和执行后 assistant 结果消息。
-13. [ ] Stage Router、Butler、Asset Sidecar、subagent runner、长期记忆和 Studio Mode 后置到聊天修改游戏闭环稳定之后。
+13. [x] Agent P0 API 路由级闭环验收脚本。  
+   本轮实现说明：新增 `scripts/verify-agent-p0-loop.ts` 与 `npm run verify:agent-p0-loop`，通过 Fastify `app.inject` 走真实 Agent HTTP 路由，覆盖只读问答、文件修改 action preview、审批、执行、Maker build action preview、执行后读取项目 `.maker/logs/build` 和 runtime logs、资源生成前额度提示、未验证项不被写成已完成。Maker tool fixture 仅由 `TAPTAP_MAKER_TOOL_FIXTURE_JSON` 测试环境变量启用，正常 runtime 不受影响。
+14. [ ] Stage Router、Butler、Asset Sidecar、subagent runner、长期记忆和 Studio Mode 后置到聊天修改游戏闭环稳定之后。
 
 ### 第二批：项目只读内省 + 构建预览
 
@@ -399,18 +401,18 @@ P0 通过标准：
 
 - [ ] 基础聊天体验 P0-UX 通过：会话、消息动作、附件、粘贴、错误状态可用。
 - [ ] Maker Agent Harness 有统一 turn 状态机和 runtime event contract。
-- [ ] 正式对话框能展示 Harness timeline，而不是只显示最终文本。
-- [ ] 一个项目 Agent 会话可以完成只读问答。
-- [ ] 一个项目 Agent 会话可以先计划，再经确认修改一个小文件。
-- [ ] 文件修改前有 action preview。
-- [ ] Maker build 前有 action preview。
-- [ ] build 后读取构建日志。
-- [ ] 最终报告带 Evidence Bundle。
-- [ ] 资源生成前有额度确认。
+- [x] 正式对话框能展示 Harness timeline，而不是只显示最终文本。
+- [x] 一个项目 Agent 会话可以完成只读问答。
+- [x] 一个项目 Agent 会话可以先计划，再经确认修改一个小文件。
+- [x] 文件修改前有 action preview。
+- [x] Maker build 前有 action preview。
+- [x] build 后读取构建日志。
+- [x] 最终报告带 Evidence Bundle。
+- [x] 资源生成前有额度确认。
 - [ ] 资源生成后写入 provenance。
 - [ ] 快捷管家能跨项目检索摘要并回答方向问题。
 - [ ] 快捷管家不会直接改项目。
-- [ ] 未验证项不会被写成已完成。
+- [x] 未验证项不会被写成已完成。
 - [ ] Project Agent 能识别至少 6 个游戏研发阶段并输出对应门禁卡。
 - [ ] UI/HUD 任务能触发 YogaUI / NanoVG 基础避坑检查。
 - [ ] 多人/存档任务能触发 server-authority 和 cloud/save 边界检查。

@@ -41,8 +41,8 @@ export function AgentChatPanel({
   messageIndex?: AgentMessageIndex;
   actionPreviews: AgentActionPreviewRecord[];
   loading: boolean;
-  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void;
-  onExecuteActionPreview: (previewId: string) => void;
+  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void | Promise<void>;
+  onExecuteActionPreview: (previewId: string) => void | Promise<void>;
   onSynced: () => void;
   onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onStopGeneration: () => void;

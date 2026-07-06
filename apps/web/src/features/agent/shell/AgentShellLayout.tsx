@@ -209,13 +209,13 @@ export function AgentShellLayout({
   onDecideActionPreview: (
     previewId: string,
     decision: "approved" | "rejected",
-  ) => void;
+  ) => void | Promise<void>;
   onCreateActionPreview: (input: {
     actionKind: AgentActionKind;
     projectId?: string;
     args?: Record<string, unknown>;
   }) => void;
-  onExecuteActionPreview: (previewId: string) => void;
+  onExecuteActionPreview: (previewId: string) => void | Promise<void>;
   onSynced: () => void;
   onLoadEarlierMessages: () => Promise<void>;
   onLoadLaterMessages: () => Promise<void>;

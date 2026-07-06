@@ -43,8 +43,8 @@ export function AssistantUiChatSurface({
   onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onStopGeneration: () => void;
   actionPreviews: AgentActionPreviewRecord[];
-  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void;
-  onExecuteActionPreview: (previewId: string) => void;
+  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void | Promise<void>;
+  onExecuteActionPreview: (previewId: string) => void | Promise<void>;
   onLoadEarlierMessages: () => Promise<void>;
   onLoadLaterMessages: () => Promise<void>;
   onJumpToMessage: (messageId: string) => Promise<void>;

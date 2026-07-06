@@ -49,9 +49,9 @@ export function AgentAppShell({
         onSelectSession={(sessionId) => void agent.loadSession(sessionId)}
         onRenameSession={(sessionId, title) => agent.renameSession(sessionId, title)}
         onArchiveSession={(sessionId) => agent.archiveSession(sessionId)}
-        onDecideActionPreview={(previewId, decision) => void agent.decideActionPreview(previewId, decision)}
+        onDecideActionPreview={(previewId, decision) => agent.decideActionPreview(previewId, decision)}
         onCreateActionPreview={(input) => void agent.createActionPreview(input)}
-        onExecuteActionPreview={(previewId) => void agent.executeActionPreview(previewId)}
+        onExecuteActionPreview={(previewId) => agent.executeActionPreview(previewId)}
         onLoadEarlierMessages={() => agent.loadEarlierMessages()}
         onLoadLaterMessages={() => agent.loadLaterMessages()}
         onJumpToMessage={(messageId) => agent.jumpToMessage(messageId)}

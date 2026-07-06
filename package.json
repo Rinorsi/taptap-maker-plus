@@ -20,6 +20,7 @@
     "lint": "npm run lint --workspace @taptap/server && npm run lint --workspace @taptap/web",
     "verify:assets": "tsx scripts/verify-asset-governance.ts",
     "verify:agent-harness": "tsx scripts/verify-agent-harness.ts",
+    "verify:agent-p0-loop": "tsx scripts/verify-agent-p0-loop.ts",
     "verify:mcp-runtime": "tsx scripts/verify-mcp-runtime-launch.ts",
     "collect:diagnostics": "node scripts/collect-desktop-diagnostics.mjs --open",
     "desktop:dev": "npm run cleanup:tauri-dev && tauri dev",

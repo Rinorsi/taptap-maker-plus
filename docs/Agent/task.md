@@ -317,8 +317,8 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
 
 1. [x] 先完成 P0-UX Slice 0/1：基础聊天体验审查 + 消息动作闭环。  
    本轮实现说明：消息编辑后重新发送、用户消息重发、Assistant 重新生成、失败重试已形成真实发送/持久化闭环；停止生成、附件/粘贴和基础图片预览已有切片，但仍需桌面端真实验收。
-2. [~] 聊天 Agent 上下文选择入口：当前项目、用户选中文件、用户粘贴/上传图片、相关日志和当前预览状态能进入一次 turn 的上下文，且不把大文件/base64 直接塞满上下文。  
-   本轮实现说明：`appendUserAgentMessage` 每轮生成 Harness context/loading timeline 和 Evidence Bundle；当前项目、page activeTab/selection、工具/资产/构建日志摘要、附件引用进入 context snapshot；图片附件以 URL/元数据进入 timeline/evidence，不塞 base64；文本附件继续使用 4000 字符预览。当前预览状态仍未作为独立结构化字段从 `AgentShellLayout` 传入消息 API，因此预览证据会标为未验证。
+2. [x] 聊天 Agent 上下文选择入口：当前项目、用户选中文件、用户粘贴/上传图片、相关日志和当前预览状态能进入一次 turn 的上下文，且不把大文件/base64 直接塞满上下文。  
+   本轮实现说明：`appendUserAgentMessage` 每轮生成 Harness context/loading timeline 和 Evidence Bundle；当前项目、page activeTab/selection、工具/资产/构建日志摘要、附件引用进入 context snapshot；图片附件以 URL/元数据进入 timeline/evidence，不塞 base64；文本附件继续使用 4000 字符预览。补充实现：`AgentShellLayout` 将 `page.preview` 随消息发送，包含 `active/hidden/muted/projectId`，Harness 写入 `preview_state` evidence；预览交互本身仍单独标为未验证项。
 3. [x] Codex 基础能力接入软件：把系统指令、项目指令、模型/思考程度、工作区、工具权限和会话 ID 明确传给 Codex runtime；Codex 模式下上下文压缩继续交给 runtime 管理。  
    本轮实现说明：`runAgentRuntime` payload 新增 `sessionId`；Codex/OpenAI-compatible/Anthropic prompt 均写入会话 ID、项目 root、项目 AGENTS、工具权限和 `MAKER_AGENT_ACTIONS` 动作协议；Codex 仍使用 `compressAgentContext`/`serializeCompressedAgentContext` 交给 runtime prompt 管理上下文压缩；provider 边界继续保留 `openai-compatible`、`anthropic`、`codex-cli`。
 4. [x] 文件新增/读取/修改最小 action：支持文本文件 list/read/search/create/edit/write，路径必须限制在当前 Maker 项目和允许的工作区内；修改前生成 diff/action preview。  
@@ -330,13 +330,13 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
 7. [x] 构建与日志验证：修改游戏后能触发 Maker build，读取 build logs/runtime logs，把成功、失败、未验证状态写入最终回复。  
    本轮实现说明：新增 `maker_build` action，执行时调用 `maker_build_current_directory`，并读取 `getProjectBuildLogs(project)` 写入执行结果 data 和正式 assistant timeline；Evidence Bundle 对 build action 标记 verified，非 build 动作保留“预览交互未验证”。
 8. [~] 正式对话 timeline：thinking、读取文件、查看图片、修改文件、MCP 调用、构建、日志、diff、错误卡和最终报告都用正式对话框展示，不只输出一整段最终文本。  
-   本轮实现说明：后端写入 `metadata.timelineEvents`，复用现有 `AgentProcessTimeline` 渲染 reasoning/file/tool/fileChange/approval/error；action 执行结果由 system message 改为 assistant message，能在正式对话中显示工具/文件变化卡。仍未新增专门 final_report 卡类型，当前最终报告通过 assistant 文本 + Evidence Bundle metadata 承载。
+   本轮实现说明：后端写入 `metadata.timelineEvents`，复用现有 `AgentProcessTimeline` 渲染 reasoning/file/tool/fileChange/approval/error；action 执行结果由 system message 改为 assistant message，能在正式对话中显示工具/文件变化卡。补充实现：聊天正文 composer 上方新增 action preview strip，显示待审批/待执行动作、风险、额度/耗时、影响路径、schema 摘要和 diff，可直接批准/拒绝/执行。仍未新增专门 final_report 卡类型，当前最终报告通过 assistant 文本 + Evidence Bundle metadata 承载。
 9. [x] 新增 Maker Agent Harness 骨架和 Runtime Event Contract，只覆盖本轮所需的 context_loading、file_read、file_changed、tool_call、build、validation、error、final_report 事件。  
    本轮实现说明：新增 `harnessTypes.ts`、`harnessActionParser.ts`，最小事件映射到现有 UI 可识别的 `reasoning/file/tool/fileChange/approval/error`；context_loading、图片查看、action preview、diff、Maker tool/build、错误和执行结果均有 timeline 入口。
 10. [~] 接入 Rule Gate / Evidence Gate / Validation Gate 的最小版：禁止猜路径/字段/schema；读不到证据就向用户要文件、日志或截图。  
    本轮实现说明：runtime prompt、Harness 初始事件、文件路径解析、Maker tool schema resolver 均加入“禁止猜路径/字段/schema”约束；工具 schema 来自项目工具表或真实 `tools.json`；文件路径越界/缺失会拒绝。复杂 Evidence Gate 尚未做自动追问状态机，当前由 prompt + action 执行错误 + timeline error 承载。
-11. [~] 最终报告统一带 Evidence Bundle 简版：列出改了哪些文件、调用了什么 MCP、构建/日志证据和未验证项。  
-   本轮实现说明：assistant metadata 新增 `evidenceBundle`，记录 context、attachment、action_preview、file/tool/build evidence 和未验证项；执行 action 后的 assistant 消息也写入 Evidence Bundle。前端尚未单独渲染 Evidence Bundle 卡片，用户可从 timeline 和执行结果正文看到关键证据。
+11. [x] 最终报告统一带 Evidence Bundle 简版：列出改了哪些文件、调用了什么 MCP、构建/日志证据和未验证项。  
+   本轮实现说明：assistant metadata 新增 `evidenceBundle`，记录 context、attachment、preview_state、action_preview、file/tool/build evidence 和未验证项；普通 assistant 回复和 action 执行后的 assistant 消息都会把 Evidence Bundle 简版追加到正文“证据报告”，用户不需要查看 raw metadata 也能看到已验证/未执行/未验证项。专用 Evidence 卡片仍可后续优化，但最小报告已落地。
 12. [ ] Stage Router、Butler、Asset Sidecar、subagent runner、长期记忆和 Studio Mode 后置到聊天修改游戏闭环稳定之后。
 
 ### 第二批：项目只读内省 + 构建预览

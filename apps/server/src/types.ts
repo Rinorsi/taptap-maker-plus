@@ -329,6 +329,12 @@ export type AgentSelectionReference =
 export type AgentPageState = {
   activeTab?: AgentRightPanelTab;
   selection?: AgentSelectionReference;
+  preview?: {
+    active: boolean;
+    hidden: boolean;
+    muted: boolean;
+    projectId?: string;
+  };
 };
 
 export type AgentContextSnapshot = {

@@ -68,7 +68,13 @@ const agentMessageCreateSchema = z.object({
       z.object({ type: z.literal("tool"), toolName: z.string().min(1) }),
       z.object({ type: z.literal("task"), taskId: z.string().min(1) }),
       z.object({ type: z.literal("asset"), relativePath: z.string().min(1) })
-    ]).optional()
+    ]).optional(),
+    preview: z.object({
+      active: z.boolean(),
+      hidden: z.boolean(),
+      muted: z.boolean(),
+      projectId: z.string().min(1).optional()
+    }).optional()
   }).optional()
 });
 

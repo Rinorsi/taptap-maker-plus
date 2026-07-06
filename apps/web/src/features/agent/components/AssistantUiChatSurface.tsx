@@ -5,7 +5,7 @@ import {
   useExternalStoreRuntime
 } from "@assistant-ui/react";
 import { useMemo } from "react";
-import type { AgentMessageAttachmentInput, AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
+import type { AgentActionPreviewRecord, AgentMessageAttachmentInput, AgentMessageIndex, AgentMessagePage, AgentMessageRecord, AgentPageState, AgentSessionRecord } from "../api";
 import type { AgentWorkspaceTab } from "../types";
 import { Thread } from "../assistant-ui/Thread";
 
@@ -20,6 +20,9 @@ export function AssistantUiChatSurface({
   onSynced,
   onSendMessage,
   onStopGeneration,
+  actionPreviews,
+  onDecideActionPreview,
+  onExecuteActionPreview,
   onLoadEarlierMessages,
   onLoadLaterMessages,
   onJumpToMessage,
@@ -39,6 +42,9 @@ export function AssistantUiChatSurface({
   onSynced: () => void;
   onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onStopGeneration: () => void;
+  actionPreviews: AgentActionPreviewRecord[];
+  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void;
+  onExecuteActionPreview: (previewId: string) => void;
   onLoadEarlierMessages: () => Promise<void>;
   onLoadLaterMessages: () => Promise<void>;
   onJumpToMessage: (messageId: string) => Promise<void>;
@@ -79,6 +85,9 @@ export function AssistantUiChatSurface({
         onLoadLaterMessages={onLoadLaterMessages}
         onResendMessage={onSendMessage}
         onStopGeneration={onStopGeneration}
+        actionPreviews={actionPreviews}
+        onDecideActionPreview={onDecideActionPreview}
+        onExecuteActionPreview={onExecuteActionPreview}
         onJumpToMessage={onJumpToMessage}
         onOpenWorkspaceTab={onOpenWorkspaceTab}
       />

@@ -116,6 +116,19 @@ export function createInitialHarnessTurn(input: {
       summary: `${input.context.page.selection.type}`
     });
   }
+  if (input.context.page.preview) {
+    events.push({
+      type: "reasoning",
+      id: "preview-state",
+      status: "success",
+      title: "读取预览状态",
+      summary: input.context.page.preview.active
+        ? `预览运行中${input.context.page.preview.muted ? "，已静音" : ""}`
+        : input.context.page.preview.hidden
+          ? "预览已隐藏"
+          : "预览未运行"
+    });
+  }
 
   for (const attachment of input.attachments) {
     events.push({
@@ -152,6 +165,15 @@ export function createInitialHarnessTurn(input: {
           rawRef: input.sessionId,
           verified: true
         },
+        ...(input.context.page.preview ? [{
+          source: "preview" as const,
+          time: now,
+          projectId: input.context.page.preview.projectId ?? input.context.project?.id,
+          kind: "preview_state",
+          summary: `active=${input.context.page.preview.active}; hidden=${input.context.page.preview.hidden}; muted=${input.context.page.preview.muted}`,
+          rawRef: input.context.page.preview.projectId,
+          verified: input.context.page.preview.active
+        }] : []),
         ...input.attachments.map((attachment) => ({
           source: "attachment" as const,
           time: now,

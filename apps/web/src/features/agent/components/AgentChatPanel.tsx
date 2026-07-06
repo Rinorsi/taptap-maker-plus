@@ -89,6 +89,9 @@ export function AgentChatPanel({
           onSynced={onSynced}
           onSendMessage={onSendMessage}
           onStopGeneration={onStopGeneration}
+          actionPreviews={actionPreviews}
+          onDecideActionPreview={onDecideActionPreview}
+          onExecuteActionPreview={onExecuteActionPreview}
           onLoadEarlierMessages={onLoadEarlierMessages}
           onLoadLaterMessages={onLoadLaterMessages}
           onJumpToMessage={onJumpToMessage}

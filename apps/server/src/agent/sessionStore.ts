@@ -290,33 +290,34 @@ export async function executeAgentSessionAction(input: {
   if (!result) return undefined;
   const now = new Date().toISOString();
   const timelineEvents = buildActionExecutionTimeline(result.preview, result.outputText, result.data);
+  const evidenceBundle = {
+    generatedAt: now,
+    projectId: result.preview.projectId,
+    items: [
+      {
+        source: result.preview.actionKind === "maker_build" ? "build" as const : result.preview.actionKind === "maker_tool_call" ? "tool_call" as const : result.preview.actionKind.startsWith("file_") ? "file" as const : "action_preview" as const,
+        time: now,
+        projectId: result.preview.projectId,
+        actionId: result.preview.id,
+        kind: result.preview.actionKind,
+        summary: result.preview.title,
+        rawRef: result.preview.toolName,
+        verified: true
+      }
+    ],
+    unverified: result.preview.actionKind === "maker_build" ? [] : ["预览交互未验证"]
+  };
   addAgentMessage({
     sessionId: input.sessionId,
     role: "assistant",
-    content: `动作已执行：${result.preview.title}\n\n${result.outputText}`,
+    content: appendEvidenceReport(`动作已执行：${result.preview.title}\n\n${result.outputText}`, evidenceBundle),
     metadata: {
       actionPreviewId: result.preview.id,
       actionKind: result.preview.actionKind,
       executed: true,
       result: result.data,
       timelineEvents,
-      evidenceBundle: {
-        generatedAt: now,
-        projectId: result.preview.projectId,
-        items: [
-          {
-            source: result.preview.actionKind === "maker_build" ? "build" : result.preview.actionKind === "maker_tool_call" ? "tool_call" : result.preview.actionKind.startsWith("file_") ? "file" : "action_preview",
-            time: now,
-            projectId: result.preview.projectId,
-            actionId: result.preview.id,
-            kind: result.preview.actionKind,
-            summary: result.preview.title,
-            rawRef: result.preview.toolName,
-            verified: true
-          }
-        ],
-        unverified: result.preview.actionKind === "maker_build" ? [] : ["预览交互未验证"]
-      }
+      evidenceBundle
     }
   });
   return readAgentSession(input.sessionId);
@@ -451,22 +452,24 @@ export async function appendUserAgentMessage(input: {
         verified: false
       });
     }
+    const evidenceBundle = {
+      ...harnessTurn.evidenceBundle,
+      items: evidenceItems,
+      unverified: [
+        ...harnessTurn.evidenceBundle.unverified,
+        ...actionPreviewIds.map((id) => `动作预览 ${id} 尚未执行`)
+      ]
+    };
+    const displayContent = stripHarnessActionBlock(runtimeReply.content).trim() || (actionPreviewIds.length ? "我已根据本轮证据生成动作预览，请确认后执行。" : "Agent 没有返回可显示内容。");
     const assistantMessage = addAgentMessage({
       sessionId: session.id,
       role: "assistant",
-      content: stripHarnessActionBlock(runtimeReply.content).trim() || (actionPreviewIds.length ? "我已根据本轮证据生成动作预览，请确认后执行。" : "Agent 没有返回可显示内容。"),
+      content: appendEvidenceReport(displayContent, evidenceBundle),
       contextSnapshotId: contextRecord.id,
       metadata: {
         ...runtimeReply.metadata,
         timelineEvents,
-        evidenceBundle: {
-          ...harnessTurn.evidenceBundle,
-          items: evidenceItems,
-          unverified: [
-            ...harnessTurn.evidenceBundle.unverified,
-            ...actionPreviewIds.map((id) => `动作预览 ${id} 尚未执行`)
-          ]
-        },
+        evidenceBundle,
         actionPreviewIds,
         harnessActionRequestCount: actionRequests.length,
         conversationSummaryCount: listAgentConversationSummaries(session.id).length,
@@ -499,6 +502,17 @@ export async function appendUserAgentMessage(input: {
     });
     return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
   }
+}
+
+function appendEvidenceReport(content: string, bundle: { items: AgentEvidenceItem[]; unverified: string[] }) {
+  const lines = [
+    "",
+    "---",
+    "证据报告",
+    ...bundle.items.slice(-8).map((item) => `- ${item.verified ? "已验证" : "未执行"} · ${item.kind} · ${item.summary}${item.rawRef ? ` · ${item.rawRef}` : ""}`),
+    ...(bundle.unverified.length ? ["未验证项", ...bundle.unverified.slice(-6).map((item) => `- ${item}`)] : [])
+  ];
+  return `${content.trim()}\n${lines.join("\n")}`.trim();
 }
 
 

@@ -240,6 +240,15 @@ export function AgentShellLayout({
   const chatProject = activeSessionProject ?? selectedProject;
   const previewInstanceActive = makerPreviewInstance.active;
   const previewInstanceMuted = makerPreviewInstance.muted;
+  const chatPage: AgentPageState = {
+    ...page,
+    preview: {
+      active: previewInstanceActive,
+      hidden: previewManuallyHidden,
+      muted: previewInstanceMuted,
+      projectId: makerPreviewInstance.projectId ?? selectedProject?.id
+    }
+  };
 
   useEffect(() => {
     function handleMakerPreviewInstance(event: Event) {
@@ -359,7 +368,7 @@ export function AgentShellLayout({
             <AgentChatPanel
               projectName={chatProject?.name}
               projectId={chatProject?.id}
-              page={page}
+              page={chatPage}
               activeSession={activeSession}
               messages={messages}
               messagePage={messagePage}
@@ -437,7 +446,7 @@ export function AgentShellLayout({
               <AgentChatPanel
                 projectName={chatProject?.name}
                 projectId={chatProject?.id}
-                page={page}
+                page={chatPage}
                 activeSession={activeSession}
                 messages={messages}
                 messagePage={messagePage}

@@ -49,7 +49,7 @@ import { flushSync } from "react-dom";
 import { Button } from "../../../components/ui/Button";
 import { cn } from "../../../lib/utils";
 import type { AgentWorkspaceTab } from "../types";
-import type { AgentMessageAttachmentInput, AgentMessageAttachmentRecord, AgentMessageRecord, AgentMessageIndex, AgentMessagePage, AgentReasoningEffort, AgentRuntimeSettings } from "../api";
+import type { AgentActionPreviewRecord, AgentMessageAttachmentInput, AgentMessageAttachmentRecord, AgentMessageRecord, AgentMessageIndex, AgentMessagePage, AgentReasoningEffort, AgentRuntimeSettings } from "../api";
 import { getAgentRuntimeSettings, listAgentRuntimeModels, saveAgentRuntimeSettings } from "../api";
 import { MarkdownText } from "./MarkdownText";
 import { buildAgentRuntimeParts, getAgentRuntimeErrorDetail, getAgentRuntimeErrorSummary, isAgentRuntimeErrorMessage, isAgentRuntimePendingMessage, type AgentRuntimePart } from "../components/agentRuntimeParts";
@@ -84,6 +84,9 @@ type ThreadProps = {
   onLoadLaterMessages: () => Promise<void>;
   onResendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onStopGeneration: () => void;
+  actionPreviews: AgentActionPreviewRecord[];
+  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void;
+  onExecuteActionPreview: (previewId: string) => void;
   onJumpToMessage: (messageId: string) => Promise<void>;
   onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
 };
@@ -109,6 +112,9 @@ export const Thread: FC<ThreadProps> = ({
   onLoadLaterMessages,
   onResendMessage,
   onStopGeneration,
+  actionPreviews,
+  onDecideActionPreview,
+  onExecuteActionPreview,
   onJumpToMessage,
   onOpenWorkspaceTab,
 }) => {
@@ -406,6 +412,11 @@ export const Thread: FC<ThreadProps> = ({
         <ThreadScrollToBottom visible={showScrollToBottomButton} onClick={scrollToBottom} />
         <div className="relative w-full">
         <ComposerStatusLine activeRunCount={activeRunCount} pendingPreviewCount={pendingPreviewCount} error={error || messageActionError} />
+          <ConversationActionPreviewStrip
+            previews={actionPreviews}
+            onDecideActionPreview={onDecideActionPreview}
+            onExecuteActionPreview={onExecuteActionPreview}
+          />
           <Composer onOpenWorkspaceTab={onOpenWorkspaceTab} onSendMessage={onResendMessage} onStopGeneration={onStopGeneration} />
         </div>
       </div>
@@ -1360,6 +1371,95 @@ const ThreadWelcome: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }
     </h1>
   </div>
 );
+
+const ConversationActionPreviewStrip: FC<{
+  previews: AgentActionPreviewRecord[];
+  onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void;
+  onExecuteActionPreview: (previewId: string) => void;
+}> = ({ previews, onDecideActionPreview, onExecuteActionPreview }) => {
+  const visiblePreviews = previews
+    .filter((preview) => preview.status === "pending" || preview.status === "approved")
+    .slice(0, 3);
+  if (!visiblePreviews.length) return null;
+  return (
+    <div className="mx-3 mb-2 grid gap-2">
+      {visiblePreviews.map((preview) => {
+        const diff = readPreviewDiff(preview);
+        const schemaSummary = readPreviewSchemaSummary(preview);
+        return (
+          <article key={preview.id} className="overflow-hidden rounded-xl border border-amber-300/35 bg-amber-50/90 text-[12px] shadow-sm backdrop-blur dark:border-amber-300/20 dark:bg-amber-300/10">
+            <div className="flex items-start justify-between gap-3 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+                  <strong className="min-w-0 truncate text-agent-text">{preview.title}</strong>
+                  <span className="rounded-full bg-black/5 px-2 py-0.5 font-mono text-[10px] text-agent-muted dark:bg-white/10">{preview.actionKind}</span>
+                  <span className="rounded-full bg-black/5 px-2 py-0.5 text-[10px] text-agent-muted dark:bg-white/10">{formatActionPreviewStatus(preview.status)}</span>
+                </div>
+                <p className="m-0 mt-1 line-clamp-2 leading-5 text-agent-muted">{preview.summary}</p>
+                <div className="mt-1 flex flex-wrap gap-1.5 text-[10px] text-agent-subtle">
+                  <span>风险：{preview.riskLevel}</span>
+                  {preview.expectedCostText ? <span>额度：{preview.expectedCostText}</span> : null}
+                  {preview.expectedDurationText ? <span>耗时：{preview.expectedDurationText}</span> : null}
+                  {preview.affectedPaths.length ? <span>路径：{preview.affectedPaths.join(", ")}</span> : null}
+                  {schemaSummary ? <span>Schema：{schemaSummary}</span> : null}
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                {preview.status === "pending" ? (
+                  <>
+                    <Button type="button" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => onDecideActionPreview(preview.id, "rejected")}>
+                      拒绝
+                    </Button>
+                    <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" onClick={() => onDecideActionPreview(preview.id, "approved")}>
+                      批准
+                    </Button>
+                  </>
+                ) : (
+                  <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" onClick={() => onExecuteActionPreview(preview.id)}>
+                    执行
+                  </Button>
+                )}
+              </div>
+            </div>
+            {diff ? (
+              <pre className="max-h-36 overflow-auto border-t border-amber-300/20 bg-white/70 p-2 font-mono text-[10px] leading-4 text-agent-text dark:bg-black/20">
+                {diff}
+              </pre>
+            ) : null}
+          </article>
+        );
+      })}
+    </div>
+  );
+};
+
+function formatActionPreviewStatus(status: AgentActionPreviewRecord["status"]) {
+  if (status === "pending") return "待审批";
+  if (status === "approved") return "待执行";
+  if (status === "executed") return "已执行";
+  if (status === "rejected") return "已拒绝";
+  return "已取消";
+}
+
+function readPreviewDiff(preview: AgentActionPreviewRecord) {
+  const rawPreview = preview.raw.preview;
+  if (!rawPreview || typeof rawPreview !== "object" || Array.isArray(rawPreview)) return "";
+  const diff = (rawPreview as Record<string, unknown>).diff;
+  return typeof diff === "string" ? diff : "";
+}
+
+function readPreviewSchemaSummary(preview: AgentActionPreviewRecord) {
+  const toolSchema = preview.raw.toolSchema;
+  if (!toolSchema || typeof toolSchema !== "object" || Array.isArray(toolSchema)) return "";
+  const schema = toolSchema as Record<string, unknown>;
+  const required = Array.isArray(schema.required) ? schema.required.filter((item): item is string => typeof item === "string") : [];
+  const inputSchema = schema.inputSchema;
+  const properties = inputSchema && typeof inputSchema === "object" && !Array.isArray(inputSchema)
+    ? Object.keys((inputSchema as Record<string, unknown>).properties && typeof (inputSchema as Record<string, unknown>).properties === "object" ? (inputSchema as { properties: Record<string, unknown> }).properties : {})
+    : [];
+  return [required.length ? `required ${required.join(",")}` : "", properties.length ? `${properties.length} props` : ""].filter(Boolean).join(" · ");
+}
 
 function formatAgentStatusError(error: string) {
   const raw = error.trim();

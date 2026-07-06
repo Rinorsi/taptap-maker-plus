@@ -8,6 +8,7 @@ import { runOpenAiCompatibleChat } from "./openaiCompatibleProvider.js";
 import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 
 export async function runAgentRuntime(input: {
+  sessionId: string;
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
   conversationSummaries?: AgentMessageSegmentSummary[];
@@ -17,6 +18,7 @@ export async function runAgentRuntime(input: {
   const settings = getAgentRuntimeSettings();
   const instruction = loadAgentProjectInstruction(input.projectId ?? input.context.project?.id);
   const payload = {
+    sessionId: input.sessionId,
     context: input.context,
     messages: input.messages,
     conversationSummaries: input.conversationSummaries ?? [],

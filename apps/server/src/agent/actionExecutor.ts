@@ -1,4 +1,6 @@
-import { getProject } from "../lib/db.js";
+import fs from "node:fs";
+import path from "node:path";
+import { getProject, getTool } from "../lib/db.js";
 import { createAgentActionPreview, getAgentActionPreview, updateAgentActionPreviewStatus } from "./sessionRepository.js";
 import { createDiagnosticBundle } from "../services/diagnosticBundle.js";
 import { getMcpPackageUpdateStatus } from "../services/mcpPackageManager.js";
@@ -6,8 +8,33 @@ import { runtimeManager } from "../services/mcpRuntime.js";
 import { probeAgentBrowserUrl } from "./browserProbe.js";
 import { runAgentTerminalSnapshot, type AgentTerminalSnapshotCommandId } from "./terminalSnapshot.js";
 import type { AgentActionPreviewRecord } from "../types.js";
+import { executeToolCall } from "../services/toolExecution.js";
+import { getProjectBuildLogs } from "../services/projectLogs.js";
+import {
+  applyProjectFileChange,
+  listProjectTextFiles,
+  previewProjectFileCreate,
+  previewProjectFileEdit,
+  previewProjectFileWrite,
+  readProjectTextFile,
+  searchProjectText
+} from "./projectFileActions.js";
+import { config } from "../lib/config.js";
 
-export type AgentActionKind = "refresh_tools" | "create_diagnostic_bundle" | "mcp_package_status" | "terminal_snapshot" | "browser_probe";
+export type AgentActionKind =
+  | "refresh_tools"
+  | "create_diagnostic_bundle"
+  | "mcp_package_status"
+  | "terminal_snapshot"
+  | "browser_probe"
+  | "file_list"
+  | "file_read"
+  | "file_search"
+  | "file_create"
+  | "file_edit"
+  | "file_write"
+  | "maker_tool_call"
+  | "maker_build";
 
 export type AgentActionExecutionResult = {
   preview: AgentActionPreviewRecord;
@@ -22,6 +49,10 @@ export function createAgentSessionActionPreview(input: {
   args?: Record<string, unknown>;
 }) {
   const details = describeAction(input.actionKind, input.args ?? {});
+  const raw = {
+    createdBy: "agent-command-panel",
+    ...enrichActionPreviewRaw(input.actionKind, input.projectId, input.args ?? {})
+  };
   return createAgentActionPreview({
     sessionId: input.sessionId,
     projectId: input.projectId,
@@ -32,8 +63,9 @@ export function createAgentSessionActionPreview(input: {
     args: input.args,
     affectedPaths: details.affectedPaths,
     riskLevel: details.riskLevel,
+    expectedCostText: details.expectedCostText,
     expectedDurationText: details.expectedDurationText,
-    raw: { createdBy: "agent-command-panel" }
+    raw
   });
 }
 
@@ -69,6 +101,38 @@ export async function executeAgentSessionActionPreview(input: {
 }
 
 function describeAction(actionKind: AgentActionKind, args: Record<string, unknown>) {
+  if (actionKind === "file_list" || actionKind === "file_read" || actionKind === "file_search") {
+    return {
+      title: describeFileReadTitle(actionKind, args),
+      summary: "读取当前 Maker 项目内的文本文件证据；路径会限制在项目 root 内，并跳过大目录。",
+      toolName: `agent.${actionKind}`,
+      affectedPaths: readAffectedPath(args),
+      riskLevel: "low" as const,
+      expectedDurationText: "数秒"
+    };
+  }
+  if (actionKind === "file_create" || actionKind === "file_edit" || actionKind === "file_write") {
+    return {
+      title: describeFileWriteTitle(actionKind, args),
+      summary: "修改当前 Maker 项目内的文本文件。执行前预览 diff；路径会限制在项目 root 内。",
+      toolName: `agent.${actionKind}`,
+      affectedPaths: readAffectedPath(args),
+      riskLevel: "medium" as const,
+      expectedDurationText: "数秒"
+    };
+  }
+  if (actionKind === "maker_tool_call" || actionKind === "maker_build") {
+    const toolName = actionKind === "maker_build" ? "maker_build_current_directory" : readStringFromRecord(args, "toolName") ?? "";
+    return {
+      title: actionKind === "maker_build" ? "运行 Maker 构建" : `调用 Maker MCP：${toolName}`,
+      summary: "从当前项目工具 schema 校验工具存在性后调用 Maker MCP；生成类工具可能消耗额度或产生资产。",
+      toolName: toolName || "maker.tool",
+      affectedPaths: [],
+      riskLevel: actionKind === "maker_build" ? "medium" as const : "high" as const,
+      expectedCostText: toolName && isGenerationToolName(toolName) ? "可能消耗 Maker 生成额度，具体以工具返回为准" : undefined,
+      expectedDurationText: actionKind === "maker_build" ? "数十秒到数分钟" : "取决于 Maker MCP 工具和任务队列"
+    };
+  }
   if (actionKind === "refresh_tools") {
     return {
       title: "刷新 MCP 工具列表",
@@ -120,6 +184,57 @@ function describeAction(actionKind: AgentActionKind, args: Record<string, unknow
 }
 
 async function executeApprovedAction(preview: AgentActionPreviewRecord): Promise<{ outputText: string; data: Record<string, unknown> }> {
+  if (preview.actionKind.startsWith("file_")) {
+    const project = readPreviewProject(preview);
+    if (preview.actionKind === "file_list") {
+      const result = listProjectTextFiles(project.rootPath, {
+        directory: readStringArg(preview, "directory"),
+        maxEntries: readNumberArg(preview, "maxEntries")
+      });
+      return { outputText: JSON.stringify(result, null, 2), data: { result } };
+    }
+    if (preview.actionKind === "file_read") {
+      const targetPath = readRequiredStringArg(preview, "path");
+      const result = readProjectTextFile(project.rootPath, { path: targetPath, maxBytes: readNumberArg(preview, "maxBytes") });
+      return { outputText: result.content, data: { result } };
+    }
+    if (preview.actionKind === "file_search") {
+      const result = searchProjectText(project.rootPath, {
+        query: readRequiredStringArg(preview, "query"),
+        directory: readStringArg(preview, "directory"),
+        maxResults: readNumberArg(preview, "maxResults")
+      });
+      return { outputText: JSON.stringify(result, null, 2), data: { result } };
+    }
+    if (preview.actionKind === "file_create" || preview.actionKind === "file_write" || preview.actionKind === "file_edit") {
+      const change = applyProjectFileChange(project.rootPath, preview.actionKind, preview.args);
+      return {
+        outputText: `${change.summary}\n\n${change.diff}`,
+        data: { change }
+      };
+    }
+  }
+  if (preview.actionKind === "maker_tool_call" || preview.actionKind === "maker_build") {
+    const project = readPreviewProject(preview);
+    const toolName = preview.actionKind === "maker_build" ? "maker_build_current_directory" : readRequiredStringArg(preview, "toolName");
+    ensureAllowedMakerTool(toolName);
+    const tool = getTool(project.id, toolName) ?? readToolFromToolsJson(toolName);
+    if (!tool) throw new Error(`Tool not found: ${toolName}`);
+    const args = preview.actionKind === "maker_build"
+      ? readRecordArg(preview, "arguments")
+      : readRecordArg(preview, "arguments");
+    const response = await executeToolCall(project, tool, args);
+    const logs = toolName === "maker_build_current_directory" ? getProjectBuildLogs(project) : undefined;
+    return {
+      outputText: [
+        `工具：${toolName}`,
+        `任务：${response.task.taskId} · ${response.task.status}`,
+        response.text,
+        logs ? `构建日志文件：${logs.buildLogs.map((entry) => entry.file.relativePath).join(", ") || "无"}` : ""
+      ].filter(Boolean).join("\n"),
+      data: { ...response, buildLogs: logs }
+    };
+  }
   if (preview.actionKind === "refresh_tools") {
     const projectId = readStringArg(preview, "projectId") ?? preview.projectId;
     if (!projectId) throw new Error("刷新 MCP 工具列表需要 projectId。");
@@ -184,6 +299,24 @@ async function executeApprovedAction(preview: AgentActionPreviewRecord): Promise
   throw new Error(`Unsupported agent action kind: ${preview.actionKind}`);
 }
 
+export function enrichActionPreviewRaw(actionKind: AgentActionKind, projectId: string | undefined, args: Record<string, unknown>) {
+  const project = projectId ? getProject(projectId) : undefined;
+  if (!project) return {};
+  try {
+    if (actionKind === "file_create") return { preview: previewProjectFileCreate(project.rootPath, readCreateWriteInput(args)) };
+    if (actionKind === "file_write") return { preview: previewProjectFileWrite(project.rootPath, readCreateWriteInput(args)) };
+    if (actionKind === "file_edit") return { preview: previewProjectFileEdit(project.rootPath, readEditInput(args)) };
+    if (actionKind === "maker_tool_call" || actionKind === "maker_build") {
+      const toolName = actionKind === "maker_build" ? "maker_build_current_directory" : readStringFromRecord(args, "toolName");
+      const tool = toolName ? getTool(project.id, toolName) ?? readToolFromToolsJson(toolName) : undefined;
+      return tool ? { toolSchema: { name: tool.name, category: tool.category, required: tool.required, inputSchema: tool.inputSchema } } : {};
+    }
+  } catch (error) {
+    return { previewError: error instanceof Error ? error.message : String(error) };
+  }
+  return {};
+}
+
 function readStringArg(preview: AgentActionPreviewRecord, key: string) {
   const value = preview.args[key];
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
@@ -192,6 +325,102 @@ function readStringArg(preview: AgentActionPreviewRecord, key: string) {
 function readBooleanArg(preview: AgentActionPreviewRecord, key: string) {
   const value = preview.args[key];
   return typeof value === "boolean" ? value : undefined;
+}
+
+function readNumberArg(preview: AgentActionPreviewRecord, key: string) {
+  const value = preview.args[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function readRequiredStringArg(preview: AgentActionPreviewRecord, key: string) {
+  const value = readStringArg(preview, key);
+  if (!value) throw new Error(`${preview.actionKind} requires ${key}`);
+  return value;
+}
+
+function readRecordArg(preview: AgentActionPreviewRecord, key: string): Record<string, unknown> {
+  const value = preview.args[key];
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function readPreviewProject(preview: AgentActionPreviewRecord) {
+  if (!preview.projectId) throw new Error(`${preview.actionKind} requires projectId`);
+  const project = getProject(preview.projectId);
+  if (!project) throw new Error(`Project not found: ${preview.projectId}`);
+  return project;
+}
+
+function readAffectedPath(args: Record<string, unknown>) {
+  const targetPath = readStringFromRecord(args, "path") ?? readStringFromRecord(args, "directory");
+  return targetPath ? [targetPath] : [];
+}
+
+function describeFileReadTitle(actionKind: AgentActionKind, args: Record<string, unknown>) {
+  if (actionKind === "file_list") return `列出文件：${readStringFromRecord(args, "directory") ?? "."}`;
+  if (actionKind === "file_search") return `搜索文件：${readStringFromRecord(args, "query") ?? ""}`;
+  return `读取文件：${readStringFromRecord(args, "path") ?? ""}`;
+}
+
+function describeFileWriteTitle(actionKind: AgentActionKind, args: Record<string, unknown>) {
+  const targetPath = readStringFromRecord(args, "path") ?? "";
+  if (actionKind === "file_create") return `新建文件：${targetPath}`;
+  if (actionKind === "file_write") return `写入文件：${targetPath}`;
+  return `编辑文件：${targetPath}`;
+}
+
+function readStringFromRecord(args: Record<string, unknown>, key: string) {
+  const value = args[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function readCreateWriteInput(args: Record<string, unknown>) {
+  const targetPath = readStringFromRecord(args, "path") ?? "";
+  const content = typeof args.content === "string" ? args.content : "";
+  return { path: targetPath, content };
+}
+
+function readEditInput(args: Record<string, unknown>) {
+  const targetPath = readStringFromRecord(args, "path") ?? "";
+  const oldText = typeof args.oldText === "string" ? args.oldText : "";
+  const newText = typeof args.newText === "string" ? args.newText : "";
+  return { path: targetPath, oldText, newText, replaceAll: args.replaceAll === true };
+}
+
+function isGenerationToolName(toolName: string) {
+  return ["generate_image", "batch_generate_images", "edit_image", "create_video_task", "text_to_music", "create_3d_model_task"].includes(toolName);
+}
+
+function ensureAllowedMakerTool(toolName: string) {
+  const allowed = new Set([
+    "maker_status_lite",
+    "maker_build_current_directory",
+    "generate_image",
+    "batch_generate_images",
+    "edit_image",
+    "create_video_task",
+    "query_video_task",
+    "text_to_music",
+    "create_3d_model_task",
+    "query_3d_model_task"
+  ]);
+  if (!allowed.has(toolName)) throw new Error(`Maker tool is not allowed for Agent P0: ${toolName}`);
+}
+
+function readToolFromToolsJson(toolName: string) {
+  const toolsPath = path.join(config.workspaceRoot, "tools.json");
+  if (!fs.existsSync(toolsPath)) return undefined;
+  const buffer = fs.readFileSync(toolsPath);
+  const raw = buffer.toString("utf16le").replace(/^\uFEFF/, "");
+  const parsed = JSON.parse(raw) as { tools?: Array<{ name?: unknown; category?: unknown; required?: unknown; inputSchema?: unknown; description?: unknown }> };
+  const found = parsed.tools?.find((tool) => tool.name === toolName);
+  if (!found || typeof found.name !== "string") return undefined;
+  return {
+    name: found.name,
+    category: typeof found.category === "string" ? found.category as never : "other" as const,
+    required: Array.isArray(found.required) ? found.required.filter((item): item is string => typeof item === "string") : [],
+    inputSchema: found.inputSchema && typeof found.inputSchema === "object" && !Array.isArray(found.inputSchema) ? found.inputSchema as Record<string, unknown> : { type: "object", properties: {} },
+    description: typeof found.description === "string" ? found.description : undefined
+  };
 }
 
 function readTerminalCommandId(preview: AgentActionPreviewRecord): AgentTerminalSnapshotCommandId {

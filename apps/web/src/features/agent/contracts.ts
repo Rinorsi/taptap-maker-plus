@@ -243,7 +243,20 @@ export type AgentActionPreviewRecord = {
   raw: Record<string, unknown>;
 };
 
-export type AgentActionKind = "refresh_tools" | "create_diagnostic_bundle" | "mcp_package_status" | "terminal_snapshot" | "browser_probe";
+export type AgentActionKind =
+  | "refresh_tools"
+  | "create_diagnostic_bundle"
+  | "mcp_package_status"
+  | "terminal_snapshot"
+  | "browser_probe"
+  | "file_list"
+  | "file_read"
+  | "file_search"
+  | "file_create"
+  | "file_edit"
+  | "file_write"
+  | "maker_tool_call"
+  | "maker_build";
 
 export type PiAgentRuntimeStatus = {
   connected: boolean;

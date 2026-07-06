@@ -106,7 +106,21 @@ const agentActionDecisionSchema = z.object({
 });
 
 const agentActionCreateSchema = z.object({
-  actionKind: z.enum(["refresh_tools", "create_diagnostic_bundle", "mcp_package_status", "terminal_snapshot", "browser_probe"]),
+  actionKind: z.enum([
+    "refresh_tools",
+    "create_diagnostic_bundle",
+    "mcp_package_status",
+    "terminal_snapshot",
+    "browser_probe",
+    "file_list",
+    "file_read",
+    "file_search",
+    "file_create",
+    "file_edit",
+    "file_write",
+    "maker_tool_call",
+    "maker_build"
+  ]),
   projectId: z.string().min(1).optional(),
   args: z.record(z.string(), z.unknown()).optional()
 });

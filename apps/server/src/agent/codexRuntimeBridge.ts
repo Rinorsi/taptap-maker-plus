@@ -191,6 +191,7 @@ export async function setupBundledCodexCli() {
 }
 
 function buildCodexPrompt(input: {
+  sessionId?: string;
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
@@ -205,6 +206,9 @@ function buildCodexPrompt(input: {
     "你是 TapTap Maker Plus 内置 Codex Agent。",
     "只在当前游戏项目 root 内进行默认读写和命令执行；不要默认访问整台电脑。",
     "回答使用中文。不要猜测字段、路径、工具 schema；需要证据时先读取文件。",
+    `会话 ID: ${input.sessionId ?? "unknown"}`,
+    "工具权限：workspace 为当前游戏项目 root；sandbox=workspace-write；approval=never 只用于 Codex runtime 自身，TapTap Maker Plus 的文件/Maker MCP 副作用仍必须通过 MAKER_AGENT_ACTIONS 生成软件 action preview。",
+    "如果需要软件侧执行文件或 Maker MCP 动作，在回复末尾追加 MAKER_AGENT_ACTIONS JSON 块。支持 actionKind: file_list, file_read, file_search, file_create, file_edit, file_write, maker_tool_call, maker_build；字段必须使用 args。",
     input.instruction.agentsMdDetected && input.instruction.content ? `项目 AGENTS.md:\n${input.instruction.content}` : "项目未检测到 AGENTS.md。",
     `分层压缩上下文（含历史摘要和最近消息）:\n${serializeCompressedAgentContext(compressAgentContext(input.context, input.messages, input.conversationSummaries))}`,
     `最近对话:\n${recent}`,
@@ -252,6 +256,7 @@ function buildCodexRunArgs(input: {
 }
 
 export async function runCodexCliChat(input: {
+  sessionId: string;
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
@@ -308,6 +313,7 @@ export async function runCodexCliChat(input: {
     content: content || "Codex CLI 已完成，但没有返回文本输出。",
     metadata: {
       runtime: "codex-cli",
+      sessionId: input.sessionId,
       codexCommand: resolved.command.displayCommand,
       codexLaunchMode: resolved.command.launchMode,
       codexVersion: resolved.version,

@@ -91,6 +91,7 @@ function extractAnthropicContent(parsed: AnthropicMessageResponse) {
 }
 
 function buildAnthropicMessages(input: {
+  sessionId?: string;
   context: AgentContextSnapshot;
   instruction: AgentProjectInstruction;
   messages: AgentMessageRecord[];
@@ -102,6 +103,7 @@ function buildAnthropicMessages(input: {
 }
 
 function buildAnthropicRequestBody(input: {
+  sessionId?: string;
   context: AgentContextSnapshot;
   instruction: AgentProjectInstruction;
   messages: AgentMessageRecord[];
@@ -174,6 +176,7 @@ export async function testAnthropicFirstByte(): Promise<AgentFirstByteTestResult
 }
 
 export async function runAnthropicChat(input: {
+  sessionId: string;
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
@@ -208,6 +211,7 @@ export async function runAnthropicChat(input: {
     content,
     metadata: {
       runtime: "anthropic",
+      sessionId: input.sessionId,
       modelId: cfg.modelId,
       baseUrl: normalizeAnthropicBaseUrl(cfg.baseUrl),
       reasoningEffort: cfg.reasoningEffort,

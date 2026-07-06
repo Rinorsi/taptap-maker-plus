@@ -187,6 +187,7 @@ export async function testOpenAiCompatibleFirstByte(): Promise<AgentFirstByteTes
 }
 
 export function buildAgentRuntimeSystemPrompt(input: {
+  sessionId?: string;
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
@@ -194,9 +195,14 @@ export function buildAgentRuntimeSystemPrompt(input: {
 }) {
   const parts = [
     "你是 TapTap Maker Plus 内置 Agent。回答使用中文，代码标识符保持原文。",
-    "当前阶段只做对话和项目内文件/代码协助，不做 canvas，不改 WebView 预览。",
+    "当前阶段执行聊天 Agent 最小闭环：选择项目/文件/图片上下文 -> 读证据 -> 动作预览 -> 文件或 Maker MCP 执行 -> 构建日志证据 -> 最终报告。",
     "不要猜测项目字段、路径、工具 schema；不确定时说明需要读取文件或日志。",
-    "如果需要建议文件改动，优先限定在当前游戏项目 root 内。",
+    "如果需要新增、修改、读取或搜索文件，只能限定在当前游戏项目 root 内。",
+    "副作用动作不能直接假装已执行。需要软件执行时，在回复末尾追加 MAKER_AGENT_ACTIONS JSON 块，后端会生成 action preview。",
+    "MAKER_AGENT_ACTIONS 支持 actionKind: file_list, file_read, file_search, file_create, file_edit, file_write, maker_tool_call, maker_build。字段必须使用 args，Maker 工具参数必须放在 args.arguments。",
+    "示例：MAKER_AGENT_ACTIONS```json\n{\"actions\":[{\"actionKind\":\"file_read\",\"args\":{\"path\":\"src/main.lua\"}}]}\n```",
+    `会话 ID: ${input.sessionId ?? "unknown"}`,
+    "工具权限：文件读写限制在项目 root；Maker MCP 只允许 tools.json/项目工具表中的白名单工具；构建使用 maker_build_current_directory；联网默认关闭。",
     input.instruction.rootPath ? `当前游戏项目 root: ${input.instruction.rootPath}` : "当前未选择游戏项目 root。",
     input.instruction.agentsMdDetected && input.instruction.content ? `\n当前游戏项目 AGENTS.md：\n${input.instruction.content}` : "\n当前游戏项目未检测到 AGENTS.md。",
     `\n当前 TapTap Maker Plus 分层压缩上下文：\n${serializeCompressedAgentContext(compressAgentContext(input.context, input.messages, input.conversationSummaries))}`
@@ -205,6 +211,7 @@ export function buildAgentRuntimeSystemPrompt(input: {
 }
 
 export function buildAgentRuntimeMessages(input: {
+  sessionId?: string;
   context: AgentContextSnapshot;
   instruction: AgentProjectInstruction;
   messages: AgentMessageRecord[];
@@ -238,6 +245,7 @@ function formatAgentRuntimeMessageContent(message: AgentMessageRecord) {
 }
 
 function buildResponsesInput(input: {
+  sessionId?: string;
   context: AgentContextSnapshot;
   instruction: AgentProjectInstruction;
   messages: AgentMessageRecord[];
@@ -285,6 +293,7 @@ function extractChatCompletionsContent(parsed: ChatCompletionResponse) {
 }
 
 export async function runOpenAiCompatibleChat(input: {
+  sessionId: string;
   context: AgentContextSnapshot;
   messages: AgentMessageRecord[];
   conversationSummaries: AgentMessageSegmentSummary[];
@@ -328,6 +337,7 @@ export async function runOpenAiCompatibleChat(input: {
     content,
     metadata: {
       runtime: "openai-compatible",
+      sessionId: input.sessionId,
       apiProtocol: cfg.apiProtocol,
       modelId: cfg.modelId,
       baseUrl: normalizeBaseUrl(cfg.baseUrl),

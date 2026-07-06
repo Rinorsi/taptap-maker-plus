@@ -317,16 +317,26 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
 
 1. [x] 先完成 P0-UX Slice 0/1：基础聊天体验审查 + 消息动作闭环。  
    本轮实现说明：消息编辑后重新发送、用户消息重发、Assistant 重新生成、失败重试已形成真实发送/持久化闭环；停止生成、附件/粘贴和基础图片预览已有切片，但仍需桌面端真实验收。
-2. [ ] 聊天 Agent 上下文选择入口：当前项目、用户选中文件、用户粘贴/上传图片、相关日志和当前预览状态能进入一次 turn 的上下文，且不把大文件/base64 直接塞满上下文。
-3. [ ] Codex 基础能力接入软件：把系统指令、项目指令、模型/思考程度、工作区、工具权限和会话 ID 明确传给 Codex runtime；Codex 模式下上下文压缩继续交给 runtime 管理。
-4. [ ] 文件新增/读取/修改最小 action：支持文本文件 list/read/search/create/edit/write，路径必须限制在当前 Maker 项目和允许的工作区内；修改前生成 diff/action preview。
-5. [ ] 图片上下文最小可用：粘贴截图、上传图片、选择资源图片后，Agent 能看到图片引用和必要的缩略/元数据；支持把图片作为 Maker MCP 参考图传入，而不是只显示文件名。
-6. [ ] Maker MCP 调用最小闭环：从真实工具列表和 `tools.json` 读取 schema，允许 Agent 受控调用 `maker_status_lite`、`maker_build_current_directory` 和生成类工具；调用前有参数预览和额度/副作用提示。
-7. [ ] 构建与日志验证：修改游戏后能触发 Maker build，读取 build logs/runtime logs，把成功、失败、未验证状态写入最终回复。
-8. [ ] 正式对话 timeline：thinking、读取文件、查看图片、修改文件、MCP 调用、构建、日志、diff、错误卡和最终报告都用正式对话框展示，不只输出一整段最终文本。
-9. [ ] 新增 Maker Agent Harness 骨架和 Runtime Event Contract，只覆盖本轮所需的 context_loading、file_read、file_changed、tool_call、build、validation、error、final_report 事件。
-10. [ ] 接入 Rule Gate / Evidence Gate / Validation Gate 的最小版：禁止猜路径/字段/schema；读不到证据就向用户要文件、日志或截图。
-11. [ ] 最终报告统一带 Evidence Bundle 简版：列出改了哪些文件、调用了什么 MCP、构建/日志证据和未验证项。
+2. [~] 聊天 Agent 上下文选择入口：当前项目、用户选中文件、用户粘贴/上传图片、相关日志和当前预览状态能进入一次 turn 的上下文，且不把大文件/base64 直接塞满上下文。  
+   本轮实现说明：`appendUserAgentMessage` 每轮生成 Harness context/loading timeline 和 Evidence Bundle；当前项目、page activeTab/selection、工具/资产/构建日志摘要、附件引用进入 context snapshot；图片附件以 URL/元数据进入 timeline/evidence，不塞 base64；文本附件继续使用 4000 字符预览。当前预览状态仍未作为独立结构化字段从 `AgentShellLayout` 传入消息 API，因此预览证据会标为未验证。
+3. [x] Codex 基础能力接入软件：把系统指令、项目指令、模型/思考程度、工作区、工具权限和会话 ID 明确传给 Codex runtime；Codex 模式下上下文压缩继续交给 runtime 管理。  
+   本轮实现说明：`runAgentRuntime` payload 新增 `sessionId`；Codex/OpenAI-compatible/Anthropic prompt 均写入会话 ID、项目 root、项目 AGENTS、工具权限和 `MAKER_AGENT_ACTIONS` 动作协议；Codex 仍使用 `compressAgentContext`/`serializeCompressedAgentContext` 交给 runtime prompt 管理上下文压缩；provider 边界继续保留 `openai-compatible`、`anthropic`、`codex-cli`。
+4. [x] 文件新增/读取/修改最小 action：支持文本文件 list/read/search/create/edit/write，路径必须限制在当前 Maker 项目和允许的工作区内；修改前生成 diff/action preview。  
+   本轮实现说明：新增 `projectFileActions.ts`，文件路径只允许项目 root 内相对路径，排除 `.git/node_modules/dist/build/.next/target/Library/Temp` 等目录；支持 list/read/search/create/edit/write；create/edit/write 会在 action preview raw 中生成 diff，执行后以 assistant timeline file/fileChange 事件显示。
+5. [~] 图片上下文最小可用：粘贴截图、上传图片、选择资源图片后，Agent 能看到图片引用和必要的缩略/元数据；支持把图片作为 Maker MCP 参考图传入，而不是只显示文件名。  
+   本轮实现说明：粘贴/上传图片附件继续保存为 `/api/agent/sessions/:sessionId/attachments/:fileName` 引用，Harness timeline/evidence 会记录图片文件名、mime、大小和 URL；Maker MCP 参数预览支持 `maker_tool_call.args.arguments`，可把附件 URL 或项目内资源路径作为参考图字段传入。选择资源图片已有 `page.selection.type="asset"` 上下文；图片多模态内容理解和预览截图结构化状态仍未做。
+6. [x] Maker MCP 调用最小闭环：从真实工具列表和 `tools.json` 读取 schema，允许 Agent 受控调用 `maker_status_lite`、`maker_build_current_directory` 和生成类工具；调用前有参数预览和额度/副作用提示。  
+   本轮实现说明：`maker_tool_call` / `maker_build` action kind 已接入；工具调用先查项目工具表，缺失时按 UTF-16LE 读取 `tools.json`；白名单为 `maker_status_lite`、`maker_build_current_directory`、`generate_image`、`batch_generate_images`、`edit_image`、`create_video_task`、`query_video_task`、`text_to_music`、`create_3d_model_task`、`query_3d_model_task`；生成类工具 preview 显示额度/副作用提示。
+7. [x] 构建与日志验证：修改游戏后能触发 Maker build，读取 build logs/runtime logs，把成功、失败、未验证状态写入最终回复。  
+   本轮实现说明：新增 `maker_build` action，执行时调用 `maker_build_current_directory`，并读取 `getProjectBuildLogs(project)` 写入执行结果 data 和正式 assistant timeline；Evidence Bundle 对 build action 标记 verified，非 build 动作保留“预览交互未验证”。
+8. [~] 正式对话 timeline：thinking、读取文件、查看图片、修改文件、MCP 调用、构建、日志、diff、错误卡和最终报告都用正式对话框展示，不只输出一整段最终文本。  
+   本轮实现说明：后端写入 `metadata.timelineEvents`，复用现有 `AgentProcessTimeline` 渲染 reasoning/file/tool/fileChange/approval/error；action 执行结果由 system message 改为 assistant message，能在正式对话中显示工具/文件变化卡。仍未新增专门 final_report 卡类型，当前最终报告通过 assistant 文本 + Evidence Bundle metadata 承载。
+9. [x] 新增 Maker Agent Harness 骨架和 Runtime Event Contract，只覆盖本轮所需的 context_loading、file_read、file_changed、tool_call、build、validation、error、final_report 事件。  
+   本轮实现说明：新增 `harnessTypes.ts`、`harnessActionParser.ts`，最小事件映射到现有 UI 可识别的 `reasoning/file/tool/fileChange/approval/error`；context_loading、图片查看、action preview、diff、Maker tool/build、错误和执行结果均有 timeline 入口。
+10. [~] 接入 Rule Gate / Evidence Gate / Validation Gate 的最小版：禁止猜路径/字段/schema；读不到证据就向用户要文件、日志或截图。  
+   本轮实现说明：runtime prompt、Harness 初始事件、文件路径解析、Maker tool schema resolver 均加入“禁止猜路径/字段/schema”约束；工具 schema 来自项目工具表或真实 `tools.json`；文件路径越界/缺失会拒绝。复杂 Evidence Gate 尚未做自动追问状态机，当前由 prompt + action 执行错误 + timeline error 承载。
+11. [~] 最终报告统一带 Evidence Bundle 简版：列出改了哪些文件、调用了什么 MCP、构建/日志证据和未验证项。  
+   本轮实现说明：assistant metadata 新增 `evidenceBundle`，记录 context、attachment、action_preview、file/tool/build evidence 和未验证项；执行 action 后的 assistant 消息也写入 Evidence Bundle。前端尚未单独渲染 Evidence Bundle 卡片，用户可从 timeline 和执行结果正文看到关键证据。
 12. [ ] Stage Router、Butler、Asset Sidecar、subagent runner、长期记忆和 Studio Mode 后置到聊天修改游戏闭环稳定之后。
 
 ### 第二批：项目只读内省 + 构建预览

@@ -25,6 +25,8 @@ import { getAgentRuntimeStatus } from "./agentRuntimeStatus.js";
 import { runAgentRuntime } from "./agentRuntimeBridge.js";
 import { config } from "../lib/config.js";
 import type { AgentMessageAttachmentInput, AgentMessageAttachmentKind, AgentMessageAttachmentRecord, AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
+import { createInitialHarnessTurn, type AgentEvidenceItem, type AgentTimelineEvent } from "./harnessTypes.js";
+import { parseHarnessActions, stripHarnessActionBlock } from "./harnessActionParser.js";
 
 
 function formatRuntimeFailureMessage(error: unknown) {
@@ -286,18 +288,74 @@ export async function executeAgentSessionAction(input: {
 }) {
   const result = await executeAgentSessionActionPreview(input);
   if (!result) return undefined;
+  const now = new Date().toISOString();
+  const timelineEvents = buildActionExecutionTimeline(result.preview, result.outputText, result.data);
   addAgentMessage({
     sessionId: input.sessionId,
-    role: "system",
+    role: "assistant",
     content: `动作已执行：${result.preview.title}\n\n${result.outputText}`,
     metadata: {
       actionPreviewId: result.preview.id,
       actionKind: result.preview.actionKind,
       executed: true,
-      result: result.data
+      result: result.data,
+      timelineEvents,
+      evidenceBundle: {
+        generatedAt: now,
+        projectId: result.preview.projectId,
+        items: [
+          {
+            source: result.preview.actionKind === "maker_build" ? "build" : result.preview.actionKind === "maker_tool_call" ? "tool_call" : result.preview.actionKind.startsWith("file_") ? "file" : "action_preview",
+            time: now,
+            projectId: result.preview.projectId,
+            actionId: result.preview.id,
+            kind: result.preview.actionKind,
+            summary: result.preview.title,
+            rawRef: result.preview.toolName,
+            verified: true
+          }
+        ],
+        unverified: result.preview.actionKind === "maker_build" ? [] : ["预览交互未验证"]
+      }
     }
   });
   return readAgentSession(input.sessionId);
+}
+
+function buildActionExecutionTimeline(preview: { id: string; actionKind: string; toolName?: string; title: string; affectedPaths: string[] }, outputText: string, data: Record<string, unknown>): AgentTimelineEvent[] {
+  if (preview.actionKind === "maker_tool_call" || preview.actionKind === "maker_build") {
+    return [{
+      type: "tool",
+      id: preview.id,
+      status: "success",
+      toolName: preview.toolName ?? preview.actionKind,
+      serverName: "maker",
+      inputSummary: preview.title,
+      outputSummary: outputText.split("\n").find(Boolean),
+      raw: JSON.stringify(data, null, 2).slice(0, 12_000)
+    }];
+  }
+  if (preview.actionKind === "file_create" || preview.actionKind === "file_write" || preview.actionKind === "file_edit") {
+    const change = data.change && typeof data.change === "object" ? data.change as Record<string, unknown> : undefined;
+    const relativePath = typeof change?.relativePath === "string" ? change.relativePath : preview.affectedPaths[0] ?? "";
+    const status = change?.status === "added" ? "added" : "modified";
+    return [{
+      type: "fileChange",
+      id: preview.id,
+      status: "success",
+      title: preview.title,
+      files: relativePath ? [{ path: relativePath, status }] : [],
+      diff: typeof change?.diff === "string" ? change.diff : undefined
+    }];
+  }
+  return [{
+    type: preview.actionKind.startsWith("file_") ? "file" : "approval",
+    id: preview.id,
+    status: "success",
+    ...(preview.actionKind.startsWith("file_")
+      ? { action: preview.actionKind === "file_search" ? "search" : "read", path: preview.affectedPaths[0] ?? ".", detail: outputText.slice(0, 240) }
+      : { title: preview.title, detail: outputText.slice(0, 240) })
+  } as AgentTimelineEvent];
 }
 
 export async function appendUserAgentMessage(input: {
@@ -322,6 +380,11 @@ export async function appendUserAgentMessage(input: {
     snapshot
   });
   const attachments = saveAgentMessageAttachments(session.id, input.attachments);
+  const harnessTurn = createInitialHarnessTurn({
+    sessionId: session.id,
+    context: snapshot,
+    attachments
+  });
   const userMessage = addAgentMessage({
     sessionId: session.id,
     role: "user",
@@ -338,19 +401,74 @@ export async function appendUserAgentMessage(input: {
   const conversationSummaries = ensureAgentConversationSummaries(session.id);
   try {
     const runtimeReply = await runAgentRuntime({
+      sessionId: session.id,
       context: snapshot,
       messages: runtimeMessages,
       conversationSummaries,
       projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
       signal: input.signal
     });
+    const actionRequests = parseHarnessActions(runtimeReply.content);
+    const actionPreviewIds: string[] = [];
+    const timelineEvents: AgentTimelineEvent[] = [...harnessTurn.timelineEvents];
+    const evidenceItems: AgentEvidenceItem[] = [...harnessTurn.evidenceBundle.items];
+    for (const action of actionRequests) {
+      const preview = createAgentSessionActionPreview({
+        sessionId: session.id,
+        projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
+        actionKind: action.actionKind,
+        args: action.args
+      });
+      actionPreviewIds.push(preview.id);
+      timelineEvents.push({
+        type: "approval",
+        id: preview.id,
+        status: "paused",
+        title: preview.title,
+        detail: preview.summary
+      });
+      if (preview.raw?.preview && typeof preview.raw.preview === "object") {
+        const change = preview.raw.preview as { relativePath?: unknown; status?: unknown; diff?: unknown; summary?: unknown };
+        if (typeof change.relativePath === "string" && (change.status === "added" || change.status === "modified")) {
+          timelineEvents.push({
+            type: "fileChange",
+            id: `${preview.id}:diff`,
+            status: "paused",
+            title: typeof change.summary === "string" ? change.summary : preview.title,
+            files: [{ path: change.relativePath, status: change.status }],
+            diff: typeof change.diff === "string" ? change.diff : undefined
+          });
+        }
+      }
+      evidenceItems.push({
+        source: "action_preview",
+        time: preview.createdAt,
+        projectId: preview.projectId,
+        actionId: preview.id,
+        kind: preview.actionKind,
+        summary: preview.title,
+        rawRef: preview.toolName,
+        verified: false
+      });
+    }
     const assistantMessage = addAgentMessage({
       sessionId: session.id,
       role: "assistant",
-      content: runtimeReply.content.trim() || "Agent 没有返回可显示内容。",
+      content: stripHarnessActionBlock(runtimeReply.content).trim() || (actionPreviewIds.length ? "我已根据本轮证据生成动作预览，请确认后执行。" : "Agent 没有返回可显示内容。"),
       contextSnapshotId: contextRecord.id,
       metadata: {
         ...runtimeReply.metadata,
+        timelineEvents,
+        evidenceBundle: {
+          ...harnessTurn.evidenceBundle,
+          items: evidenceItems,
+          unverified: [
+            ...harnessTurn.evidenceBundle.unverified,
+            ...actionPreviewIds.map((id) => `动作预览 ${id} 尚未执行`)
+          ]
+        },
+        actionPreviewIds,
+        harnessActionRequestCount: actionRequests.length,
         conversationSummaryCount: listAgentConversationSummaries(session.id).length,
         requiresApprovalBeforeExecution: session.mode !== "execute"
       }
@@ -365,6 +483,16 @@ export async function appendUserAgentMessage(input: {
       contextSnapshotId: contextRecord.id,
       metadata: {
         ...(canceled ? runtimeCanceledMetadata() : runtimeFailureMetadata(error)),
+        timelineEvents: [
+          ...harnessTurn.timelineEvents,
+          {
+            type: "error",
+            status: "failed",
+            summary: canceled ? "用户停止生成" : "Agent 运行失败",
+            detail: error instanceof Error ? error.message : String(error)
+          }
+        ],
+        evidenceBundle: harnessTurn.evidenceBundle,
         conversationSummaryCount: listAgentConversationSummaries(session.id).length,
         requiresApprovalBeforeExecution: session.mode !== "execute"
       }

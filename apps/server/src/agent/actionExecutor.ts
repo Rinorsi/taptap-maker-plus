@@ -320,6 +320,15 @@ export function enrichActionPreviewRaw(actionKind: AgentActionKind, projectId: s
   return {};
 }
 
+export function getAllowedMakerToolSchema(projectId: string, toolName: string) {
+  ensureAllowedMakerTool(toolName);
+  const project = getProject(projectId);
+  if (!project) throw new Error(`Project not found: ${projectId}`);
+  const tool = getTool(project.id, toolName) ?? readToolFromToolsJson(toolName);
+  if (!tool) return undefined;
+  return { name: tool.name, category: tool.category, required: tool.required, inputSchema: tool.inputSchema };
+}
+
 export function resolveMakerToolReferenceArguments(sessionId: string, args: Record<string, unknown>): Record<string, unknown> {
   const attachments = readSessionAttachmentMap(sessionId);
   return transformMakerToolArgumentRefs(args, (attachmentId) => {

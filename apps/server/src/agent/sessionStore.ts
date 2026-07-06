@@ -18,14 +18,14 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { createAgentSessionActionPreview, executeAgentSessionActionPreview, type AgentActionKind } from "./actionExecutor.js";
+import { createAgentSessionActionPreview, executeAgentSessionActionPreview, getAllowedMakerToolSchema, type AgentActionKind } from "./actionExecutor.js";
 import { buildAgentContext, type BuildAgentContextInput } from "./contextBuilder.js";
 import { compressAgentContext } from "./contextCompressor.js";
 import { getAgentRuntimeStatus } from "./agentRuntimeStatus.js";
 import { runAgentRuntime } from "./agentRuntimeBridge.js";
 import { config } from "../lib/config.js";
 import type { AgentMessageAttachmentInput, AgentMessageAttachmentKind, AgentMessageAttachmentRecord, AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
-import { createInitialHarnessTurn, type AgentEvidenceItem, type AgentTimelineEvent } from "./harnessTypes.js";
+import { createInitialHarnessTurn, type AgentEvidenceItem, type AgentHarnessAction, type AgentTimelineEvent } from "./harnessTypes.js";
 import { parseHarnessActions, stripHarnessActionBlock } from "./harnessActionParser.js";
 
 
@@ -324,6 +324,21 @@ export async function executeAgentSessionAction(input: {
 }
 
 function buildActionExecutionTimeline(preview: { id: string; actionKind: string; toolName?: string; title: string; affectedPaths: string[] }, outputText: string, data: Record<string, unknown>): AgentTimelineEvent[] {
+  const validationEvent: AgentTimelineEvent = {
+    type: "validation",
+    id: `${preview.id}:validation`,
+    status: preview.actionKind === "maker_build" ? "success" : "paused",
+    title: preview.actionKind === "maker_build" ? "构建与日志验证" : "执行后验证",
+    summary: preview.actionKind === "maker_build" ? "已读取构建日志和 runtime 日志摘要" : "仍需预览或用户确认"
+  };
+  const finalReportEvent: AgentTimelineEvent = {
+    type: "final_report",
+    id: `${preview.id}:final_report`,
+    status: "success",
+    title: "证据报告",
+    summary: preview.actionKind === "maker_build" ? "动作已执行，构建日志已进入证据包" : "动作已执行，未验证项已标记",
+    detail: outputText.slice(0, 4000)
+  };
   if (preview.actionKind === "maker_tool_call" || preview.actionKind === "maker_build") {
     return [{
       type: "tool",
@@ -334,7 +349,7 @@ function buildActionExecutionTimeline(preview: { id: string; actionKind: string;
       inputSummary: preview.title,
       outputSummary: outputText.split("\n").find(Boolean),
       raw: JSON.stringify(data, null, 2).slice(0, 12_000)
-    }];
+    }, validationEvent, finalReportEvent];
   }
   if (preview.actionKind === "file_create" || preview.actionKind === "file_write" || preview.actionKind === "file_edit") {
     const change = data.change && typeof data.change === "object" ? data.change as Record<string, unknown> : undefined;
@@ -347,7 +362,7 @@ function buildActionExecutionTimeline(preview: { id: string; actionKind: string;
       title: preview.title,
       files: relativePath ? [{ path: relativePath, status }] : [],
       diff: typeof change?.diff === "string" ? change.diff : undefined
-    }];
+    }, validationEvent, finalReportEvent];
   }
   return [{
     type: preview.actionKind.startsWith("file_") ? "file" : "approval",
@@ -356,7 +371,7 @@ function buildActionExecutionTimeline(preview: { id: string; actionKind: string;
     ...(preview.actionKind.startsWith("file_")
       ? { action: preview.actionKind === "file_search" ? "search" : "read", path: preview.affectedPaths[0] ?? ".", detail: outputText.slice(0, 240) }
       : { title: preview.title, detail: outputText.slice(0, 240) })
-  } as AgentTimelineEvent];
+  } as AgentTimelineEvent, validationEvent, finalReportEvent];
 }
 
 export async function appendUserAgentMessage(input: {
@@ -413,7 +428,28 @@ export async function appendUserAgentMessage(input: {
     const actionPreviewIds: string[] = [];
     const timelineEvents: AgentTimelineEvent[] = [...harnessTurn.timelineEvents];
     const evidenceItems: AgentEvidenceItem[] = [...harnessTurn.evidenceBundle.items];
+    const gateErrors: string[] = [];
     for (const action of actionRequests) {
+      const gateError = validateHarnessActionEvidence(action, snapshot.project?.id ?? input.projectId ?? session.projectId);
+      if (gateError) {
+        gateErrors.push(gateError);
+        timelineEvents.push({
+          type: "error",
+          id: `evidence-gate:${action.actionKind}:${gateErrors.length}`,
+          status: "failed",
+          summary: "Evidence Gate 阻止动作预览",
+          detail: gateError
+        });
+        evidenceItems.push({
+          source: "action_preview",
+          time: new Date().toISOString(),
+          projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
+          kind: action.actionKind,
+          summary: gateError,
+          verified: false
+        });
+        continue;
+      }
       const preview = createAgentSessionActionPreview({
         sessionId: session.id,
         projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
@@ -452,15 +488,44 @@ export async function appendUserAgentMessage(input: {
         verified: false
       });
     }
+    timelineEvents.push({
+      type: "validation",
+      id: "validation-gate",
+      status: gateErrors.length ? "failed" : actionPreviewIds.length ? "paused" : "success",
+      title: "Validation Gate",
+      summary: gateErrors.length
+        ? "缺少证据，已阻止部分动作"
+        : actionPreviewIds.length
+          ? "等待用户确认动作预览后再执行和验证"
+          : "本轮没有副作用动作"
+    });
+    timelineEvents.push({
+      type: "final_report",
+      id: "final-report",
+      status: gateErrors.length ? "failed" : actionPreviewIds.length ? "paused" : "success",
+      title: "本轮证据报告",
+      summary: gateErrors.length
+        ? "需要补充项目、文件、日志或截图证据"
+        : actionPreviewIds.length
+          ? "已生成动作预览，执行前不会声称完成"
+          : "已完成只读回复或说明",
+      detail: gateErrors.join("\n")
+    });
     const evidenceBundle = {
       ...harnessTurn.evidenceBundle,
       items: evidenceItems,
       unverified: [
         ...harnessTurn.evidenceBundle.unverified,
+        ...gateErrors,
         ...actionPreviewIds.map((id) => `动作预览 ${id} 尚未执行`)
       ]
     };
-    const displayContent = stripHarnessActionBlock(runtimeReply.content).trim() || (actionPreviewIds.length ? "我已根据本轮证据生成动作预览，请确认后执行。" : "Agent 没有返回可显示内容。");
+    const displayContent = stripHarnessActionBlock(runtimeReply.content).trim()
+      || (gateErrors.length
+        ? "我还不能生成动作预览。请先补充缺失的项目、文件、日志或截图证据。"
+        : actionPreviewIds.length
+          ? "我已根据本轮证据生成动作预览，请确认后执行。"
+          : "Agent 没有返回可显示内容。");
     const assistantMessage = addAgentMessage({
       sessionId: session.id,
       role: "assistant",
@@ -502,6 +567,23 @@ export async function appendUserAgentMessage(input: {
     });
     return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
   }
+}
+
+function validateHarnessActionEvidence(action: AgentHarnessAction, projectId?: string) {
+  if (!projectId && (action.actionKind.startsWith("file_") || action.actionKind === "maker_tool_call" || action.actionKind === "maker_build")) {
+    return `${action.actionKind} 需要先选择当前 Maker 项目；请提供项目或切换到项目会话后重试。`;
+  }
+  if (action.actionKind === "maker_tool_call" || action.actionKind === "maker_build") {
+    const toolName = action.actionKind === "maker_build" ? "maker_build_current_directory" : action.args.toolName;
+    if (!projectId) return `${action.actionKind} 需要项目 ID。`;
+    try {
+      const schema = getAllowedMakerToolSchema(projectId, toolName);
+      if (!schema) return `未从项目工具表或 tools.json 读取到 Maker 工具 schema：${toolName}。请先启动/刷新 Maker MCP 工具列表，或提供真实工具 schema。`;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+  return undefined;
 }
 
 function appendEvidenceReport(content: string, bundle: { items: AgentEvidenceItem[]; unverified: string[] }) {

@@ -329,12 +329,12 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
    本轮实现说明：`maker_tool_call` / `maker_build` action kind 已接入；工具调用先查项目工具表，缺失时按 UTF-16LE 读取 `tools.json`；白名单为 `maker_status_lite`、`maker_build_current_directory`、`generate_image`、`batch_generate_images`、`edit_image`、`create_video_task`、`query_video_task`、`text_to_music`、`create_3d_model_task`、`query_3d_model_task`；生成类工具 preview 显示额度/副作用提示。
 7. [x] 构建与日志验证：修改游戏后能触发 Maker build，读取 build logs/runtime logs，把成功、失败、未验证状态写入最终回复。  
    本轮实现说明：新增 `maker_build` action，执行时调用 `maker_build_current_directory`，并读取 `getProjectBuildLogs(project)` 写入执行结果 data 和正式 assistant timeline；Evidence Bundle 对 build action 标记 verified，非 build 动作保留“预览交互未验证”。
-8. [~] 正式对话 timeline：thinking、读取文件、查看图片、修改文件、MCP 调用、构建、日志、diff、错误卡和最终报告都用正式对话框展示，不只输出一整段最终文本。  
-   本轮实现说明：后端写入 `metadata.timelineEvents`，复用现有 `AgentProcessTimeline` 渲染 reasoning/file/tool/fileChange/approval/error；action 执行结果由 system message 改为 assistant message，能在正式对话中显示工具/文件变化卡。补充实现：聊天正文 composer 上方新增 action preview strip，显示待审批/待执行动作、风险、额度/耗时、影响路径、schema 摘要和 diff，可直接批准/拒绝/执行。仍未新增专门 final_report 卡类型，当前最终报告通过 assistant 文本 + Evidence Bundle metadata 承载。
+8. [x] 正式对话 timeline：thinking、读取文件、查看图片、修改文件、MCP 调用、构建、日志、diff、错误卡和最终报告都用正式对话框展示，不只输出一整段最终文本。  
+   本轮实现说明：后端写入 `metadata.timelineEvents`，复用现有 `AgentProcessTimeline` 渲染 reasoning/file/tool/fileChange/approval/error；action 执行结果由 system message 改为 assistant message，能在正式对话中显示工具/文件变化卡。补充实现：聊天正文 composer 上方新增 action preview strip，显示待审批/待执行动作、风险、额度/耗时、影响路径、schema 摘要和 diff，可直接批准/拒绝/执行。最新补充：正式 timeline contract 增加 `validation` 与 `final_report` 事件，前端 parser/渲染已接入；普通 turn、动作执行、缺证据错误都会显示验证卡和最终报告卡。
 9. [x] 新增 Maker Agent Harness 骨架和 Runtime Event Contract，只覆盖本轮所需的 context_loading、file_read、file_changed、tool_call、build、validation、error、final_report 事件。  
-   本轮实现说明：新增 `harnessTypes.ts`、`harnessActionParser.ts`，最小事件映射到现有 UI 可识别的 `reasoning/file/tool/fileChange/approval/error`；context_loading、图片查看、action preview、diff、Maker tool/build、错误和执行结果均有 timeline 入口。
-10. [~] 接入 Rule Gate / Evidence Gate / Validation Gate 的最小版：禁止猜路径/字段/schema；读不到证据就向用户要文件、日志或截图。  
-   本轮实现说明：runtime prompt、Harness 初始事件、文件路径解析、Maker tool schema resolver 均加入“禁止猜路径/字段/schema”约束；工具 schema 来自项目工具表或真实 `tools.json`；文件路径越界/缺失会拒绝。复杂 Evidence Gate 尚未做自动追问状态机，当前由 prompt + action 执行错误 + timeline error 承载。
+   本轮实现说明：新增 `harnessTypes.ts`、`harnessActionParser.ts`，最小事件映射到 UI 可识别的 `reasoning/file/tool/fileChange/approval/error/validation/final_report`；context_loading、图片查看、action preview、diff、Maker tool/build、错误、验证和最终报告均有 timeline 入口。
+10. [x] 接入 Rule Gate / Evidence Gate / Validation Gate 的最小版：禁止猜路径/字段/schema；读不到证据就向用户要文件、日志或截图。  
+   本轮实现说明：runtime prompt、Harness 初始事件、文件路径解析、Maker tool schema resolver 均加入“禁止猜路径/字段/schema”约束；工具 schema 来自项目工具表或真实 `tools.json`；文件路径越界/缺失会拒绝。最新补充：Evidence Gate 会在创建 action preview 前检查当前项目和 Maker 工具 schema；缺项目或缺 schema 时不生成可执行预览，改为在正式 timeline 写入 error、validation、final_report，并在 Evidence Bundle/正文中要求用户补充项目、文件、日志或截图证据。复杂 Rule Gate 用户约束抽取仍属后续 Harness 状态机深化。
 11. [x] 最终报告统一带 Evidence Bundle 简版：列出改了哪些文件、调用了什么 MCP、构建/日志证据和未验证项。  
    本轮实现说明：assistant metadata 新增 `evidenceBundle`，记录 context、attachment、preview_state、action_preview、file/tool/build evidence 和未验证项；普通 assistant 回复和 action 执行后的 assistant 消息都会把 Evidence Bundle 简版追加到正文“证据报告”，用户不需要查看 raw metadata 也能看到已验证/未执行/未验证项。专用 Evidence 卡片仍可后续优化，但最小报告已落地。
 12. [x] Agent Harness 最小闭环自动验证脚本。  

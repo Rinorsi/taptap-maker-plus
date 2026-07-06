@@ -2,6 +2,7 @@ import {
   AlertTriangleIcon,
   CheckIcon,
   ChevronDownIcon,
+  ClipboardCheckIcon,
   Clock3Icon,
   FileCode2Icon,
   FileSearchIcon,
@@ -75,6 +76,22 @@ export type AgentTimelineEvent =
       type: "error";
       id?: string;
       status: "failed";
+      summary: string;
+      detail?: string;
+    }
+  | {
+      type: "validation";
+      id?: string;
+      status: AgentTimelineStatus;
+      title: string;
+      summary?: string;
+      detail?: string;
+    }
+  | {
+      type: "final_report";
+      id?: string;
+      status: "success" | "failed" | "paused";
+      title: string;
       summary: string;
       detail?: string;
     };
@@ -236,6 +253,8 @@ function eventIcon(event: AgentTimelineEvent) {
   if (event.type === "tool") return <WrenchIcon className="h-4 w-4 shrink-0 text-[#8a94a6]" />;
   if (event.type === "fileChange") return <GitCompareIcon className="h-4 w-4 shrink-0 text-[#00a99a]" />;
   if (event.type === "approval") return <PauseIcon className="h-4 w-4 shrink-0 text-amber-500" />;
+  if (event.type === "validation") return <ClipboardCheckIcon className="h-4 w-4 shrink-0 text-[#00a99a]" />;
+  if (event.type === "final_report") return <CheckIcon className="h-4 w-4 shrink-0 text-emerald-500" />;
   return <AlertTriangleIcon className="h-4 w-4 shrink-0 text-rose-500" />;
 }
 
@@ -246,6 +265,8 @@ function eventTitle(event: AgentTimelineEvent) {
   if (event.type === "tool") return event.serverName ? `${event.serverName}.${event.toolName}` : event.toolName;
   if (event.type === "fileChange") return event.title ?? `已修改 ${event.files.length} 个文件`;
   if (event.type === "approval") return event.title;
+  if (event.type === "validation") return event.title;
+  if (event.type === "final_report") return event.title;
   return event.summary;
 }
 
@@ -262,6 +283,8 @@ function eventSubtitle(event: AgentTimelineEvent) {
   if (event.type === "tool") return event.outputSummary ?? event.inputSummary;
   if (event.type === "fileChange") return event.files.map((file) => `${file.status}:${file.path}`).join(" · ");
   if (event.type === "approval") return event.detail;
+  if (event.type === "validation") return event.summary;
+  if (event.type === "final_report") return event.summary;
   return event.detail;
 }
 
@@ -282,6 +305,8 @@ function eventDetail(event: AgentTimelineEvent): ReactNode {
     );
   }
   if (event.type === "tool" && event.raw) return <IndentedText>{event.raw}</IndentedText>;
+  if (event.type === "validation" && event.detail) return <IndentedText>{event.detail}</IndentedText>;
+  if (event.type === "final_report" && event.detail) return <IndentedText>{event.detail}</IndentedText>;
   if (event.type === "fileChange") {
     return (
       <div className="space-y-3">
@@ -371,6 +396,17 @@ function toAgentTimelineEvent(value: unknown): AgentTimelineEvent[] {
     const title = stringField(value, "title");
     if (!title) return [];
     return [{ type, id, status, title, detail: optionalStringField(value, "detail") }];
+  }
+  if (type === "validation") {
+    const title = stringField(value, "title");
+    if (!title) return [];
+    return [{ type, id, status, title, summary: optionalStringField(value, "summary"), detail: optionalStringField(value, "detail") }];
+  }
+  if (type === "final_report" && (status === "success" || status === "failed" || status === "paused")) {
+    const title = stringField(value, "title");
+    const summary = stringField(value, "summary");
+    if (!title || !summary) return [];
+    return [{ type, id, status, title, summary, detail: optionalStringField(value, "detail") }];
   }
   if (type === "error" && status === "failed") {
     const summary = stringField(value, "summary");

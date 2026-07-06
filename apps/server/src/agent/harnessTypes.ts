@@ -48,6 +48,22 @@ export type AgentTimelineEvent =
       status: "failed";
       summary: string;
       detail?: string;
+    }
+  | {
+      type: "validation";
+      id?: string;
+      status: "queued" | "running" | "success" | "failed" | "paused";
+      title: string;
+      summary?: string;
+      detail?: string;
+    }
+  | {
+      type: "final_report";
+      id?: string;
+      status: "success" | "failed" | "paused";
+      title: string;
+      summary: string;
+      detail?: string;
     };
 
 export type AgentEvidenceItem = {

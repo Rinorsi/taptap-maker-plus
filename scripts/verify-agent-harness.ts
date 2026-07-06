@@ -151,6 +151,9 @@ try {
   assert.match(turn!.assistantMessage.content, /证据报告/, "assistant reply should include evidence report");
   assert.match(turn!.assistantMessage.content, /preview_state/, "assistant evidence should include preview state");
   assert.equal(turn!.assistantMessage.metadata.runtime, "fixture", "fixture runtime should drive chat-level verification");
+  const turnTimeline = turn!.assistantMessage.metadata.timelineEvents as Array<{ type?: string; status?: string; summary?: string }>;
+  assert.ok(turnTimeline.some((event) => event.type === "validation" && event.status === "paused"), "chat turn should include a validation timeline event");
+  assert.ok(turnTimeline.some((event) => event.type === "final_report" && event.status === "paused"), "chat turn should include a final_report timeline event");
 
   const chatPreviews = sessions.listAgentActionPreviews(chatSession.id);
   assert.equal(chatPreviews.length, 2, "chat turn should create action previews from runtime actions");
@@ -193,6 +196,21 @@ try {
   assert.ok(executedAssistant, "executed action should be reported as assistant message");
   assert.match(executedAssistant!.content, /证据报告/, "executed assistant message should include evidence report");
   assert.equal((executedAssistant!.metadata.evidenceBundle as { items?: unknown[] }).items?.length, 1, "executed action should include evidence bundle");
+  const executedTimeline = executedAssistant!.metadata.timelineEvents as Array<{ type?: string; status?: string }>;
+  assert.ok(executedTimeline.some((event) => event.type === "validation"), "executed action should include validation timeline evidence");
+  assert.ok(executedTimeline.some((event) => event.type === "final_report"), "executed action should include final_report timeline evidence");
+
+  const missingProjectSession = sessions.createAgentSession({ title: "missing project", mode: "execute" });
+  const missingProjectTurn = await sessionStore.appendUserAgentMessage({
+    sessionId: missingProjectSession.id,
+    content: "请新建一个脚本。"
+  });
+  assert.ok(missingProjectTurn, "missing-project turn should still produce an assistant reply");
+  assert.equal(sessions.listAgentActionPreviews(missingProjectSession.id).length, 0, "Evidence Gate should not create previews without a selected project");
+  assert.match(missingProjectTurn!.assistantMessage.content, /需要先选择当前 Maker 项目/, "Evidence Gate should ask for project evidence");
+  const missingProjectTimeline = missingProjectTurn!.assistantMessage.metadata.timelineEvents as Array<{ type?: string; status?: string; summary?: string }>;
+  assert.ok(missingProjectTimeline.some((event) => event.type === "error" && event.status === "failed"), "missing project should create an error timeline card");
+  assert.ok(missingProjectTimeline.some((event) => event.type === "final_report" && event.status === "failed"), "missing project should create a failed final_report card");
 
   console.log("Agent harness verification passed.");
 } finally {

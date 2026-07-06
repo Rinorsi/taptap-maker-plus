@@ -226,7 +226,14 @@ export function useAgentWorkspace({ project, page }: AgentWorkspaceProps): Agent
     const currentRuntimeSettings = await getAgentRuntimeSettings().catch(() => runtimeSettings);
     if (currentRuntimeSettings) setRuntimeSettings(currentRuntimeSettings);
     const optimisticMessage = createOptimisticUserMessage(optimisticSessionId, content, project?.id, attachments);
-    const optimisticAssistantMessage = createOptimisticAssistantRuntimeMessage(optimisticSessionId, project?.id, currentRuntimeSettings ?? runtimeSettings);
+    const optimisticAssistantMessage = createOptimisticAssistantRuntimeMessage(optimisticSessionId, {
+      projectId: project?.id,
+      projectName: project?.name,
+      runtimeSettings: currentRuntimeSettings ?? runtimeSettings,
+      content: content || "请查看附件。",
+      page,
+      attachmentCount: attachments.length
+    });
     setMessages((current) => mergeMessages(current, [optimisticMessage, optimisticAssistantMessage]));
     setMessagePage((current) => appendOptimisticMessagePage(appendOptimisticMessagePage(current, optimisticMessage), optimisticAssistantMessage));
     try {
@@ -522,7 +529,30 @@ function optimisticAttachmentKind(attachment: AgentMessageAttachmentInput) {
 }
 
 
-function createOptimisticAssistantRuntimeMessage(sessionId: string, projectId?: string, runtimeSettings?: AgentRuntimeSettings): AgentMessageRecord {
+function summarizePageSelection(page: AgentWorkspaceProps["page"]) {
+  if (!page.selection) return "";
+  if (page.selection.type === "project") return `project:${page.selection.projectId}`;
+  if (page.selection.type === "tool") return `tool:${page.selection.toolName}`;
+  if (page.selection.type === "task") return `task:${page.selection.taskId}`;
+  if (page.selection.type === "asset") return `asset:${page.selection.relativePath}`;
+  return "";
+}
+
+function summarizeUserRequest(content: string) {
+  return content.replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+function createOptimisticAssistantRuntimeMessage(
+  sessionId: string,
+  input: {
+    projectId?: string;
+    projectName?: string;
+    runtimeSettings?: AgentRuntimeSettings;
+    content: string;
+    page: AgentWorkspaceProps["page"];
+    attachmentCount: number;
+  }
+): AgentMessageRecord {
   const createdAt = new Date(Date.now() + 1).toISOString();
   const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
@@ -536,17 +566,43 @@ function createOptimisticAssistantRuntimeMessage(sessionId: string, projectId?: 
     metadata: {
       optimistic: true,
       runtimeStatus: "running",
-      runtimeStage: "Agent 正在思考和执行",
-      runtimeProvider: runtimeSettings?.provider ?? "codex-cli",
-      modelId: runtimeSettings?.modelId?.trim() || "gpt-5.5",
-      reasoningEffort: runtimeSettings?.reasoningEffort ?? "high",
-      projectId
+      runtimeStage: "Agent 正在思考",
+      runtimeProvider: input.runtimeSettings?.provider ?? "codex-cli",
+      modelId: input.runtimeSettings?.modelId?.trim() || "gpt-5.5",
+      reasoningEffort: input.runtimeSettings?.reasoningEffort ?? "high",
+      projectId: input.projectId,
+      projectName: input.projectName,
+      userRequestSummary: summarizeUserRequest(input.content),
+      activeTab: input.page.activeTab,
+      selectionSummary: summarizePageSelection(input.page),
+      attachmentCount: input.attachmentCount
     }
   };
 }
 
 function isAbortError(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
+}
+
+function rawErrorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function formatRuntimeErrorMessage(error: unknown) {
+  const raw = rawErrorMessage(error).trim() || "未知错误";
+  if (/fetch failed|failed to fetch|networkerror/i.test(raw)) {
+    return [
+      "原因：模型服务连接失败（fetch failed）。",
+      "",
+      "请检查：",
+      "1. 设置里的 Base URL 是否是 API 根路径，通常以 /v1 结尾。",
+      "2. 当前 API 协议是否匹配服务能力；不支持 Responses 时切到 Chat。",
+      "3. API Key、网络、代理或中转站服务是否可用。",
+      "",
+      `原始错误：${raw}`
+    ].join("\n");
+  }
+  return `原因：${raw}`;
 }
 
 function createOptimisticRuntimeCanceledMessage(sessionId: string, projectId?: string): AgentMessageRecord {
@@ -578,7 +634,7 @@ function createOptimisticRuntimeErrorMessage(sessionId: string, error: unknown, 
   const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const errorMessage = error instanceof Error ? error.message : String(error);
+  const errorMessage = formatRuntimeErrorMessage(error);
   return {
     id: `optimistic:assistant:error:${id}`,
     sessionId,
@@ -586,9 +642,7 @@ function createOptimisticRuntimeErrorMessage(sessionId: string, error: unknown, 
     content: [
       "这次 Agent 运行失败了。",
       "",
-      `原因：${errorMessage || "未知错误"}`,
-      "",
-      "可以调整模型/思考程度后重试。"
+      errorMessage
     ].join("\n"),
     createdAt,
     metadata: {

@@ -102,22 +102,6 @@ export function getAgentTimelineEventsFromMetadata(metadata: Record<string, unkn
   return value.flatMap((entry) => toAgentTimelineEvent(entry));
 }
 
-export function buildPendingAgentTimelineEvents(stage: string): AgentTimelineEvent[] {
-  return [
-    {
-      type: "reasoning",
-      id: "pending-reasoning",
-      status: "running",
-      title: stage,
-      expandedText: [
-        "分析你的最新请求和当前界面状态。",
-        "检查对话、工具调用、文件变化和状态栏是否需要更新。",
-        "等待 runtime 回传 reasoning / tool / command / fileChange 事件。",
-      ].join("\n"),
-    },
-  ];
-}
-
 export function AgentProcessTimeline({
   events,
   defaultOpen = false,

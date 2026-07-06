@@ -29,22 +29,43 @@ import { createInitialHarnessTurn, type AgentEvidenceItem, type AgentHarnessActi
 import { parseHarnessActions, stripHarnessActionBlock } from "./harnessActionParser.js";
 
 
-function formatRuntimeFailureMessage(error: unknown) {
+function runtimeErrorRawMessage(error: unknown) {
   const raw = error instanceof Error ? error.message : String(error);
-  const detail = raw.trim() || "未知错误";
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : "";
+  return [raw, cause].filter(Boolean).join(" · ");
+}
+
+function formatRuntimeFailureDetail(error: unknown) {
+  const detail = runtimeErrorRawMessage(error).trim() || "未知错误";
+  if (/fetch failed|failed to fetch|networkerror/i.test(detail)) {
+    return [
+      "原因：模型服务连接失败（fetch failed）。",
+      "",
+      "请检查：",
+      "1. 设置里的 Base URL 是否是 API 根路径，通常以 /v1 结尾。",
+      "2. 当前 API 协议是否匹配服务能力；不支持 Responses 时切到 Chat。",
+      "3. API Key、网络、代理或中转站服务是否可用。",
+      "",
+      `原始错误：${detail}`
+    ].join("\n");
+  }
+  return `原因：${detail}`;
+}
+
+function formatRuntimeFailureMessage(error: unknown) {
+  const detail = formatRuntimeFailureDetail(error);
   return [
     "这次 Agent 运行失败了。",
     "",
-    `原因：${detail}`,
-    "",
-    "你可以调整模型/思考程度后重试，或打开运行日志查看 Codex 输出。"
+    detail
   ].join("\n");
 }
 
 function runtimeFailureMetadata(error: unknown) {
   return {
     runtimeError: true,
-    errorMessage: error instanceof Error ? error.message : String(error),
+    errorMessage: formatRuntimeFailureDetail(error),
+    rawErrorMessage: runtimeErrorRawMessage(error),
     errorName: error instanceof Error ? error.name : undefined
   };
 }

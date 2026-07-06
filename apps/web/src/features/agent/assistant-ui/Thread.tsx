@@ -56,7 +56,7 @@ import { buildAgentRuntimeParts, getAgentRuntimeErrorDetail, getAgentRuntimeErro
 import { AgentRuntimeStatusParts } from "../components/AgentRuntimeStatusParts";
 import { ToolFallback } from "./ToolFallback";
 import { AgentMarkdownPart, AgentRichParts, getAgentRichPartsFromMetadata } from "../components/AgentRichParts";
-import { AgentProcessTimeline, buildPendingAgentTimelineEvents, getAgentTimelineEventsFromMetadata } from "../components/AgentProcessTimeline";
+import { AgentProcessTimeline, getAgentTimelineEventsFromMetadata } from "../components/AgentProcessTimeline";
 import { TooltipIconButton } from "./TooltipIconButton";
 import {
   UserBubble as SharedUserBubble,
@@ -128,10 +128,14 @@ export const Thread: FC<ThreadProps> = ({
   const loadLaterBusyRef = useRef(false);
   const [messageActionError, setMessageActionError] = useState("");
   const [busyMessageActionId, setBusyMessageActionId] = useState<string>();
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>("full-access");
   const visibleMessages = useMemo(
     () => messages.filter((message) => message.role !== "system"),
     [messages],
   );
+  const latestStreamingAssistantId = useMemo(() => {
+    return [...visibleMessages].reverse().find((message) => isStreamingAssistantMessage(message))?.id;
+  }, [visibleMessages]);
   const rows = useMemo<VirtualThreadRow[]>(() => {
     if (showEmptyWelcome) return [];
     const nextRows: VirtualThreadRow[] = [];
@@ -314,7 +318,7 @@ export const Thread: FC<ThreadProps> = ({
       }}
     >
       {!showEmptyWelcome ? <ConversationIdentityBar projectName={projectName} projectId={projectId} activeRunCount={activeRunCount} /> : null}
-      {!showEmptyWelcome && messageIndex && messageIndex.total >= 6 ? (
+      {!showEmptyWelcome && pendingPreviewCount === 0 && messageIndex && messageIndex.total >= 6 ? (
         <ConversationIndexRail
           index={messageIndex}
           activeMessageId={railActiveMessageId}
@@ -381,7 +385,7 @@ export const Thread: FC<ThreadProps> = ({
                           message={row.message}
                           expanded={expandedMessageIds.has(row.message.id)}
                           onToggleExpanded={() => toggleMessageExpanded(row.message.id)}
-                          streamText={isStreamingAssistantMessage(row.message)}
+                          streamText={row.message.id === latestStreamingAssistantId}
                           busyAction={busyMessageActionId === row.message.id}
                           onResendContent={(content) => resendMessageContent(content, row.message.id)}
                           onRegenerateAssistant={() => regenerateAssistantMessage(row.message)}
@@ -403,13 +407,20 @@ export const Thread: FC<ThreadProps> = ({
       >
         <ThreadScrollToBottom visible={showScrollToBottomButton} onClick={scrollToBottom} />
         <div className="relative w-full">
-        <ComposerStatusLine activeRunCount={activeRunCount} pendingPreviewCount={pendingPreviewCount} error={error || messageActionError} />
+        <ComposerStatusLine activeRunCount={activeRunCount} pendingPreviewCount={pendingPreviewCount} autoExecute={permissionMode === "full-access"} error={error || messageActionError} />
           <ConversationActionPreviewStrip
             previews={actionPreviews}
+            autoExecute={permissionMode === "full-access"}
             onDecideActionPreview={onDecideActionPreview}
             onExecuteActionPreview={onExecuteActionPreview}
           />
-          <Composer onOpenWorkspaceTab={onOpenWorkspaceTab} onSendMessage={onResendMessage} onStopGeneration={onStopGeneration} />
+          <Composer
+            permissionMode={permissionMode}
+            onPermissionModeChange={setPermissionMode}
+            onOpenWorkspaceTab={onOpenWorkspaceTab}
+            onSendMessage={onResendMessage}
+            onStopGeneration={onStopGeneration}
+          />
         </div>
       </div>
     </ThreadPrimitive.Root>
@@ -796,8 +807,49 @@ const VirtualRuntimePendingMessage: FC<{ message: AgentMessageRecord }> = ({ mes
         <SharedPendingAssistantMessage
           modelName={formatRuntimeModel(message.metadata)}
           stage={stage}
-          timeline={<AgentProcessTimeline events={buildPendingAgentTimelineEvents(stage)} title="思考过程" variant="reasoning" />}
+          timeline={<PendingThoughtCarousel />}
         />
+      </div>
+    </div>
+  );
+};
+
+const pendingThoughtLines = [
+  "正在理解这条请求",
+  "正在等待模型响应",
+  "正在准备下一步动作",
+  "正在整理可验证结果"
+];
+
+const PendingThoughtCarousel: FC = () => {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setIndex((value) => (value + 1) % pendingThoughtLines.length);
+    }, 1400);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <div className="mt-4 w-fit max-w-full rounded-2xl border border-[#00d1bf]/15 bg-[#00d1bf]/[0.035] px-3 py-2 text-[13px] text-[#8a94a6] dark:bg-[#00d1bf]/[0.045] dark:text-[#98a1b2]">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="relative flex h-4 w-4 shrink-0 items-center justify-center">
+          <span className="absolute h-4 w-4 animate-ping rounded-full bg-[#00d1bf]/20" />
+          <span className="relative h-2 w-2 rounded-full bg-[#00d1bf] shadow-[0_0_12px_rgba(0,209,191,0.75)]" />
+        </span>
+        <span className="font-medium text-[#1f2328] dark:text-[#e4e7ee]">Project Game Agent 正在思考</span>
+        <span className="text-agent-subtle">·</span>
+        <span className="min-w-0 truncate">{pendingThoughtLines[index]}</span>
+      </div>
+      <div className="mt-2 flex h-1.5 w-full gap-1 overflow-hidden rounded-full">
+        {pendingThoughtLines.map((line, itemIndex) => (
+          <span
+            key={line}
+            className={cn(
+              "h-full flex-1 rounded-full transition-colors duration-300",
+              itemIndex === index ? "bg-[#00d1bf]" : "bg-[#00d1bf]/15"
+            )}
+          />
+        ))}
       </div>
     </div>
   );
@@ -1370,9 +1422,10 @@ const ThreadWelcome: FC<{ onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void }
 
 const ConversationActionPreviewStrip: FC<{
   previews: AgentActionPreviewRecord[];
+  autoExecute: boolean;
   onDecideActionPreview: (previewId: string, decision: "approved" | "rejected") => void | Promise<void>;
   onExecuteActionPreview: (previewId: string) => void | Promise<void>;
-}> = ({ previews, onDecideActionPreview, onExecuteActionPreview }) => {
+}> = ({ previews, autoExecute, onDecideActionPreview, onExecuteActionPreview }) => {
   const [busyActionId, setBusyActionId] = useState<string>();
   const [feedback, setFeedback] = useState("");
   const visiblePreviews = previews
@@ -1402,6 +1455,18 @@ const ConversationActionPreviewStrip: FC<{
     }
   }
 
+  async function approveAndExecute(preview: AgentActionPreviewRecord) {
+    setBusyActionId(`${preview.id}:approve-execute`);
+    setFeedback("");
+    try {
+      await onDecideActionPreview(preview.id, "approved");
+      await onExecuteActionPreview(preview.id);
+      setFeedback(`已执行：${preview.title}`);
+    } finally {
+      setBusyActionId(undefined);
+    }
+  }
+
   return (
     <div className="mx-3 mb-2 grid gap-2">
       {feedback ? (
@@ -1415,6 +1480,7 @@ const ConversationActionPreviewStrip: FC<{
         const rejecting = busyActionId === `${preview.id}:rejected`;
         const approving = busyActionId === `${preview.id}:approved`;
         const executing = busyActionId === `${preview.id}:execute`;
+        const approvingAndExecuting = busyActionId === `${preview.id}:approve-execute`;
         const busy = Boolean(busyActionId);
         return (
           <article key={preview.id} className="overflow-hidden rounded-xl border border-amber-300/35 bg-amber-50/90 text-[12px] shadow-sm backdrop-blur dark:border-amber-300/20 dark:bg-amber-300/10">
@@ -1424,7 +1490,7 @@ const ConversationActionPreviewStrip: FC<{
                   <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
                   <strong className="min-w-0 truncate text-agent-text">{preview.title}</strong>
                   <span className="rounded-full bg-black/5 px-2 py-0.5 font-mono text-[10px] text-agent-muted dark:bg-white/10">{preview.actionKind}</span>
-                  <span className="rounded-full bg-black/5 px-2 py-0.5 text-[10px] text-agent-muted dark:bg-white/10">{formatActionPreviewStatus(preview.status)}</span>
+                  <span className="rounded-full bg-black/5 px-2 py-0.5 text-[10px] text-agent-muted dark:bg-white/10">{formatActionPreviewStatus(preview.status, autoExecute)}</span>
                 </div>
                 <p className="m-0 mt-1 line-clamp-2 leading-5 text-agent-muted">{preview.summary}</p>
                 <div className="mt-1 flex flex-wrap gap-1.5 text-[10px] text-agent-subtle">
@@ -1441,9 +1507,15 @@ const ConversationActionPreviewStrip: FC<{
                     <Button type="button" variant="ghost" className="h-7 px-2 text-[11px]" disabled={busy} onClick={() => void decide(preview, "rejected")}>
                       {rejecting ? "拒绝中..." : "拒绝"}
                     </Button>
-                    <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" disabled={busy} onClick={() => void decide(preview, "approved")}>
-                      {approving ? "批准中..." : "批准"}
-                    </Button>
+                    {autoExecute ? (
+                      <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" disabled={busy} onClick={() => void approveAndExecute(preview)}>
+                        {approvingAndExecuting ? "执行中..." : "执行"}
+                      </Button>
+                    ) : (
+                      <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" disabled={busy} onClick={() => void decide(preview, "approved")}>
+                        {approving ? "批准中..." : "批准"}
+                      </Button>
+                    )}
                   </>
                 ) : (
                   <Button type="button" className="h-7 bg-agent-accent px-2 text-[11px] text-white hover:brightness-110" disabled={busy} onClick={() => void execute(preview)}>
@@ -1464,8 +1536,8 @@ const ConversationActionPreviewStrip: FC<{
   );
 };
 
-function formatActionPreviewStatus(status: AgentActionPreviewRecord["status"]) {
-  if (status === "pending") return "待审批";
+function formatActionPreviewStatus(status: AgentActionPreviewRecord["status"], autoExecute = false) {
+  if (status === "pending") return autoExecute ? "可执行" : "待审批";
   if (status === "approved") return "待执行";
   if (status === "executed") return "已执行";
   if (status === "rejected") return "已拒绝";
@@ -1513,8 +1585,9 @@ function formatAgentStatusError(error: string) {
 const ComposerStatusLine: FC<{
   activeRunCount: number;
   pendingPreviewCount: number;
+  autoExecute: boolean;
   error: string;
-}> = ({ activeRunCount, pendingPreviewCount, error }) => {
+}> = ({ activeRunCount, pendingPreviewCount, autoExecute, error }) => {
   const statusError = formatAgentStatusError(error);
   if (statusError) {
     return (
@@ -1528,7 +1601,7 @@ const ComposerStatusLine: FC<{
     return (
       <div className="absolute -top-10 left-4 z-10 flex h-7 items-center gap-2 rounded-full border border-agent-warning/25 bg-agent-warning/10 px-3 text-[11px] text-agent-warning shadow-sm backdrop-blur-md">
         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-agent-warning" />
-        <span className="truncate">Needs input · {pendingPreviewCount} 个动作待审批</span>
+        <span className="truncate">{autoExecute ? "Ready" : "Needs input"} · {pendingPreviewCount} 个动作{autoExecute ? "可执行" : "待审批"}</span>
       </div>
     );
   }
@@ -1615,12 +1688,13 @@ const slashCommandOptions: Array<{
 ];
 
 const Composer: FC<{
+  permissionMode: PermissionMode;
+  onPermissionModeChange: (mode: PermissionMode) => void;
   onOpenWorkspaceTab: (tab: AgentWorkspaceTab) => void;
   onSendMessage: (content: string, attachments?: AgentMessageAttachmentInput[]) => Promise<void>;
   onStopGeneration: () => void;
-}> = ({ onOpenWorkspaceTab, onSendMessage, onStopGeneration }) => {
+}> = ({ permissionMode, onPermissionModeChange, onOpenWorkspaceTab, onSendMessage, onStopGeneration }) => {
   const [isExpanded, setIsExpanded] = useState(false);
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>("full-access");
   const [workStatusMode, setWorkStatusMode] = useState<WorkStatusMode>("default");
   const [permissionMenuOpen, setPermissionMenuOpen] = useState(false);
   const [workStatusMenuOpen, setWorkStatusMenuOpen] = useState(false);
@@ -2006,7 +2080,7 @@ const Composer: FC<{
                           type="button"
                           className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
                           onClick={() => {
-                            setPermissionMode(mode.value);
+                            onPermissionModeChange(mode.value);
                             setPermissionMenuOpen(false);
                           }}
                         >

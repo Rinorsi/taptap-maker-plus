@@ -85,10 +85,31 @@ function responseErrorText(status: number, statusText: string, body: string) {
   return `${status} ${statusText}: ${body.slice(0, 500)}`;
 }
 
+function htmlResponseText(status: number, statusText: string, body: string, requestUrl: string) {
+  const title = extractHtmlTitle(body) || "HTML response";
+  return `${status} ${statusText}: 服务返回了网页 HTML（${title}）。当前请求地址：${requestUrl}。请检查 Base URL 是否填写到 OpenAI-compatible API 根路径，通常应以 /v1 结尾；如果服务不支持 Responses，请切到 Chat。`;
+}
+
 function extractHtmlTitle(body: string) {
   if (!/^\s*(?:<!doctype\s+html|<html[\s>])/i.test(body)) return "";
   const match = body.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   return match?.[1]?.replace(/\s+/g, " ").trim().slice(0, 240) ?? "HTML error response";
+}
+
+function isHtmlResponse(body: string, contentType?: string | null) {
+  return Boolean(contentType?.toLowerCase().includes("text/html")) || /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(body);
+}
+
+function parseJsonResponse<T>(body: string, status: number, statusText: string, requestUrl: string, contentType?: string | null): T {
+  if (isHtmlResponse(body, contentType)) {
+    throw new Error(htmlResponseText(status, statusText, body, requestUrl));
+  }
+  try {
+    return JSON.parse(body) as T;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${status} ${statusText}: 服务没有返回有效 JSON（${message}）。当前请求地址：${requestUrl}`);
+  }
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number, signal?: AbortSignal) {
@@ -138,13 +159,14 @@ export async function listOpenAiCompatibleModels(input: { forceRefresh?: boolean
     return { ok: false, models: [], baseUrl: cfg.baseUrl, checkedAt, error: `缺少配置：${missing.join("、")}` };
   }
   try {
-    const response = await fetchWithTimeout(modelsUrl(cfg.baseUrl), { method: "GET", headers: authHeaders(cfg.apiKey) }, MODEL_LIST_TIMEOUT_MS);
+    const url = modelsUrl(cfg.baseUrl);
+    const response = await fetchWithTimeout(url, { method: "GET", headers: authHeaders(cfg.apiKey) }, MODEL_LIST_TIMEOUT_MS);
     const text = await response.text();
     if (!response.ok) {
       if (cached) return { ok: true, models: cached.models, baseUrl: cfg.baseUrl, checkedAt, cached: true, stale: true, cacheUpdatedAt: cached.checkedAt, error: responseErrorText(response.status, response.statusText, text) };
       return { ok: false, models: [], baseUrl: cfg.baseUrl, checkedAt, error: responseErrorText(response.status, response.statusText, text) };
     }
-    const parsed = JSON.parse(text) as { data?: Array<{ id?: unknown }>; models?: Array<{ id?: unknown }>; };
+    const parsed = parseJsonResponse<{ data?: Array<{ id?: unknown }>; models?: Array<{ id?: unknown }>; }>(text, response.status, response.statusText, url, response.headers.get("content-type"));
     const rows = Array.isArray(parsed.data) ? parsed.data : Array.isArray(parsed.models) ? parsed.models : [];
     const models = rows.map((item) => item.id).filter((id): id is string => typeof id === "string" && id.trim().length > 0);
     writeModelListCache({ baseUrl: normalizedBaseUrl, models, checkedAt });
@@ -164,7 +186,8 @@ export async function testOpenAiCompatibleFirstByte(): Promise<AgentFirstByteTes
   }
   const started = performance.now();
   try {
-    const response = await fetchWithTimeout(protocolUrl(cfg.baseUrl, cfg.apiProtocol), {
+    const url = protocolUrl(cfg.baseUrl, cfg.apiProtocol);
+    const response = await fetchWithTimeout(url, {
       method: "POST",
       headers: authHeaders(cfg.apiKey),
       body: JSON.stringify(buildFirstByteRequestBody(cfg.apiProtocol, cfg.modelId))
@@ -175,6 +198,10 @@ export async function testOpenAiCompatibleFirstByte(): Promise<AgentFirstByteTes
     }
     if (!response.body) {
       return { ok: false, status: response.status, statusText: response.statusText, modelId: cfg.modelId, baseUrl: cfg.baseUrl, checkedAt, error: "响应没有可读 stream body" };
+    }
+    if (response.headers.get("content-type")?.toLowerCase().includes("text/html")) {
+      const text = await response.text();
+      return { ok: false, status: response.status, statusText: response.statusText, modelId: cfg.modelId, baseUrl: cfg.baseUrl, checkedAt, error: htmlResponseText(response.status, response.statusText, text, url) };
     }
     const reader = response.body.getReader();
     const first = await reader.read();
@@ -313,7 +340,8 @@ export async function runOpenAiCompatibleChat(input: {
       metadata: { runtime: "openai-compatible", ready: false, missing }
     };
   }
-  const response = await fetchWithTimeout(protocolUrl(cfg.baseUrl, cfg.apiProtocol), {
+  const url = protocolUrl(cfg.baseUrl, cfg.apiProtocol);
+  const response = await fetchWithTimeout(url, {
     method: "POST",
     headers: authHeaders(cfg.apiKey),
     body: JSON.stringify(cfg.apiProtocol === "responses" ? {
@@ -331,7 +359,7 @@ export async function runOpenAiCompatibleChat(input: {
   if (!response.ok) {
     throw new Error(responseErrorText(response.status, response.statusText, text));
   }
-  const parsed = JSON.parse(text) as ChatCompletionResponse | ResponsesApiResponse;
+  const parsed = parseJsonResponse<ChatCompletionResponse | ResponsesApiResponse>(text, response.status, response.statusText, url, response.headers.get("content-type"));
   const content = cfg.apiProtocol === "responses" ? extractResponsesContent(parsed as ResponsesApiResponse) : extractChatCompletionsContent(parsed as ChatCompletionResponse);
   if (!content) throw new Error(cfg.apiProtocol === "responses" ? "模型响应中没有 output_text 或 output[].content[].text" : "模型响应中没有 choices[0].message.content");
   return {

@@ -1588,15 +1588,30 @@ const slashCommandOptions: Array<{
   command: string;
   label: string;
   description: string;
-  workStatusMode: WorkStatusMode;
-  insertText: string;
+  icon: FC<{ className?: string }>;
+  enabled: boolean;
+  action:
+    | { type: "openTab"; tab: AgentWorkspaceTab }
+    | { type: "openModelMenu" }
+    | { type: "openPermissionMenu" }
+    | { type: "openWorkStatusMenu" }
+    | { type: "setWorkStatus"; mode: WorkStatusMode }
+    | { type: "insertText"; text: string }
+    | { type: "disabled" };
 }> = [
-  { command: "/想法", label: "想法", description: "展开玩法、系统、关卡或资源方向，不改文件。", workStatusMode: "ask", insertText: "/想法 " },
-  { command: "/原型", label: "原型", description: "先做最小可玩切片，允许生成文件预览。", workStatusMode: "plan", insertText: "/原型 " },
-  { command: "/样板", label: "样板", description: "基于现有项目结构生成或修改模板文件。", workStatusMode: "plan", insertText: "/样板 " },
-  { command: "/体检", label: "体检", description: "只读检查项目、日志、构建状态和风险。", workStatusMode: "readonly", insertText: "/体检 " },
-  { command: "/发布", label: "发布", description: "读取构建、日志和发布材料，先列验证清单。", workStatusMode: "plan", insertText: "/发布 " },
-  { command: "/管家", label: "管家", description: "整理项目状态和下一步任务，不直接改项目。", workStatusMode: "learn", insertText: "/管家 " }
+  { command: "/mcp", label: "MCP", description: "显示 MCP 服务器和 Maker 工具状态", icon: PaperclipIcon, enabled: true, action: { type: "openTab", tab: "tools" } },
+  { command: "/个性", label: "个性", description: "选择 Codex 的回应方式", icon: SettingsIcon, enabled: false, action: { type: "disabled" } },
+  { command: "/侧边", label: "侧边", description: "在临时分支中发起侧边对话", icon: MessageCircleQuestionIcon, enabled: false, action: { type: "disabled" } },
+  { command: "/反馈", label: "反馈", description: "发送有关此聊天的反馈", icon: MessageCircleQuestionIcon, enabled: false, action: { type: "disabled" } },
+  { command: "/推理", label: "推理", description: "调整当前模型的思考程度", icon: ClipboardListIcon, enabled: true, action: { type: "openModelMenu" } },
+  { command: "/模型", label: "模型", description: "选择当前 Agent 模型", icon: Gamepad2Icon, enabled: true, action: { type: "openModelMenu" } },
+  { command: "/状态", label: "状态", description: "显示当前权限、模式、模型和上下文状态", icon: LogsIcon, enabled: true, action: { type: "openWorkStatusMenu" } },
+  { command: "/目标", label: "目标", description: "设置 Codex 将持续努力实现的目标模式", icon: TargetIcon, enabled: true, action: { type: "setWorkStatus", mode: "goal" } },
+  { command: "/计划模式", label: "计划模式", description: "开启计划模式，先计划再执行", icon: ClipboardListIcon, enabled: true, action: { type: "setWorkStatus", mode: "plan" } },
+  { command: "/只读", label: "只读", description: "只分析和回答，不主动修改文件", icon: EyeIcon, enabled: true, action: { type: "setWorkStatus", mode: "readonly" } },
+  { command: "/询问", label: "询问", description: "先询问或给选项，不直接执行", icon: MessageCircleQuestionIcon, enabled: true, action: { type: "setWorkStatus", mode: "ask" } },
+  { command: "/权限", label: "权限", description: "查看或切换只读、询问、替我批准、完全访问", icon: ShieldCheckIcon, enabled: true, action: { type: "openPermissionMenu" } },
+  { command: "/记忆", label: "记忆", description: "生成中", icon: BookOpenIcon, enabled: false, action: { type: "disabled" } }
 ];
 
 const Composer: FC<{
@@ -1755,7 +1770,7 @@ const Composer: FC<{
   async function sendComposerMessage() {
     const text = composerInput.value.trim();
     if (!text && pendingAttachments.length === 0) return;
-    const content = buildComposerMessageContent(text || "请查看附件。", permissionMode, workStatusMode);
+    const content = text || "请查看附件。";
     setSendingWithAttachments(true);
     setAttachmentError("");
     try {
@@ -1771,9 +1786,28 @@ const Composer: FC<{
   }
 
   function selectSlashCommand(option: (typeof slashCommandOptions)[number]) {
-    setWorkStatusMode(option.workStatusMode);
-    composerInput.setText(option.insertText);
+    if (!option.enabled) return;
+    if (option.action.type === "openTab") {
+      onOpenWorkspaceTab(option.action.tab);
+    } else if (option.action.type === "openModelMenu") {
+      setModelMenuOpen(true);
+      setPermissionMenuOpen(false);
+      setWorkStatusMenuOpen(false);
+    } else if (option.action.type === "openPermissionMenu") {
+      setPermissionMenuOpen(true);
+      setWorkStatusMenuOpen(false);
+      setModelMenuOpen(false);
+    } else if (option.action.type === "openWorkStatusMenu") {
+      setWorkStatusMenuOpen(true);
+      setPermissionMenuOpen(false);
+      setModelMenuOpen(false);
+    } else if (option.action.type === "setWorkStatus") {
+      setWorkStatusMode(option.action.mode);
+    } else if (option.action.type === "insertText") {
+      composerInput.setText(option.action.text);
+    }
     setSlashMenuOpen(false);
+    if (option.action.type !== "insertText") composerInput.setText("");
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -1852,22 +1886,29 @@ const Composer: FC<{
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
             >
               <div className="px-3 py-2 text-[12px] font-semibold text-agent-muted">
-                可用规则能力
+                Codex 指令
               </div>
               <div className="grid gap-1">
                 {visibleSlashCommands.map((option) => (
                   <button
                     key={option.command}
                     type="button"
-                    className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                    disabled={!option.enabled}
+                    className={cn(
+                      "flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/5",
+                      !option.enabled && "hover:bg-transparent dark:hover:bg-transparent"
+                    )}
                     onClick={() => selectSlashCommand(option)}
                   >
-                    <span className="mt-0.5 rounded-md bg-[#00d1bf]/10 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-[#008f84] dark:text-[#00d1bf]">
-                      {option.command}
-                    </span>
+                    <option.icon className="mt-0.5 h-4 w-4 shrink-0 text-agent-muted" />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-semibold text-agent-text">{option.label}</span>
-                      <span className="mt-0.5 block text-[12px] leading-snug text-agent-muted">{option.description}</span>
+                      <span className="flex items-center gap-2 text-[13px] font-semibold text-agent-text">
+                        <span>{option.label}</span>
+                        <span className="font-mono text-[12px] font-medium text-agent-muted">{option.command}</span>
+                      </span>
+                      <span className="mt-0.5 block text-[12px] leading-snug text-agent-muted">
+                        {option.description}
+                      </span>
                     </span>
                   </button>
                 ))}
@@ -2109,36 +2150,10 @@ const ComposerRuleSummary: FC<{ permissionMode: PermissionMode; workStatusMode: 
       <span className="rounded-full bg-black/[0.04] px-2 py-0.5 dark:bg-white/[0.06]">
         工作状态：{workStatus.label}
       </span>
-      <span className="text-agent-subtle">会随消息发送给 Agent</span>
+      <span className="text-agent-subtle">当前对话设置，不写入消息正文</span>
     </div>
   );
 };
-
-function buildComposerMessageContent(content: string, permissionMode: PermissionMode, workStatusMode: WorkStatusMode) {
-  const permissionText = permissionMode === "full-access"
-    ? "完全访问项目沙箱；文件/Maker/build 副作用仍必须先生成 action preview，生成类工具必须显示额度提示。"
-    : permissionMode === "auto-risk"
-      ? "替我批准低风险只读/诊断动作；文件写入、Maker 生成、构建和额度动作仍必须先生成 action preview。"
-      : "所有文件修改、Maker MCP、构建、联网和额度动作都必须先请求批准。";
-  const workStatusText = workStatusMode === "readonly"
-    ? "只读回答，不创建写入或 Maker 副作用动作。"
-    : workStatusMode === "ask"
-      ? "先给可选方案和需要的证据，不急着执行。"
-      : workStatusMode === "plan"
-        ? "先列计划、证据和验收点，再生成需要确认的动作预览。"
-        : workStatusMode === "goal"
-          ? "围绕当前目标持续推进；每轮输出证据和未验证项。"
-          : workStatusMode === "learn"
-            ? "总结项目状态和可复用知识，不把旧结论当当前事实。"
-            : "按当前上下文判断，只在有证据时行动。";
-  return [
-    "[本轮 Agent 规则]",
-    `权限：${permissionText}`,
-    `模式：${workStatusText}`,
-    "",
-    content
-  ].join("\n");
-}
 
 
 function formatModelLabel(modelId?: string) {

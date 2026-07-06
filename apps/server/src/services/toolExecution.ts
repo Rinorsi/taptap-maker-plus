@@ -8,11 +8,13 @@ import {
   updateTaskStatus
 } from "../lib/db.js";
 import type { GenerationRecord, ProjectSummary, TaskRecord, ToolCallResponse, ToolSummary } from "../types.js";
+import { rebuildAssetProvenance } from "./assetProvenance.js";
 import { scanProjectAssets } from "./assetScanner.js";
 import { runtimeManager } from "./mcpRuntime.js";
 
 export type ExecutedToolCallResponse = ToolCallResponse & {
   generation?: GenerationRecord;
+  provenanceIndexed?: number;
   result?: unknown;
   text: string;
 };
@@ -147,7 +149,8 @@ export async function executeToolCall(project: ProjectSummary, tool: ToolSummary
     }
 
     const assets = await scanProjectAssets(project);
-    return { task: finishedTask, generation: finishedGeneration, result, text: extractMcpText(result), assetsIndexed: assets.length };
+    const provenance = generation ? rebuildAssetProvenance(project) : undefined;
+    return { task: finishedTask, generation: finishedGeneration, result, text: extractMcpText(result), assetsIndexed: assets.length, provenanceIndexed: provenance?.length };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const failedTask = finishTask(task.taskId, "failed", undefined, message);

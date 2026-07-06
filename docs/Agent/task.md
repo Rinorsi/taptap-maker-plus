@@ -97,7 +97,7 @@
 | [x] | 停止生成按钮 | 本轮实现说明：停止按钮已从 assistant-ui composer 透传到 `useAgentWorkspace.stopGeneration()`；前端用 `AbortController` 取消当前 `sendAgentMessage` 请求，`apiFetch` 对主动 abort 不再重试；后端在 `POST /api/agent/sessions/:sessionId/messages` 中监听请求中止并把 `AbortSignal` 传给 openai-compatible、Anthropic 和 Codex CLI runtime；中止后落库一条 `runtimeCanceled` / `runtimeStatus: "canceled"` assistant 消息。继续生成仍是独立 task。 |
 | [ ] | 继续生成 | 被停止或截断后可继续生成。 |
 | [~] | 输入框快捷体验 | 中文输入法、Enter/Shift+Enter、长文本粘贴、草稿保存。本轮实现说明：输入框改为可控 composer，支持 Enter 发送、Shift+Enter 换行，并通过 typecheck/build；中文输入法和草稿保存仍需后续实测/补齐。 |
-| [x] | `/` 指令入口 | 先支持 `/想法`、`/原型`、`/样板`、`/体检`、`/发布`、`/管家`。本轮实现说明：composer 输入 `/` 会弹出可用规则能力面板，点击后插入对应指令并同步工作状态；权限模式和工作状态会以“本轮 Agent 规则”随消息发送，用户能看到“完全访问 / 替我批准 / 只读 / 计划”等设置是否进入本轮。 |
+| [x] | `/` 指令入口 | 改为 Codex 能力和模式入口：`/mcp`、`/模型`、`/推理`、`/状态`、`/目标`、`/计划模式`、`/只读`、`/询问`、`/权限` 等；暂未接入的能力显示禁用。修正说明：权限/模式只作为 composer 当前状态展示，不再把“本轮 Agent 规则”拼进用户消息正文。 |
 | [ ] | `@` 引用入口 | 先支持 `@当前项目`、`@日志`、`@资源`、`@预览`、`@知识库`。 |
 | [~] | 对话附件数据模型 | 先读现有上传/资产 API，再决定表结构或 metadata 扩展。本轮实现说明：未新增 DB 表；附件文件保存到 `data/agent-attachments/<sessionId>/`，消息通过 `agent_messages.metadata_json.attachments` 持久化稳定引用；Slice 4 已补充 `textPreview` / `textTruncated` 元数据字段，用于文本附件上下文预览；正式附件表、索引和多模态语义仍未做。 |
 | [x] | 上传文件按钮 | 输入框上传按钮真正挂到当前消息，不只是打开 Files tab。本轮实现说明：`Thread.tsx` 的“上传文件”打开本地 file input，生成待发送附件卡，发送后写入后端并随消息展示。 |
@@ -359,7 +359,8 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
 4. [ ] 跨项目/跨对话摘要检索。
 5. [ ] 资源侧栏 Asset Sidecar Butler。
 6. [ ] 资源提示词优化。
-7. [ ] 生成后 provenance 写入。
+7. [x] 生成后 provenance 写入。
+   本轮实现说明：生成类 Maker 工具成功后，`executeToolCall` 会在扫描项目 assets 后调用 `rebuildAssetProvenance(project)`，执行结果 metadata 返回 `provenanceIndexed`；`verify-agent-p0-loop` 已覆盖 `generate_image` 执行后为 `assets/image/coin.png` 写入 task 与 generation provenance，保留 prompt 和 toolName。
 
 ### 第四批：subagent 与长期工作流
 
@@ -409,7 +410,7 @@ P0 通过标准：
 - [x] build 后读取构建日志。
 - [x] 最终报告带 Evidence Bundle。
 - [x] 资源生成前有额度确认。
-- [ ] 资源生成后写入 provenance。
+- [x] 资源生成后写入 provenance。
 - [ ] 快捷管家能跨项目检索摘要并回答方向问题。
 - [ ] 快捷管家不会直接改项目。
 - [x] 未验证项不会被写成已完成。

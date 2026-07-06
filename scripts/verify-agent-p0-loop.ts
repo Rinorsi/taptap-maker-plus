@@ -10,6 +10,7 @@ const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "taptap-agent-p0-loop-"))
 const tempDataDir = path.join(tempRoot, "data");
 const projectRoot = path.join(tempRoot, "project");
 const sourceDir = path.join(projectRoot, "src");
+const imageDir = path.join(projectRoot, "assets", "image");
 const buildLogDir = path.join(projectRoot, ".maker", "logs", "build");
 const runtimeLogDir = path.join(projectRoot, ".maker", "logs", "runtime");
 
@@ -48,6 +49,7 @@ const app = Fastify({ logger: false });
 
 try {
   fs.mkdirSync(sourceDir, { recursive: true });
+  fs.mkdirSync(imageDir, { recursive: true });
   fs.mkdirSync(buildLogDir, { recursive: true });
   fs.mkdirSync(runtimeLogDir, { recursive: true });
   fs.writeFileSync(path.join(sourceDir, "main.lua"), "return 'before'\n", "utf8");
@@ -205,6 +207,30 @@ try {
   assert.ok(generationPreview, "generation request should create maker_tool_call preview");
   assert.match(String(generationPreview.expectedCostText ?? ""), /额度/, "generation preview should warn about quota before execution");
   assert.ok(latestAssistant(generationTurn.messages as JsonRecord[]).content.includes("未验证项"), "generation preview report should not claim completion");
+
+  fs.writeFileSync(path.join(imageDir, "coin.png"), "fixture image bytes", "utf8");
+  process.env.TAPTAP_MAKER_TOOL_FIXTURE_JSON = JSON.stringify({
+    generate_image: {
+      content: [{ type: "text", text: JSON.stringify({ localPath: "assets/image/coin.png", status: "succeeded" }) }],
+      structuredContent: { localPath: "assets/image/coin.png", status: "succeeded" }
+    }
+  });
+  jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/action-previews/${generationPreview.id}/decision`,
+    payload: { decision: "approved", reason: "verify p0 provenance" }
+  }), "approve generation preview");
+  const executedGeneration = jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/action-previews/${generationPreview.id}/execute`
+  }), "execute generation preview");
+  const generationAssistant = latestAssistant(executedGeneration.messages as JsonRecord[]);
+  assert.match(generationAssistant.content, /generate_image/, "generation execution report should mention Maker tool evidence");
+  assert.ok(generationAssistant.metadata?.result?.provenanceIndexed >= 2, "generation execution metadata should report provenance index count");
+  const provenance = db.listAssetProvenanceForAsset(project.id, "assets/image/coin.png");
+  assert.ok(provenance.length >= 2, "generation execution should write task and generation provenance");
+  assert.ok(provenance.some((item) => item.sourceType === "task" && item.toolName === "generate_image" && item.prompt === "coin"), "task provenance should keep prompt and toolName");
+  assert.ok(provenance.some((item) => item.sourceType === "generation" && item.toolName === "generate_image" && item.prompt === "coin"), "generation provenance should keep prompt and toolName");
 
   console.log("Agent P0 API loop verification passed.");
 } finally {

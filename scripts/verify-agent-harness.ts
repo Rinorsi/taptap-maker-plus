@@ -11,6 +11,17 @@ fs.mkdirSync(projectRoot, { recursive: true });
 
 process.env.TAPTAP_WORKSPACE_ROOT = workspaceRoot;
 process.env.TAPTAP_DATA_DIR = tempDataDir;
+process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY = [
+  "我会先生成两个动作预览。",
+  "MAKER_AGENT_ACTIONS```json",
+  JSON.stringify({
+    actions: [
+      { actionKind: "file_create", args: { path: "src/chat-created.lua", content: "return 'chat loop'\n" } },
+      { actionKind: "maker_build", args: { arguments: { timeout_ms: 1000 } } }
+    ]
+  }),
+  "```"
+].join("\n");
 
 let closeDatabase: (() => void) | undefined;
 
@@ -21,6 +32,7 @@ try {
   closeDatabase = () => db.sqlite.close();
   const sessions = await import("../apps/server/src/agent/sessionRepository.js");
   const actions = await import("../apps/server/src/agent/actionExecutor.js");
+  const sessionStore = await import("../apps/server/src/agent/sessionStore.js");
 
   const parsedActions = parser.parseHarnessActions([
     "准备读取和修改。",
@@ -109,6 +121,78 @@ try {
   assert.equal(imagePreview.riskLevel, "high");
   assert.match(imagePreview.expectedCostText ?? "", /额度/, "generation tool preview should warn about quota");
   assert.ok(imagePreview.raw.toolSchema, "maker_tool_call preview should include schema evidence");
+
+  const chatSession = sessions.createAgentSession({ title: "chat verify", mode: "execute", projectId: project.id });
+  const turn = await sessionStore.appendUserAgentMessage({
+    sessionId: chatSession.id,
+    projectId: project.id,
+    content: "请通过聊天创建一个脚本并准备构建。",
+    page: {
+      activeTab: "gameLogs",
+      selection: { type: "asset", relativePath: "assets/image/reference.png" },
+      preview: { active: true, hidden: false, muted: true, projectId: project.id }
+    },
+    attachments: [
+      {
+        fileName: "note.txt",
+        mimeType: "text/plain",
+        sizeBytes: 12,
+        dataUrl: `data:text/plain,${encodeURIComponent("hello agent")}`
+      },
+      {
+        fileName: "reference.png",
+        mimeType: "image/png",
+        sizeBytes: 8,
+        dataUrl: "data:image/png;base64,iVBORw0KGgo="
+      }
+    ]
+  });
+  assert.ok(turn, "appendUserAgentMessage should return a turn result");
+  assert.match(turn!.assistantMessage.content, /证据报告/, "assistant reply should include evidence report");
+  assert.match(turn!.assistantMessage.content, /preview_state/, "assistant evidence should include preview state");
+  assert.equal(turn!.assistantMessage.metadata.runtime, "fixture", "fixture runtime should drive chat-level verification");
+
+  const chatPreviews = sessions.listAgentActionPreviews(chatSession.id);
+  assert.equal(chatPreviews.length, 2, "chat turn should create action previews from runtime actions");
+  const chatFilePreview = chatPreviews.find((preview) => preview.actionKind === "file_create");
+  const chatBuildPreview = chatPreviews.find((preview) => preview.actionKind === "maker_build");
+  assert.ok(chatFilePreview, "chat turn should create file_create preview");
+  assert.ok(chatBuildPreview, "chat turn should create maker_build preview");
+  assert.match(String((chatFilePreview!.raw.preview as { diff?: string }).diff ?? ""), /\+return 'chat loop'/, "chat file preview should include diff");
+  assert.ok(chatBuildPreview!.raw.toolSchema, "chat build preview should include schema evidence");
+
+  const chatUserMessage = sessions.listAgentMessages(chatSession.id).find((message) => message.role === "user");
+  const imageAttachment = (chatUserMessage!.metadata.attachments as Array<{ id: string; kind: string }>).find((attachment) => attachment.kind === "image");
+  assert.ok(imageAttachment?.id, "image attachment should keep a stable id for Maker MCP references");
+  const referenceArgs = { image: `agent-attachment://${imageAttachment!.id}`, prompt: "reference edit", name: "reference", target_size: "128x128" };
+  const resolvedReferenceArgs = actions.resolveMakerToolReferenceArguments(chatSession.id, referenceArgs);
+  assert.match(String(resolvedReferenceArgs.image), /^data:image\/png;base64,/, "Maker MCP image reference should resolve to a data URL only at execution time");
+
+  await sessionStore.createAgentSessionAction({
+    sessionId: chatSession.id,
+    projectId: project.id,
+    actionKind: "maker_tool_call",
+    args: { toolName: "edit_image", arguments: referenceArgs }
+  });
+  const referencePreview = sessions.listAgentActionPreviews(chatSession.id).find((preview) => preview.actionKind === "maker_tool_call" && preview.toolName === "edit_image");
+  assert.ok(referencePreview, "image reference tool call should create an action preview");
+  assert.deepEqual(referencePreview!.raw.attachmentRefs, [{ attachmentId: imageAttachment!.id }], "action preview should expose image attachment reference evidence without base64");
+
+  await sessionStore.decideAgentSessionActionPreview({
+    sessionId: chatSession.id,
+    previewId: chatFilePreview!.id,
+    decision: "approved"
+  });
+  const executed = await sessionStore.executeAgentSessionAction({
+    sessionId: chatSession.id,
+    previewId: chatFilePreview!.id
+  });
+  assert.ok(executed, "approved file preview should execute through session store");
+  assert.equal(fs.readFileSync(path.join(projectRoot, "src", "chat-created.lua"), "utf8"), "return 'chat loop'\n");
+  const executedAssistant = executed!.messages.find((message) => message.role === "assistant" && message.metadata.actionPreviewId === chatFilePreview!.id);
+  assert.ok(executedAssistant, "executed action should be reported as assistant message");
+  assert.match(executedAssistant!.content, /证据报告/, "executed assistant message should include evidence report");
+  assert.equal((executedAssistant!.metadata.evidenceBundle as { items?: unknown[] }).items?.length, 1, "executed action should include evidence bundle");
 
   console.log("Agent harness verification passed.");
 } finally {

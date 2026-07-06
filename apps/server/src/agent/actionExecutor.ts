@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getProject, getTool } from "../lib/db.js";
-import { createAgentActionPreview, getAgentActionPreview, updateAgentActionPreviewStatus } from "./sessionRepository.js";
+import { createAgentActionPreview, getAgentActionPreview, listAgentMessages, updateAgentActionPreviewStatus } from "./sessionRepository.js";
 import { createDiagnosticBundle } from "../services/diagnosticBundle.js";
 import { getMcpPackageUpdateStatus } from "../services/mcpPackageManager.js";
 import { runtimeManager } from "../services/mcpRuntime.js";
@@ -220,9 +220,10 @@ async function executeApprovedAction(preview: AgentActionPreviewRecord): Promise
     ensureAllowedMakerTool(toolName);
     const tool = getTool(project.id, toolName) ?? readToolFromToolsJson(toolName);
     if (!tool) throw new Error(`Tool not found: ${toolName}`);
-    const args = preview.actionKind === "maker_build"
+    const rawArgs = preview.actionKind === "maker_build"
       ? readRecordArg(preview, "arguments")
       : readRecordArg(preview, "arguments");
+    const args = resolveMakerToolReferenceArguments(preview.sessionId, rawArgs);
     const response = await executeToolCall(project, tool, args);
     const logs = toolName === "maker_build_current_directory" ? getProjectBuildLogs(project) : undefined;
     return {
@@ -309,12 +310,83 @@ export function enrichActionPreviewRaw(actionKind: AgentActionKind, projectId: s
     if (actionKind === "maker_tool_call" || actionKind === "maker_build") {
       const toolName = actionKind === "maker_build" ? "maker_build_current_directory" : readStringFromRecord(args, "toolName");
       const tool = toolName ? getTool(project.id, toolName) ?? readToolFromToolsJson(toolName) : undefined;
-      return tool ? { toolSchema: { name: tool.name, category: tool.category, required: tool.required, inputSchema: tool.inputSchema } } : {};
+      const toolArguments = readRecordFromArgs(args, "arguments");
+      const attachmentRefs = collectMakerAttachmentReferences(toolArguments);
+      return tool ? { toolSchema: { name: tool.name, category: tool.category, required: tool.required, inputSchema: tool.inputSchema }, attachmentRefs } : { attachmentRefs };
     }
   } catch (error) {
     return { previewError: error instanceof Error ? error.message : String(error) };
   }
   return {};
+}
+
+export function resolveMakerToolReferenceArguments(sessionId: string, args: Record<string, unknown>): Record<string, unknown> {
+  const attachments = readSessionAttachmentMap(sessionId);
+  return transformMakerToolArgumentRefs(args, (attachmentId) => {
+    const attachment = attachments.get(attachmentId);
+    if (!attachment) throw new Error(`Agent attachment not found: ${attachmentId}`);
+    if (attachment.kind !== "image") throw new Error(`Agent attachment is not an image: ${attachmentId}`);
+    const filePath = attachmentFilePath(sessionId, attachment.url);
+    const buffer = fs.readFileSync(filePath);
+    return `data:${attachment.mimeType};base64,${buffer.toString("base64")}`;
+  }) as Record<string, unknown>;
+}
+
+function collectMakerAttachmentReferences(value: unknown): Array<{ attachmentId: string }> {
+  const refs: Array<{ attachmentId: string }> = [];
+  transformMakerToolArgumentRefs(value, (attachmentId) => {
+    refs.push({ attachmentId });
+    return `agent-attachment://${attachmentId}`;
+  });
+  return refs;
+}
+
+function transformMakerToolArgumentRefs(value: unknown, resolve: (attachmentId: string) => string): unknown {
+  if (typeof value === "string") {
+    const attachmentId = readAttachmentReferenceId(value);
+    return attachmentId ? resolve(attachmentId) : value;
+  }
+  if (Array.isArray(value)) return value.map((item) => transformMakerToolArgumentRefs(item, resolve));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, transformMakerToolArgumentRefs(item, resolve)]));
+  }
+  return value;
+}
+
+function readAttachmentReferenceId(value: string) {
+  const prefix = "agent-attachment://";
+  if (!value.startsWith(prefix)) return undefined;
+  const attachmentId = value.slice(prefix.length).trim();
+  if (!/^[0-9a-fA-F-]{36}$/.test(attachmentId)) throw new Error(`Invalid agent attachment reference: ${value}`);
+  return attachmentId;
+}
+
+function readSessionAttachmentMap(sessionId: string) {
+  const attachments = new Map<string, { id: string; kind: string; mimeType: string; url: string }>();
+  for (const message of listAgentMessages(sessionId)) {
+    const value = message.metadata.attachments;
+    if (!Array.isArray(value)) continue;
+    for (const item of value) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      const id = typeof record.id === "string" ? record.id : "";
+      const kind = typeof record.kind === "string" ? record.kind : "";
+      const mimeType = typeof record.mimeType === "string" ? record.mimeType : "";
+      const url = typeof record.url === "string" ? record.url : "";
+      if (id && kind && mimeType && url) attachments.set(id, { id, kind, mimeType, url });
+    }
+  }
+  return attachments;
+}
+
+function attachmentFilePath(sessionId: string, url: string) {
+  const marker = `/api/agent/sessions/${encodeURIComponent(sessionId)}/attachments/`;
+  if (!url.startsWith(marker)) throw new Error(`Unsupported agent attachment URL: ${url}`);
+  const diskName = decodeURIComponent(url.slice(marker.length));
+  const baseDir = path.resolve(config.dataDir, "agent-attachments", sessionId);
+  const resolved = path.resolve(baseDir, diskName);
+  if (resolved !== baseDir && resolved.startsWith(`${baseDir}${path.sep}`) && fs.existsSync(resolved)) return resolved;
+  throw new Error(`Agent attachment file not found: ${diskName}`);
 }
 
 function readStringArg(preview: AgentActionPreviewRecord, key: string) {
@@ -340,6 +412,11 @@ function readRequiredStringArg(preview: AgentActionPreviewRecord, key: string) {
 
 function readRecordArg(preview: AgentActionPreviewRecord, key: string): Record<string, unknown> {
   const value = preview.args[key];
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function readRecordFromArgs(args: Record<string, unknown>, key: string): Record<string, unknown> {
+  const value = args[key];
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 

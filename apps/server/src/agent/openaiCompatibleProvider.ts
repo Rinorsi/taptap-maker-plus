@@ -231,6 +231,7 @@ function formatAgentRuntimeMessageContent(message: AgentMessageRecord) {
   const attachmentLines = attachments.map((attachment, index) => {
     if (!attachment || typeof attachment !== "object") return undefined;
     const item = attachment as Record<string, unknown>;
+    const id = typeof item.id === "string" ? item.id : "";
     const fileName = typeof item.fileName === "string" ? item.fileName : "";
     const mimeType = typeof item.mimeType === "string" ? item.mimeType : "";
     const sizeBytes = typeof item.sizeBytes === "number" ? item.sizeBytes : 0;
@@ -238,7 +239,7 @@ function formatAgentRuntimeMessageContent(message: AgentMessageRecord) {
     const url = typeof item.url === "string" ? item.url : "";
     const textPreview = typeof item.textPreview === "string" && item.textPreview.trim() ? item.textPreview.trim() : "";
     const textTruncated = item.textTruncated === true;
-    return `${index + 1}. ${fileName || "未命名附件"} · ${kind} · ${mimeType || "application/octet-stream"} · ${sizeBytes} bytes${url ? ` · ${url}` : ""}${textPreview ? `\n   文本预览${textTruncated ? "（已截断）" : ""}：\n${textPreview}` : ""}`;
+    return `${index + 1}. ${fileName || "未命名附件"} · id=${id || "-"} · ${kind} · ${mimeType || "application/octet-stream"} · ${sizeBytes} bytes${url ? ` · ${url}` : ""}${kind === "image" && id ? ` · Maker MCP 引用写法：agent-attachment://${id}` : ""}${textPreview ? `\n   文本预览${textTruncated ? "（已截断）" : ""}：\n${textPreview}` : ""}`;
   }).filter((line): line is string => Boolean(line));
   if (!attachmentLines.length) return message.content;
   return `${message.content}\n\n[用户随消息附加了文件]\n${attachmentLines.join("\n")}`;

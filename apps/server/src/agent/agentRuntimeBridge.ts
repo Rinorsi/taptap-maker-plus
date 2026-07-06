@@ -15,6 +15,18 @@ export async function runAgentRuntime(input: {
   projectId?: string;
   signal?: AbortSignal;
 }): Promise<AgentRuntimeReply> {
+  const fixtureReply = process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY;
+  if (fixtureReply !== undefined) {
+    return {
+      content: fixtureReply,
+      metadata: {
+        runtime: "fixture",
+        sessionId: input.sessionId,
+        projectId: input.projectId ?? input.context.project?.id,
+        ready: true
+      }
+    };
+  }
   const settings = getAgentRuntimeSettings();
   const instruction = loadAgentProjectInstruction(input.projectId ?? input.context.project?.id);
   const payload = {

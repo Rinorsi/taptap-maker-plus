@@ -323,8 +323,8 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
    本轮实现说明：`runAgentRuntime` payload 新增 `sessionId`；Codex/OpenAI-compatible/Anthropic prompt 均写入会话 ID、项目 root、项目 AGENTS、工具权限和 `MAKER_AGENT_ACTIONS` 动作协议；Codex 仍使用 `compressAgentContext`/`serializeCompressedAgentContext` 交给 runtime prompt 管理上下文压缩；provider 边界继续保留 `openai-compatible`、`anthropic`、`codex-cli`。
 4. [x] 文件新增/读取/修改最小 action：支持文本文件 list/read/search/create/edit/write，路径必须限制在当前 Maker 项目和允许的工作区内；修改前生成 diff/action preview。  
    本轮实现说明：新增 `projectFileActions.ts`，文件路径只允许项目 root 内相对路径，排除 `.git/node_modules/dist/build/.next/target/Library/Temp` 等目录；支持 list/read/search/create/edit/write；create/edit/write 会在 action preview raw 中生成 diff，执行后以 assistant timeline file/fileChange 事件显示。
-5. [~] 图片上下文最小可用：粘贴截图、上传图片、选择资源图片后，Agent 能看到图片引用和必要的缩略/元数据；支持把图片作为 Maker MCP 参考图传入，而不是只显示文件名。  
-   本轮实现说明：粘贴/上传图片附件继续保存为 `/api/agent/sessions/:sessionId/attachments/:fileName` 引用，Harness timeline/evidence 会记录图片文件名、mime、大小和 URL；Maker MCP 参数预览支持 `maker_tool_call.args.arguments`，可把附件 URL 或项目内资源路径作为参考图字段传入。选择资源图片已有 `page.selection.type="asset"` 上下文；图片多模态内容理解和预览截图结构化状态仍未做。
+5. [x] 图片上下文最小可用：粘贴截图、上传图片、选择资源图片后，Agent 能看到图片引用和必要的缩略/元数据；支持把图片作为 Maker MCP 参考图传入，而不是只显示文件名。  
+   本轮实现说明：粘贴/上传图片附件继续保存为 `/api/agent/sessions/:sessionId/attachments/:fileName` 引用，Harness timeline/evidence 会记录图片文件名、mime、大小和 URL；runtime prompt 暴露稳定附件 `id` 和 `agent-attachment://<attachmentId>` 引用写法；Maker MCP action preview 会记录 `attachmentRefs`，执行前才把图片引用解析成 data URL，不把 base64 塞入对话上下文。选择资源图片已有 `page.selection.type="asset"` 上下文；图片多模态内容理解和预览截图结构化状态仍未做。
 6. [x] Maker MCP 调用最小闭环：从真实工具列表和 `tools.json` 读取 schema，允许 Agent 受控调用 `maker_status_lite`、`maker_build_current_directory` 和生成类工具；调用前有参数预览和额度/副作用提示。  
    本轮实现说明：`maker_tool_call` / `maker_build` action kind 已接入；工具调用先查项目工具表，缺失时按 UTF-16LE 读取 `tools.json`；白名单为 `maker_status_lite`、`maker_build_current_directory`、`generate_image`、`batch_generate_images`、`edit_image`、`create_video_task`、`query_video_task`、`text_to_music`、`create_3d_model_task`、`query_3d_model_task`；生成类工具 preview 显示额度/副作用提示。
 7. [x] 构建与日志验证：修改游戏后能触发 Maker build，读取 build logs/runtime logs，把成功、失败、未验证状态写入最终回复。  
@@ -338,7 +338,7 @@ Harness 设计详见：`15-maker-agent-harness-design.md`。P0-A 到 P0-G 应视
 11. [x] 最终报告统一带 Evidence Bundle 简版：列出改了哪些文件、调用了什么 MCP、构建/日志证据和未验证项。  
    本轮实现说明：assistant metadata 新增 `evidenceBundle`，记录 context、attachment、preview_state、action_preview、file/tool/build evidence 和未验证项；普通 assistant 回复和 action 执行后的 assistant 消息都会把 Evidence Bundle 简版追加到正文“证据报告”，用户不需要查看 raw metadata 也能看到已验证/未执行/未验证项。专用 Evidence 卡片仍可后续优化，但最小报告已落地。
 12. [x] Agent Harness 最小闭环自动验证脚本。  
-   本轮实现说明：新增 `scripts/verify-agent-harness.ts` 与 `npm run verify:agent-harness`，使用临时数据目录和临时 Maker 项目验证 `MAKER_AGENT_ACTIONS` 解析、项目内路径限制、文本文件 list/read/search/create/edit/write、diff 预览、Maker build/tool action preview、`tools.json` schema 证据和生成类工具额度提示。
+   本轮实现说明：新增 `scripts/verify-agent-harness.ts` 与 `npm run verify:agent-harness`，使用临时数据目录和临时 Maker 项目验证 `MAKER_AGENT_ACTIONS` 解析、项目内路径限制、文本文件 list/read/search/create/edit/write、diff 预览、Maker build/tool action preview、`tools.json` schema 证据和生成类工具额度提示。补充实现：`agentRuntimeBridge` 支持测试专用 `TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY`，验证脚本已穿过 `appendUserAgentMessage -> action preview -> approve -> execute` 对话级链路，覆盖当前 page selection、preview state、文本/图片附件、图片附件 Maker MCP 引用解析、正式 assistant 证据报告和执行后 assistant 结果消息。
 13. [ ] Stage Router、Butler、Asset Sidecar、subagent runner、长期记忆和 Studio Mode 后置到聊天修改游戏闭环稳定之后。
 
 ### 第二批：项目只读内省 + 构建预览

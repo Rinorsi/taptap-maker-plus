@@ -130,9 +130,9 @@ export function PermissionCard({ message }: Props) {
   }, [handleRespond, isPending]);
 
   return (
-    <div className={`ml-11 animate-scale-in ${isResolved ? 'opacity-60' : ''}`}
+    <div className={`flex w-full justify-center animate-scale-in ${isResolved ? 'opacity-60' : ''}`}
       {...(import.meta.env.DEV && { 'data-testid': 'permission-card' })}>
-      <div className={`rounded-xl border overflow-hidden transition-all duration-200
+      <div className={`w-full max-w-2xl rounded-xl border overflow-hidden transition-all duration-200
         ${isResolved
           ? 'border-border-subtle bg-bg-secondary/30'
           : isFailed

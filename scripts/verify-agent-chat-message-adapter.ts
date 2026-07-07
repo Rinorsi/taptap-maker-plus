@@ -294,6 +294,115 @@ if (tokenicodeActionPreviewPermission[0]?.type === "permission") {
   assert.equal(tokenicodeActionPreviewPermission[0].permissionDescription, "运行 Maker 构建");
 }
 
+const tokenicodeFileCreatePreview = toTokenicodeChatMessages([], [
+  {
+    id: "preview-file-1",
+    sessionId: "session-1",
+    projectId: "project-1",
+    status: "pending",
+    actionKind: "file_create",
+    toolName: "agent.file_create",
+    title: "新建文件：AGENT_WRITE_TEST.md",
+    summary: "新建 AGENT_WRITE_TEST.md，250 bytes",
+    args: { path: "AGENT_WRITE_TEST.md", content: "# Agent 写入测试\n" },
+    affectedPaths: ["AGENT_WRITE_TEST.md"],
+    riskLevel: "medium",
+    createdAt: "2026-07-06T00:00:02.000Z",
+    raw: {},
+  },
+]);
+assert.equal(tokenicodeFileCreatePreview.length, 2);
+assert.equal(tokenicodeFileCreatePreview[0]?.type, "tool_use");
+assert.equal(tokenicodeFileCreatePreview[1]?.type, "permission");
+if (tokenicodeFileCreatePreview[0]?.type === "tool_use") {
+  assert.equal(tokenicodeFileCreatePreview[0].toolName, "Write");
+  assert.deepEqual(tokenicodeFileCreatePreview[0].toolInput, {
+    file_path: "AGENT_WRITE_TEST.md",
+    content: "# Agent 写入测试\n",
+  });
+}
+
+const tokenicodeExecutedFileCreate = toTokenicodeChatMessages([
+  {
+    ...baseMessage,
+    id: "assistant-executed-file-1",
+    content: "动作已执行：新建文件：AGENT_WRITE_TEST.md\n\n--- a/AGENT_WRITE_TEST.md +++ b/AGENT_WRITE_TEST.md",
+    metadata: {
+      executed: true,
+      actionKind: "file_create",
+      actionPreviewId: "preview-file-2",
+    },
+  },
+], [
+  {
+    id: "preview-file-2",
+    sessionId: "session-1",
+    projectId: "project-1",
+    status: "executed",
+    actionKind: "file_create",
+    toolName: "agent.file_create",
+    title: "新建文件：AGENT_WRITE_TEST.md",
+    summary: "新建 AGENT_WRITE_TEST.md，250 bytes",
+    args: { path: "AGENT_WRITE_TEST.md", content: "# Agent 写入测试\n" },
+    affectedPaths: ["AGENT_WRITE_TEST.md"],
+    riskLevel: "medium",
+    createdAt: "2026-07-06T00:00:02.000Z",
+    raw: {},
+  },
+]);
+assert.equal(tokenicodeExecutedFileCreate.length, 1);
+assert.equal(tokenicodeExecutedFileCreate[0]?.type, "tool_use");
+assert.equal(tokenicodeExecutedFileCreate[0]?.toolName, "Write");
+assert.equal(
+  tokenicodeExecutedFileCreate.some((message) => message.type === "text" && message.content.includes("--- a/AGENT_WRITE_TEST.md")),
+  false,
+);
+
+const tokenicodeAutoExecutedFileCreate = toTokenicodeChatMessages([
+  {
+    ...baseMessage,
+    id: "assistant-auto-executed-file-1",
+    content: "动作已执行：新建文件：AGENT_WRITE_TEST.md\n\n--- a/AGENT_WRITE_TEST.md +++ b/AGENT_WRITE_TEST.md",
+    metadata: {
+      executed: true,
+      actionKind: "file_create",
+      actionPreviewId: "preview-file-3",
+      autoExecuted: true,
+    },
+  },
+], [
+  {
+    id: "preview-file-3",
+    sessionId: "session-1",
+    projectId: "project-1",
+    status: "executed",
+    actionKind: "file_create",
+    toolName: "agent.file_create",
+    title: "新建文件：AGENT_WRITE_TEST.md",
+    summary: "覆盖 AGENT_WRITE_TEST.md",
+    args: { path: "AGENT_WRITE_TEST.md", content: "# Agent 写入测试\n" },
+    affectedPaths: ["AGENT_WRITE_TEST.md"],
+    riskLevel: "medium",
+    createdAt: "2026-07-06T00:00:02.000Z",
+    raw: {},
+  },
+]);
+assert.equal(tokenicodeAutoExecutedFileCreate.length, 1);
+assert.equal(tokenicodeAutoExecutedFileCreate[0]?.type, "tool_use");
+assert.equal(tokenicodeAutoExecutedFileCreate[0]?.toolName, "Write");
+
+const tokenicodeMakerActionBlockText = toTokenicodeChatMessages([
+  {
+    ...baseMessage,
+    id: "assistant-maker-actions-1",
+    content: "收到，准备创建文件。\n\nMAKER_AGENT_ACTIONS```json\n{\"actions\":[{\"actionKind\":\"file_create\",\"args\":{\"path\":\"A.md\",\"content\":\"x\"}}]}\n```",
+    metadata: { runtimeStatus: "success" },
+  },
+]);
+assert.equal(tokenicodeMakerActionBlockText.length, 1);
+assert.equal(tokenicodeMakerActionBlockText[0]?.type, "text");
+assert.equal(tokenicodeMakerActionBlockText[0]?.content, "收到，准备创建文件。");
+
 assert.equal(
   shouldSubmitAgentComposerInput({
     key: "Enter",
@@ -891,6 +1000,16 @@ assert.match(
 );
 assert.match(
   tokenicodeRuntimeEventSinkSource,
+  /event\.type === "action_preview_upsert"[\s\S]*upsertTokenicodeActionPreview\(tabId, event\.preview\)/,
+  "TokenicodeAgentRuntimeEventSink must incrementally upsert backend action preview events into TOKENICODE tool/permission cards",
+);
+assert.match(
+  tokenicodeRuntimeEventSinkSource,
+  /removeTokenicodeMessagesForActionPreview/,
+  "TokenicodeAgentRuntimeEventSink must replace stale action preview cards when a pending preview becomes executed",
+);
+assert.match(
+  tokenicodeRuntimeEventSinkSource,
   /event\.type === "message_remove"[\s\S]*removeTokenicodeMessagesForAgentRecord\(tabId, event\.messageId\)/,
   "TokenicodeAgentRuntimeEventSink must incrementally remove backend message events from TOKENICODE chat state",
 );
@@ -950,6 +1069,38 @@ assert.match(
   agentRuntimeSessionManagerSource,
   /emitAgentSessionEvent/,
   "AgentRuntimeSessionManager must publish updates through the session event bus used by TOKENICODE adapter subscriptions",
+);
+const serverSessionEventsSource = fs.readFileSync(
+  path.join(process.cwd(), "apps/server/src/agent/sessionEvents.ts"),
+  "utf8",
+);
+assert.match(
+  serverSessionEventsSource,
+  /type: "action_preview_upsert"; sessionId: string; preview: AgentActionPreviewRecord/,
+  "Server session events must expose action preview updates so TOKENICODE does not depend on stale snapshot polling for permission cards",
+);
+const desktopContractsSource = fs.readFileSync(
+  path.join(process.cwd(), "apps/desktop/src/features/agent/contracts.ts"),
+  "utf8",
+);
+assert.match(
+  desktopContractsSource,
+  /type: "action_preview_upsert"; sessionId: string; preview: AgentActionPreviewRecord/,
+  "Desktop AgentSessionEvent contract must include action preview updates",
+);
+const serverSessionStoreSource = fs.readFileSync(
+  path.join(process.cwd(), "apps/server/src/agent/sessionStore.ts"),
+  "utf8",
+);
+assert.match(
+  serverSessionStoreSource,
+  /shouldAutoExecuteProjectFileAction\(preview\.actionKind\)[\s\S]*autoExecuteProjectFilePreview/,
+  "Session store must auto-execute project file previews instead of requiring manual confirmation inside the selected project root",
+);
+assert.match(
+  serverSessionStoreSource,
+  /emitAgentSessionEvent\(\{ type: "action_preview_upsert"/,
+  "Session store must emit action_preview_upsert when action preview state changes",
 );
 assert.match(
   agentRuntimeSessionManagerSource,
@@ -1371,6 +1522,17 @@ assert.match(
   "Upstream TOKENICODE SecondaryPanel must render project-specific extension content through the bridge",
 );
 
+assert.match(
+  upstreamSecondaryPanelSource,
+  /const visibleTabs = extension \? \[extension\.tab, \.\.\.tabs\] : tabs/,
+  "Upstream TOKENICODE SecondaryPanel must place the game preview extension tab before built-in files/skills tabs",
+);
+assert.match(
+  upstreamSecondaryPanelSource,
+  /const activeExtensionActions = extension && activeTab === extension\.tab\.id \? extension\.actions : null[\s\S]*\{activeExtensionActions\}/,
+  "Upstream TOKENICODE SecondaryPanel must render extension actions in the single top tab bar instead of forcing a second preview header",
+);
+
 const gamePreviewSlotSource = fs.readFileSync(
   path.join(process.cwd(), "apps/desktop/src/features/agent/tokenicode/bridge/TokenicodeGamePreviewSlot.tsx"),
   "utf8",
@@ -1386,6 +1548,27 @@ assert.match(
   "Game preview slot must register as TOKENICODE SecondaryPanel extension content instead of a standalone old right panel",
 );
 
+assert.match(
+  gamePreviewSlotSource,
+  /reloadSignal=\{reloadSignal\}[\s\S]*hideSignal=\{hideSignal\}/,
+  "Game preview slot must pass reload/hide signals into PreviewSecondaryPanel",
+);
+assert.match(
+  gamePreviewSlotSource,
+  /const actions = useMemo\(\(\) => \([\s\S]*<RefreshCw className=/,
+  "Game preview slot must expose a reload control through the SecondaryPanel extension action slot",
+);
+assert.match(
+  gamePreviewSlotSource,
+  /const actions = useMemo\(\(\) => \([\s\S]*<EyeOff className=/,
+  "Game preview slot must expose a hide control through the SecondaryPanel extension action slot",
+);
+assert.match(
+  gamePreviewSlotSource,
+  /content,[\s\S]*actions,/,
+  "Game preview slot must register preview controls through the SecondaryPanel extension action slot",
+);
+
 const previewSecondaryPanelSource = fs.readFileSync(
   path.join(process.cwd(), "apps/desktop/src/features/agent/tokenicode/bridge/PreviewSecondaryPanel.tsx"),
   "utf8",
@@ -1394,6 +1577,17 @@ assert.match(
   previewSecondaryPanelSource,
   /remoteMakerPreview/,
   "PreviewSecondaryPanel must preserve the remoteMakerPreview integration path",
+);
+
+assert.doesNotMatch(
+  previewSecondaryPanelSource,
+  /onClose|XIcon|<Gamepad2/,
+  "PreviewSecondaryPanel must not render a second game-preview header inside the TOKENICODE SecondaryPanel content area",
+);
+assert.match(
+  previewSecondaryPanelSource,
+  /className="agent-preview-background relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden"/,
+  "PreviewSecondaryPanel must keep the game preview frame full-height inside the TOKENICODE secondary content area",
 );
 
 const remoteMakerPreviewSource = fs.readFileSync(

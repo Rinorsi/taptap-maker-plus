@@ -1,4 +1,4 @@
-import type { AgentMessageRecord, AgentSessionEvent } from "../../api";
+import type { AgentActionPreviewRecord, AgentMessageRecord, AgentSessionEvent } from "../../api";
 import { useChatStore, generateMessageId, type ActivityStatus, type ChatMessage, type SessionStatus, type TabSession } from "../upstream/stores/chatStore";
 import { useSessionStore } from "../upstream/stores/sessionStore";
 import { submitPendingTextViaTokenicodeAgentAdapter } from "./TokenicodeAgentSubmitBridge";
@@ -17,6 +17,10 @@ export function applyTokenicodeAgentSessionEvent(tabId: string, event: AgentSess
   }
   if (event.type === "message_upsert") {
     upsertTokenicodeAgentMessage(tabId, event.message);
+    return;
+  }
+  if (event.type === "action_preview_upsert") {
+    upsertTokenicodeActionPreview(tabId, event.preview);
   }
 }
 
@@ -136,6 +140,24 @@ function upsertTokenicodeAgentMessage(tabId: string, record: AgentMessageRecord)
   });
 }
 
+function upsertTokenicodeActionPreview(tabId: string, preview: AgentActionPreviewRecord) {
+  const mappedMessages = toTokenicodeChatMessages([], [preview]);
+  useChatStore.setState((state) => {
+    const current = state.tabs.get(tabId);
+    if (!current) return {};
+    const currentMessages = removeTokenicodeMessagesForActionPreview(current.messages, preview.id);
+    const nextMessages = [...currentMessages, ...mappedMessages].sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id));
+    const nextTab: TabSession = {
+      ...current,
+      messages: nextMessages,
+    };
+    if (areTokenicodeTabsEquivalent(current, nextTab)) return {};
+    const tabs = new Map(state.tabs);
+    tabs.set(tabId, nextTab);
+    return { tabs, sessionCache: tabs };
+  });
+}
+
 function ensurePendingOptimisticUserTurn(
   currentMessages: ChatMessage[],
   current: TabSession,
@@ -202,6 +224,16 @@ function removeTokenicodeMessagesForAgentRecord(tabId: string, recordId: string)
     tabs.set(tabId, { ...current, messages: nextMessages });
     return { tabs, sessionCache: tabs };
   });
+}
+
+function removeTokenicodeMessagesForActionPreview(messages: ChatMessage[], previewId: string) {
+  return messages.filter((message) => !isTokenicodeMessageForActionPreview(message, previewId));
+}
+
+function isTokenicodeMessageForActionPreview(message: ChatMessage, previewId: string) {
+  return message.id === `action-preview:${previewId}:tool`
+    || message.id === `action-preview:${previewId}:tool-preview`
+    || message.id === `action-preview:${previewId}:permission`;
 }
 
 function isTokenicodeMessageForAgentRecord(message: ChatMessage, recordId: string) {

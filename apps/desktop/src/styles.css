@@ -488,70 +488,57 @@
   }
 
   /* TOKENICODE Agent page foundation.
-     The Agent page owns its visual token scope so the rest of the desktop shell
-     can keep TapTap Maker tokens while the Agent surface follows TOKENICODE. */
+     Map TOKENICODE's local variables onto TapTap Maker desktop tokens so the
+     Agent surface follows the app theme instead of the upstream gray default. */
   .tokenicode-page,
-  .tokenicode-root {
-    --color-bg-primary: #F8F8FA;
-    --color-bg-secondary: #F0F0F2;
-    --color-bg-tertiary: #E8E8EA;
-    --color-bg-chat: #FFFFFF;
-    --color-bg-sidebar: #F5F5F7;
-    --color-bg-input: #FFFFFF;
-    --color-bg-user-msg: #333333;
-    --color-bg-assistant-msg: #F8F8FA;
-    --color-bg-tool: #F3F3F5;
-    --color-bg-thinking: #F0F0F2;
-    --color-bg-card: #FFFFFF;
-    --color-bg-nav-active: rgba(0, 0, 0, 0.04);
+  .tokenicode-root,
+  .tokenicode-page.tokenicode-root {
+    --color-bg-primary: var(--agent-bg);
+    --color-bg-secondary: var(--agent-surface);
+    --color-bg-tertiary: var(--surface-muted);
+    --color-bg-chat: var(--agent-bg);
+    --color-bg-sidebar: var(--agent-panel);
+    --color-bg-input: var(--agent-panel);
+    --color-bg-user-msg: var(--color-brand);
+    --color-bg-assistant-msg: var(--agent-bg);
+    --color-bg-tool: var(--agent-surface);
+    --color-bg-thinking: var(--agent-surface);
+    --color-bg-card: var(--agent-panel);
+    --color-bg-nav-active: color-mix(in srgb, var(--color-brand) 10%, transparent);
 
-    --color-text-primary: #1A1A1A;
-    --color-text-secondary: #555555;
-    --color-text-tertiary: #888888;
+    --color-text-primary: var(--agent-text);
+    --color-text-secondary: var(--color-brand);
+    --color-text-tertiary: var(--agent-subtle);
     --color-text-inverse: #FFFFFF;
-    --color-text-muted: #777777;
+    --color-text-muted: var(--agent-muted);
 
-    --color-border: #E5E5EA;
-    --color-border-subtle: #EBEBF0;
-    --color-border-focus: #333333;
+    --color-border: var(--agent-border);
+    --color-border-subtle: var(--agent-border-soft);
+    --color-border-focus: var(--color-brand);
 
-    --color-accent: #333333;
-    --color-accent-light: #555555;
-    --color-accent-hover: #1A1A1A;
-    --color-accent-glow: rgba(0, 0, 0, 0.06);
+    --color-accent: var(--color-brand);
+    --color-accent-light: var(--color-brand-strong);
+    --color-accent-hover: var(--color-brand-strong);
+    --color-accent-glow: rgba(0, 217, 197, 0.16);
     --color-success: #10b981;
     --color-error: #ef4444;
-    --color-warning: #f59e0b;
+    --color-warning: var(--agent-warning);
 
-    --color-gradient-start: #333333;
-    --color-gradient-mid: #444444;
-    --color-gradient-end: #555555;
-    --color-icon-slash: white;
+    --color-gradient-start: var(--color-brand);
+    --color-gradient-mid: var(--color-brand-strong);
+    --color-gradient-end: var(--color-brand);
+    --color-icon-slash: var(--color-brand);
 
-    --agent-bg: var(--color-bg-primary);
-    --agent-panel: var(--color-bg-card);
-    --agent-surface: var(--color-bg-secondary);
-    --agent-border: var(--color-border-subtle);
-    --agent-border-soft: var(--color-border-subtle);
-    --agent-text: var(--color-text-primary);
-    --agent-muted: var(--color-text-muted);
-    --agent-subtle: var(--color-text-tertiary);
-    --agent-accent: var(--color-accent);
-    --agent-warning: var(--color-warning);
-
-    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.02);
-    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06), 0 2px 4px rgba(0, 0, 0, 0.03);
-    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.08), 0 4px 8px rgba(0, 0, 0, 0.04);
-    --shadow-glow: 0 0 20px rgba(0, 0, 0, 0.06);
+    --shadow-sm: 0 1px 3px rgba(6, 10, 38, 0.04), 0 1px 2px rgba(6, 10, 38, 0.02);
+    --shadow-md: var(--shadow-panel);
+    --shadow-lg: var(--shadow-panel);
+    --shadow-glow: 0 0 20px rgba(0, 217, 197, 0.16);
   }
 
-  /* TOKENICODE Agent intentionally does not inherit the TapTap desktop dark shell.
-     The reference UI is light/gray even when embedded in our dark desktop chrome. */
-
   .tokenicode-root.gradient-bg {
-    background: var(--color-bg-sidebar);
-    color-scheme: light;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Roboto", "Helvetica Neue", Arial, sans-serif;
+    background: var(--color-bg-primary);
+    color-scheme: inherit;
+    font-family: "MiSans", "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }

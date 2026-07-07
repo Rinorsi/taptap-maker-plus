@@ -9,6 +9,7 @@ type TokenicodeSecondaryPanelExtension = {
     d: string[];
   };
   content: ReactNode;
+  actions?: ReactNode;
 };
 
 let activeExtension: TokenicodeSecondaryPanelExtension | null = null;

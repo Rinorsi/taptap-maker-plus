@@ -20,7 +20,6 @@ import { spawnSession } from '../../lib/sessionLifecycle';
 import { MarkdownRenderer } from '../shared/MarkdownRenderer';
 import { SetupWizard } from '../setup/SetupWizard';
 import { AiAvatar } from '../shared/AiAvatar';
-import { UserAvatar } from '../shared/UserAvatar';
 import { useFindInPage } from '../../hooks/useFindInPage';
 import { FindBar } from './FindBar';
 import { formatElapsedCompact } from '../../lib/elapsed-time';
@@ -695,9 +694,7 @@ export function ChatPanel() {
               return (
               <div className="flex gap-3 mt-2">
                 {showStreamAvatar ? (
-                  <div className="w-8 h-8 rounded-[10px] bg-accent
-                    flex items-center justify-center flex-shrink-0 text-text-inverse
-                    text-xs font-bold shadow-md mt-0.5">C</div>
+                  <AiAvatar size="w-8 h-8" className="mt-0.5" />
                 ) : (
                   <div className="w-8 flex-shrink-0" />
                 )}
@@ -729,7 +726,6 @@ export function ChatPanel() {
                     {t('chat.queued')}
                   </span>
                 </div>
-                <UserAvatar size="w-8 h-8 text-xs" className="mt-0.5 flex-shrink-0" />
               </div>
             ))}
             {/* Inline activity status indicator — like Claude Desktop App */}

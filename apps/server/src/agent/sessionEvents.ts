@@ -1,9 +1,10 @@
 import { EventEmitter } from "node:events";
-import type { AgentMessageRecord } from "../types.js";
+import type { AgentActionPreviewRecord, AgentMessageRecord } from "../types.js";
 
 export type AgentSessionEvent =
   | { type: "message_upsert"; sessionId: string; message: AgentMessageRecord }
   | { type: "message_remove"; sessionId: string; messageId: string }
+  | { type: "action_preview_upsert"; sessionId: string; preview: AgentActionPreviewRecord }
   | { type: "status"; sessionId: string; state: "thinking" | "streaming" | "tool_executing" | "permission_pending" | "idle"; verb?: string };
 
 const emitter = new EventEmitter();

@@ -1,10 +1,8 @@
 import {
   EyeOff,
   Folder,
-  Gamepad2,
   RefreshCw,
   Wrench,
-  XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
@@ -125,8 +123,9 @@ export function TokenicodeSecondaryPanel({
   projectRoot,
   theme,
   runtimeStatus,
+  reloadSignal,
+  hideSignal,
   pendingPreviewCount,
-  onClose,
   onPreviewHiddenChange,
 }: {
   projectName?: string;
@@ -135,73 +134,24 @@ export function TokenicodeSecondaryPanel({
   projectRoot?: string;
   theme: "light" | "dark";
   runtimeStatus: RuntimeStatus;
+  reloadSignal: number;
+  hideSignal: number;
   pendingPreviewCount: number;
-  onClose: () => void;
   onPreviewHiddenChange?: (hidden: boolean) => void;
 }) {
-  const [reloadSignal, setReloadSignal] = useState(0);
-  const [hideSignal, setHideSignal] = useState(0);
   return (
-    <div className="flex h-full flex-col bg-[var(--color-bg-sidebar)]">
-      <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] px-3 pb-2 pt-6">
-        <div className="flex min-w-0 items-center gap-2">
-          <button className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-accent)]/10 px-2.5 py-1.5 text-[13px] font-medium text-[var(--color-accent)]">
-            <Gamepad2 className="h-3.5 w-3.5" />
-            游戏预览
-          </button>
-          {pendingPreviewCount > 0 ? (
-            <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-medium text-amber-500">
-              {pendingPreviewCount} 个动作待确认
-            </span>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setReloadSignal((value) => value + 1)}
-            className="rounded-lg p-1.5 text-[var(--color-text-tertiary)] transition-smooth hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text-primary)]"
-            title="重新加载游戏预览"
-            aria-label="重新加载游戏预览"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setHideSignal((value) => value + 1)}
-            className="rounded-lg p-1.5 text-[var(--color-text-tertiary)] transition-smooth hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text-primary)]"
-            title="隐藏游戏预览"
-            aria-label="隐藏游戏预览"
-          >
-            <EyeOff className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-[var(--color-text-tertiary)] transition-smooth hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text-primary)]"
-            title="关闭右侧面板"
-            aria-label="关闭右侧面板"
-          >
-            <XIcon className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-      <div className="min-h-0 flex-1 overflow-hidden bg-[var(--color-bg-chat)]">
-        <GamePreviewSurface
-          projectName={projectName}
-          projectId={projectId}
-          makerProjectId={makerProjectId}
-          projectRoot={projectRoot}
-          theme={theme}
-          runtimeStatus={runtimeStatus}
-          reloadSignal={reloadSignal}
-          hideSignal={hideSignal}
-          pendingPreviewCount={pendingPreviewCount}
-          onReloadPreview={() => setReloadSignal((value) => value + 1)}
-          onHidePreview={() => setHideSignal((value) => value + 1)}
-          onPreviewHiddenChange={onPreviewHiddenChange}
-        />
-      </div>
-    </div>
+    <GamePreviewSurface
+      projectName={projectName}
+      projectId={projectId}
+      makerProjectId={makerProjectId}
+      projectRoot={projectRoot}
+      theme={theme}
+      runtimeStatus={runtimeStatus}
+      reloadSignal={reloadSignal}
+      hideSignal={hideSignal}
+      pendingPreviewCount={pendingPreviewCount}
+      onPreviewHiddenChange={onPreviewHiddenChange}
+    />
   );
 }
 
@@ -215,8 +165,6 @@ function GamePreviewSurface({
   reloadSignal,
   hideSignal,
   pendingPreviewCount,
-  onReloadPreview,
-  onHidePreview,
   onPreviewHiddenChange,
 }: {
   projectName?: string;
@@ -228,8 +176,6 @@ function GamePreviewSurface({
   reloadSignal: number;
   hideSignal: number;
   pendingPreviewCount: number;
-  onReloadPreview: () => void;
-  onHidePreview: () => void;
   onPreviewHiddenChange?: (hidden: boolean) => void;
 }) {
   const ready = runtimeStatus === "ready";
@@ -237,7 +183,7 @@ function GamePreviewSurface({
 
   return (
     <div
-      className="agent-preview-background relative flex min-h-0 flex-1 flex-col overflow-hidden"
+      className="agent-preview-background relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden"
     >
       <RemoteMakerPreviewFrame
         projectId={projectId}

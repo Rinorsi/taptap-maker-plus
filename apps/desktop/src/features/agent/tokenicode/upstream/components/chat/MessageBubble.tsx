@@ -11,7 +11,6 @@ import { PlanReviewCard } from './PlanReviewCard';
 import { PermissionCard } from './PermissionCard';
 import { QuestionCard } from './QuestionCard';
 import { AiAvatar } from '../shared/AiAvatar';
-import { UserAvatar } from '../shared/UserAvatar';
 
 interface Props {
   message: ChatMessage;
@@ -138,21 +137,11 @@ function UserMsg({ message }: Props) {
   }, [content]);
 
   return (
-    <div className="flex justify-end gap-3 group/user relative">
-      {/* Copy button — visible on hover */}
-      <button
-        onClick={handleCopy}
-        className="absolute -top-2 right-1 z-10 opacity-0 group-hover/user:opacity-100
-          px-1.5 py-0.5 rounded-md text-[10px] font-medium
-          bg-bg-tertiary/80 text-text-muted hover:text-text-primary
-          hover:bg-bg-tertiary border border-border-subtle
-          transition-smooth cursor-pointer"
-      >
-        {copied ? t('msg.copied') : t('msg.copyText')}
-      </button>
-      <div className="max-w-[75%] px-3.5 py-2.5 rounded-2xl rounded-br-md
+    <div className="flex justify-end group/user">
+      <div className="flex max-w-[75%] flex-col items-end">
+        <div className="w-fit max-w-full px-3.5 py-2.5 rounded-2xl rounded-br-md
         bg-bg-user-msg text-text-inverse
-        text-sm leading-relaxed shadow-md whitespace-pre-wrap">
+        text-sm leading-relaxed shadow-md whitespace-pre-wrap break-words">
         {renderUserContent(displayContent)}
         {!expanded && isLong && (
           <span className="text-white/60">…</span>
@@ -201,8 +190,19 @@ function UserMsg({ message }: Props) {
             ))}
           </div>
         )}
+        </div>
+        {/* Copy button — visible below the bubble on hover */}
+        <button
+          onClick={handleCopy}
+          className="mt-1 mr-1 opacity-0 group-hover/user:opacity-100
+          px-1.5 py-0.5 rounded-md text-[10px] font-medium
+          bg-bg-tertiary/80 text-text-muted hover:text-text-primary
+          hover:bg-bg-tertiary border border-border-subtle
+          transition-smooth cursor-pointer"
+        >
+          {copied ? t('msg.copied') : t('msg.copyText')}
+        </button>
       </div>
-      <UserAvatar size="w-8 h-8 text-xs" className="mt-0.5" />
     </div>
   );
 }

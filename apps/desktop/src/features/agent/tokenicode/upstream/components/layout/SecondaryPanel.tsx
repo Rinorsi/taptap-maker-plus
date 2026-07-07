@@ -28,7 +28,8 @@ export function SecondaryPanel() {
   const setTab = useSettingsStore((s) => s.setSecondaryTab);
   const togglePanel = useSettingsStore((s) => s.toggleSecondaryPanel);
   const extension = getTokenicodeSecondaryPanelExtension();
-  const visibleTabs = extension ? [...tabs, extension.tab] : tabs;
+  const visibleTabs = extension ? [extension.tab, ...tabs] : tabs;
+  const activeExtensionActions = extension && activeTab === extension.tab.id ? extension.actions : null;
 
   // Window dragging handled via CSS -webkit-app-region: drag on the top strip
 
@@ -58,14 +59,17 @@ export function SecondaryPanel() {
             </button>
           ))}
         </div>
-        <button onClick={togglePanel}
+        <div className="flex shrink-0 items-center gap-1">
+          {activeExtensionActions}
+          <button onClick={togglePanel}
           className="p-1 rounded-lg hover:bg-bg-tertiary
             text-text-tertiary transition-smooth" title={t('panel.close')}>
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"
             stroke="currentColor" strokeWidth="1.5">
             <path d="M4 4l6 6M10 4l-6 6" />
           </svg>
-        </button>
+          </button>
+        </div>
       </div>
 
       {/* Content */}

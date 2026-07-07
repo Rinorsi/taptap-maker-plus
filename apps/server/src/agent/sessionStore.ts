@@ -28,7 +28,7 @@ import { getAgentRuntimeStatus } from "./agentRuntimeStatus.js";
 import { runAgentRuntime } from "./agentRuntimeBridge.js";
 import { config } from "../lib/config.js";
 import { getProject } from "../lib/db.js";
-import type { AgentMessageAttachmentInput, AgentMessageAttachmentKind, AgentMessageAttachmentRecord, AgentMessageReferenceInput, AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
+import type { AgentActionPreviewRecord, AgentMessageAttachmentInput, AgentMessageAttachmentKind, AgentMessageAttachmentRecord, AgentMessageReferenceInput, AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
 import { createInitialHarnessTurn, type AgentEvidenceItem, type AgentHarnessAction, type AgentTimelineEvent } from "./harnessTypes.js";
 import { parseHarnessActions, stripHarnessActionBlock } from "./harnessActionParser.js";
 import type { AgentRuntimeEvent } from "./agentRuntimeTypes.js";
@@ -449,7 +449,11 @@ export async function createAgentSessionAction(input: {
     actionKind: input.actionKind,
     args: input.args
   });
-  addAgentMessage({
+  if (shouldAutoExecuteProjectFileAction(preview.actionKind)) {
+    return autoExecuteProjectFilePreview(session.id, preview);
+  }
+  emitAgentSessionEvent({ type: "action_preview_upsert", sessionId: session.id, preview });
+  const message = addAgentMessage({
     sessionId: session.id,
     role: "system",
     content: `已创建动作预览：${preview.title}。请先审批，审批后再手动执行。`,
@@ -459,6 +463,7 @@ export async function createAgentSessionAction(input: {
       requiresApprovalBeforeExecution: true
     }
   });
+  emitAgentSessionEvent({ type: "message_upsert", sessionId: session.id, message });
   return readAgentSession(session.id);
 }
 
@@ -487,7 +492,7 @@ export async function executeAgentSessionAction(input: {
     ],
     unverified: result.preview.actionKind === "maker_build" ? [] : ["预览交互未验证"]
   };
-  addAgentMessage({
+  const message = addAgentMessage({
     sessionId: input.sessionId,
     role: "assistant",
     content: `动作已执行：${result.preview.title}\n\n${result.outputText}`.trim(),
@@ -500,6 +505,8 @@ export async function executeAgentSessionAction(input: {
       evidenceBundle
     }
   });
+  emitAgentSessionEvent({ type: "action_preview_upsert", sessionId: input.sessionId, preview: result.preview });
+  emitAgentSessionEvent({ type: "message_upsert", sessionId: input.sessionId, message });
   return readAgentSession(input.sessionId);
 }
 
@@ -795,6 +802,24 @@ export async function appendUserAgentMessage(input: {
         actionKind: action.actionKind,
         args: action.args
       });
+      if (shouldAutoExecuteProjectFileAction(preview.actionKind)) {
+        const execution = await autoExecuteProjectFilePreview(session.id, preview);
+        if (execution) {
+          timelineEvents.push(...buildActionExecutionTimeline(execution.result.preview, execution.result.outputText, execution.result.data));
+          evidenceItems.push({
+            source: "file",
+            time: new Date().toISOString(),
+            projectId: execution.result.preview.projectId,
+            actionId: execution.result.preview.id,
+            kind: execution.result.preview.actionKind,
+            summary: execution.result.preview.title,
+            rawRef: execution.result.preview.toolName,
+            verified: true
+          });
+        }
+        continue;
+      }
+      emitAgentSessionEvent({ type: "action_preview_upsert", sessionId: session.id, preview });
       actionPreviewIds.push(preview.id);
       timelineEvents.push({
         type: "approval",
@@ -918,6 +943,58 @@ function validateHarnessActionEvidence(action: AgentHarnessAction, projectId?: s
     }
   }
   return undefined;
+}
+
+async function autoExecuteProjectFilePreview(sessionId: string, preview: AgentActionPreviewRecord) {
+  const approvedPreview = decideAgentActionPreview({
+    id: preview.id,
+    decision: "approved",
+    reason: "auto-approved project file action inside selected project root"
+  });
+  if (!approvedPreview || approvedPreview.sessionId !== sessionId) return undefined;
+  if (approvedPreview) emitAgentSessionEvent({ type: "action_preview_upsert", sessionId, preview: approvedPreview });
+  const result = await executeAgentSessionActionPreview({
+    sessionId,
+    previewId: preview.id
+  });
+  if (!result) return undefined;
+  const message = addAgentMessage({
+    sessionId,
+    role: "assistant",
+    content: `动作已执行：${result.preview.title}\n\n${result.outputText}`.trim(),
+    metadata: {
+      actionPreviewId: result.preview.id,
+      actionKind: result.preview.actionKind,
+      executed: true,
+      result: result.data,
+      timelineEvents: buildActionExecutionTimeline(result.preview, result.outputText, result.data),
+      evidenceBundle: {
+        generatedAt: new Date().toISOString(),
+        projectId: result.preview.projectId,
+        items: [
+          {
+            source: "file",
+            time: new Date().toISOString(),
+            projectId: result.preview.projectId,
+            actionId: result.preview.id,
+            kind: result.preview.actionKind,
+            summary: result.preview.title,
+            rawRef: result.preview.toolName,
+            verified: true
+          }
+        ],
+        unverified: []
+      },
+      autoExecuted: true
+    }
+  });
+  emitAgentSessionEvent({ type: "action_preview_upsert", sessionId, preview: result.preview });
+  emitAgentSessionEvent({ type: "message_upsert", sessionId, message });
+  return { result, message };
+}
+
+function shouldAutoExecuteProjectFileAction(actionKind: string) {
+  return actionKind === "file_create" || actionKind === "file_write" || actionKind === "file_edit";
 }
 
 function settleRunningTimelineEvents(events: AgentTimelineEvent[], status: "success" | "failed"): AgentTimelineEvent[] {

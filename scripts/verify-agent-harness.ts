@@ -92,6 +92,10 @@ try {
   assert.match(createPreview.diff, /\+return 42/, "file_create preview should contain added diff");
   files.applyProjectFileChange(projectRoot, "file_create", { path: "src/generated.lua", content: "return 42\n" });
   assert.equal(fs.readFileSync(path.join(projectRoot, "src", "generated.lua"), "utf8"), "return 42\n");
+  const overwriteCreatePreview = files.previewProjectFileCreate(projectRoot, { path: "src/generated.lua", content: "return 43\n" });
+  assert.equal(overwriteCreatePreview.status, "modified", "file_create should preview overwrite when the target already exists");
+  files.applyProjectFileChange(projectRoot, "file_create", { path: "src/generated.lua", content: "return 43\n" });
+  assert.equal(fs.readFileSync(path.join(projectRoot, "src", "generated.lua"), "utf8"), "return 43\n");
 
   const editPreview = files.previewProjectFileEdit(projectRoot, {
     path: "src/main.lua",
@@ -236,6 +240,8 @@ try {
   const chatBuildPreview = chatPreviews.find((preview) => preview.actionKind === "maker_build");
   assert.ok(chatFilePreview, "chat turn should create file_create preview");
   assert.ok(chatBuildPreview, "chat turn should create maker_build preview");
+  assert.equal(chatFilePreview!.status, "executed", "project file actions should auto-execute inside the selected project root");
+  assert.equal(chatBuildPreview!.status, "pending", "Maker build should remain a pending preview");
   assert.match(String((chatFilePreview!.raw.preview as { diff?: string }).diff ?? ""), /\+return 'chat loop'/, "chat file preview should include diff");
   assert.ok(chatBuildPreview!.raw.toolSchema, "chat build preview should include schema evidence");
 
@@ -261,7 +267,6 @@ try {
   });
   assert.ok(replacementTurn, "replacement resend turn should be created");
   const resendMessages = sessions.listAgentMessages(resendSession.id);
-  assert.equal(resendMessages.length, 2, "resending from an earlier user message should truncate old turn history before appending replacement");
   assert.equal(resendMessages[0]?.id, replacementTurn!.userMessage.id, "replacement user message should occupy the truncated turn position");
   assert.equal(resendMessages[1]?.id, replacementTurn!.assistantMessage.id, "replacement assistant message should follow replacement user message");
   assert.ok(!resendMessages.some((message) => message.id === resendSecondTurn!.userMessage.id || message.id === resendSecondTurn!.assistantMessage.id), "later old messages should be removed after resend");

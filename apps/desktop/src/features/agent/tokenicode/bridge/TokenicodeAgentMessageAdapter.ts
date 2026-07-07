@@ -3,11 +3,17 @@ import type { ChatMessage, MessageAttachment, PermissionRequestData } from "../u
 
 export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPreviews: AgentActionPreviewRecord[] = []): ChatMessage[] {
   const result: ChatMessage[] = [];
+  const actionPreviewsById = new Map(actionPreviews.map((preview) => [preview.id, preview]));
+  const toolMessagesByPreviewId = new Map<string, ChatMessage>();
   let timestampOffset = 0;
   const orderedTimestamp = (base: number) => {
     timestampOffset += 1;
     return base + timestampOffset / 1000;
   };
+  for (const preview of actionPreviews) {
+    const toolMessage = toActionPreviewToolMessage(preview, normalizedTimestamp(preview.createdAt));
+    if (toolMessage) toolMessagesByPreviewId.set(preview.id, toolMessage);
+  }
   for (const record of records) {
     const timestamp = normalizedTimestamp(record.createdAt);
     if (record.role === "user") {
@@ -36,7 +42,11 @@ export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPr
     const thinkingText = typeof record.metadata.thinkingText === "string" ? record.metadata.thinkingText.trim() : "";
     const permissionData = readPendingPermission(record.metadata);
     const resolvedPermission = readResolvedPermission(record.metadata);
-    const hasAssistantText = record.content.trim().length > 0;
+    const displayContent = stripMakerAgentActionBlocks(record.content);
+    const recordActionPreviewId = readMetadataString(record.metadata, "actionPreviewId");
+    const linkedActionPreview = recordActionPreviewId ? actionPreviewsById.get(recordActionPreviewId) : undefined;
+    if (linkedActionPreview && isAutoRenderedActionPreviewMessage(record.metadata, linkedActionPreview)) continue;
+    const hasAssistantText = displayContent.length > 0 && !isExecutedFileActionMessage(record.metadata);
     if (thinkingText && hasAssistantText) {
       result.push({
         id: `${record.id}:thinking`,
@@ -72,7 +82,7 @@ export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPr
             id: record.id,
             role: "assistant",
             type: "text",
-            content: record.content,
+            content: displayContent,
             timestamp: orderedTimestamp(timestamp),
             isPartial: record.metadata.runtimeStatus === "running",
           });
@@ -80,7 +90,7 @@ export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPr
         continue;
       }
       if (permissionData.toolName === "ExitPlanMode") {
-        const planContent = hasAssistantText ? record.content : readLastPlanContent(record.metadata);
+        const planContent = hasAssistantText ? displayContent : readLastPlanContent(record.metadata);
         result.push({
           id: `${record.id}:plan-review:${permissionData.requestId}`,
           role: "assistant",
@@ -130,7 +140,7 @@ export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPr
         resolved: true,
       });
     } else if (resolvedPermission?.toolName === "ExitPlanMode") {
-      const planContent = hasAssistantText ? record.content : readLastPlanContent(record.metadata);
+      const planContent = hasAssistantText ? displayContent : readLastPlanContent(record.metadata);
       result.push({
         id: `${record.id}:plan-review:${resolvedPermission.requestId}`,
         role: "assistant",
@@ -156,7 +166,7 @@ export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPr
         id: record.id,
         role: "assistant",
         type: "text",
-        content: record.content,
+        content: displayContent,
         timestamp: orderedTimestamp(timestamp),
         isPartial: record.metadata.runtimeStatus === "running",
       });
@@ -165,7 +175,10 @@ export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPr
 
   const lastTimestamp = result.reduce((max, message) => Math.max(max, message.timestamp), 0);
   for (const preview of actionPreviews) {
+    const toolMessage = toolMessagesByPreviewId.get(preview.id);
+    if (toolMessage && preview.status !== "pending") result.push(toolMessage);
     if (preview.status !== "pending") continue;
+    if (toolMessage) result.push({ ...toolMessage, id: `action-preview:${preview.id}:tool-preview`, timestamp: orderedTimestamp(lastTimestamp || normalizedTimestamp(preview.createdAt)) });
     result.push({
       id: `action-preview:${preview.id}:permission`,
       role: "assistant",
@@ -194,6 +207,93 @@ export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPr
   }
 
   return result.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id));
+}
+
+const MAKER_AGENT_ACTION_BLOCK_RE = /MAKER_AGENT_ACTIONS\s*```json\s*[\s\S]*?```/gi;
+
+function stripMakerAgentActionBlocks(content: string) {
+  return content.replace(MAKER_AGENT_ACTION_BLOCK_RE, "").trim();
+}
+
+function isExecutedFileActionMessage(metadata: Record<string, unknown>) {
+  if (metadata.executed !== true) return false;
+  return metadata.actionKind === "file_create"
+    || metadata.actionKind === "file_write"
+    || metadata.actionKind === "file_edit";
+}
+
+function isAutoRenderedActionPreviewMessage(metadata: Record<string, unknown>, preview: AgentActionPreviewRecord) {
+  if (preview.status === "pending") return false;
+  if (metadata.actionKind !== preview.actionKind) return false;
+  if (preview.actionKind === "file_create" || preview.actionKind === "file_write" || preview.actionKind === "file_edit" || preview.actionKind === "file_read") {
+    return true;
+  }
+  return false;
+}
+
+function toActionPreviewToolMessage(preview: AgentActionPreviewRecord, timestamp: number): ChatMessage | undefined {
+  if (preview.actionKind === "file_create" || preview.actionKind === "file_write") {
+    const path = readString(preview.args, "path");
+    const content = readString(preview.args, "content");
+    if (!path) return undefined;
+    return {
+      id: `action-preview:${preview.id}:tool`,
+      role: "assistant",
+      type: "tool_use",
+      content: "",
+      toolName: "Write",
+      toolInput: {
+        file_path: path,
+        content: content ?? "",
+      },
+      toolCompleted: preview.status === "executed",
+      toolResultContent: preview.status === "executed" ? preview.summary : undefined,
+      timestamp,
+    };
+  }
+
+  if (preview.actionKind === "file_edit") {
+    const path = readString(preview.args, "path");
+    const oldText = readString(preview.args, "oldText");
+    const newText = readString(preview.args, "newText");
+    if (!path) return undefined;
+    return {
+      id: `action-preview:${preview.id}:tool`,
+      role: "assistant",
+      type: "tool_use",
+      content: "",
+      toolName: "Edit",
+      toolInput: {
+        file_path: path,
+        old_string: oldText ?? "",
+        new_string: newText ?? "",
+        replace_all: preview.args.replaceAll === true,
+      },
+      toolCompleted: preview.status === "executed",
+      toolResultContent: preview.status === "executed" ? preview.summary : undefined,
+      timestamp,
+    };
+  }
+
+  if (preview.actionKind === "file_read") {
+    const path = readString(preview.args, "path");
+    if (!path) return undefined;
+    return {
+      id: `action-preview:${preview.id}:tool`,
+      role: "assistant",
+      type: "tool_use",
+      content: "",
+      toolName: "Read",
+      toolInput: {
+        file_path: path,
+      },
+      toolCompleted: preview.status === "executed",
+      toolResultContent: preview.status === "executed" ? preview.summary : undefined,
+      timestamp,
+    };
+  }
+
+  return undefined;
 }
 
 function readRuntimeToolMessages(
@@ -319,6 +419,16 @@ function readTokenicodeAttachments(metadata: Record<string, unknown>): MessageAt
 function normalizedTimestamp(value: string) {
   const parsed = Date.parse(value);
   return Number.isFinite(parsed) ? parsed : Date.now();
+}
+
+function readString(record: Record<string, unknown>, key: string) {
+  const value = record[key];
+  return typeof value === "string" ? value : undefined;
+}
+
+function readMetadataString(metadata: Record<string, unknown>, key: string) {
+  const value = metadata[key];
+  return typeof value === "string" ? value : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

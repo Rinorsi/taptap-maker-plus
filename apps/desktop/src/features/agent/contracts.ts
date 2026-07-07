@@ -228,6 +228,7 @@ export type AgentSessionEvent =
   | { type: "connected"; sessionId: string }
   | { type: "message_upsert"; sessionId: string; message: AgentMessageRecord }
   | { type: "message_remove"; sessionId: string; messageId: string }
+  | { type: "action_preview_upsert"; sessionId: string; preview: AgentActionPreviewRecord }
   | { type: "status"; sessionId: string; state: "thinking" | "streaming" | "tool_executing" | "permission_pending" | "idle"; verb?: string };
 
 export type AgentMessageCursor = {

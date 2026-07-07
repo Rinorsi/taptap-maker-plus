@@ -90,7 +90,7 @@ export function searchProjectText(projectRoot: string, input: { query: string; d
 
 export function previewProjectFileCreate(projectRoot: string, input: { path: string; content: string }): ProjectFileChangePreview {
   const target = resolveAgentProjectPath(projectRoot, input.path);
-  if (fs.existsSync(target.fullPath)) throw new Error(`文件已存在，不能 create：${target.relativePath}`);
+  if (fs.existsSync(target.fullPath)) return previewProjectFileWrite(projectRoot, input);
   return {
     relativePath: target.relativePath,
     status: "added",
@@ -127,8 +127,8 @@ export function previewProjectFileEdit(projectRoot: string, input: { path: strin
 export function applyProjectFileChange(projectRoot: string, actionKind: "file_create" | "file_write" | "file_edit", args: Record<string, unknown>) {
   if (actionKind === "file_create") {
     const input = readCreateWriteArgs(args);
-    const preview = previewProjectFileCreate(projectRoot, input);
-    writeFile(projectRoot, preview.relativePath, input.content, false);
+    const preview = previewProjectFileWrite(projectRoot, input);
+    writeFile(projectRoot, preview.relativePath, input.content, true);
     return preview;
   }
   if (actionKind === "file_write") {

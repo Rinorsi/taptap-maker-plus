@@ -10,7 +10,7 @@ interface AppShellProps {
 }
 
 const MIN_PANEL_WIDTH = 200;
-const MAX_PANEL_WIDTH = 600;
+const MAX_PANEL_WIDTH = 1000;
 const COLLAPSE_THRESHOLD = 120;
 
 /* Sidebar width constants */

@@ -928,6 +928,21 @@ assert.match(
   /const sessionId = resolveRuntimeEventSessionId\(selectedSessionId, agent\.activeSession\?\.id\)/,
   "TokenicodeAgentAdapter runtime event subscription must prefer the selected real runtime tab over stale useAgentWorkspace.activeSession",
 );
+assert.match(
+  tokenicodeAgentAdapterSource,
+  /function isDraftSessionId\(value: string \| null \| undefined\)[\s\S]*value\.startsWith\(DRAFT_SESSION_PREFIX\)[\s\S]*value\.startsWith\("draft_"\)/,
+  "TokenicodeAgentAdapter must recognize both this project's draft prefix and TOKENICODE upstream draft_ ids",
+);
+assert.match(
+  tokenicodeAgentAdapterSource,
+  /sessionId: isDraftSessionId\(payload\.tabId\) \? undefined : payload\.tabId/,
+  "TokenicodeAgentAdapter must spawn a fresh runtime session when submitting from a TOKENICODE draft tab",
+);
+assert.match(
+  tokenicodeAgentAdapterSource,
+  /const targetSessionId = selectedSessionId \?\? agent\.activeSession\?\.id \?\? draftSessionId;[\s\S]*if \(isDraftSessionId\(targetSessionId\)\) return;[\s\S]*if \(agent\.activeSession\?\.id !== targetSessionId\) return;/,
+  "TokenicodeAgentAdapter snapshot sync must not paint stale activeSession messages into a selected new-task draft tab",
+);
 assert.doesNotMatch(
   tokenicodeAgentAdapterSource,
   /selectedSessionId:\s*agent\.activeSession\?\.id\s*\?\?\s*draftSessionId/,

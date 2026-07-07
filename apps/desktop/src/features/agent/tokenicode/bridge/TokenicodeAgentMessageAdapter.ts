@@ -15,6 +15,7 @@ export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPr
     if (toolMessage) toolMessagesByPreviewId.set(preview.id, toolMessage);
   }
   for (const record of records) {
+    if (isLegacyAgentControlSurfaceNotice(record)) continue;
     const timestamp = normalizedTimestamp(record.createdAt);
     if (record.role === "user") {
       result.push({
@@ -209,6 +210,11 @@ export function toTokenicodeChatMessages(records: AgentMessageRecord[], actionPr
   return result.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id));
 }
 
+function isLegacyAgentControlSurfaceNotice(record: AgentMessageRecord) {
+  return record.role === "system"
+    && record.metadata.phase === "phase-6-stage-1"
+    && record.content === "Agent 控制面已创建。当前阶段为 Phase 6 Stage 1：只读上下文、会话记录和动作预览，不自动执行。";
+}
 const MAKER_AGENT_ACTION_BLOCK_RE = /MAKER_AGENT_ACTIONS\s*```json\s*[\s\S]*?```/gi;
 
 function stripMakerAgentActionBlocks(content: string) {
@@ -434,3 +440,4 @@ function readMetadataString(metadata: Record<string, unknown>, key: string) {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+

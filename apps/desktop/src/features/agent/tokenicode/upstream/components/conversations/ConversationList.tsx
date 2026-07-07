@@ -16,6 +16,7 @@ import { useGroupStore } from '../../stores/groupStore';
 import { initGroupPersistence } from '../../stores/groupPersistence';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { teardownSession, waitForStdinCleared } from '../../lib/sessionLifecycle';
+import { deleteViaTokenicodeAgentAdapter } from '../../../bridge/TokenicodeAgentSubmitBridge';
 
 // --- Path utilities ---
 
@@ -423,10 +424,13 @@ export function ConversationList() {
         }
       }
 
-      if (sessionPath) {
-        await bridge.deleteSession(sessionId, sessionPath);
-      } else {
-        useSessionStore.getState().removeDraft(sessionId);
+      const handledByTapTapAgent = await deleteViaTokenicodeAgentAdapter(sessionId);
+      if (!handledByTapTapAgent) {
+        if (sessionPath) {
+          await bridge.deleteSession(sessionId, sessionPath);
+        } else {
+          useSessionStore.getState().removeDraft(sessionId);
+        }
       }
       if (selectedId === sessionId) {
         setSelected('');
@@ -948,3 +952,4 @@ export function ConversationList() {
     </div>
   );
 }
+

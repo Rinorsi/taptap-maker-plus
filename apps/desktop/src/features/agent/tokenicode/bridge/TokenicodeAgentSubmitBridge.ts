@@ -22,10 +22,12 @@ export type TokenicodeAgentControlPayload = TokenicodeAgentPermissionPayload;
 type TokenicodeAgentSubmitHandler = (payload: TokenicodeAgentSubmitPayload) => Promise<boolean> | boolean;
 type TokenicodeAgentStopHandler = (tabId: string) => Promise<boolean> | boolean;
 type TokenicodeAgentPermissionHandler = (payload: TokenicodeAgentPermissionPayload) => Promise<boolean> | boolean;
+type TokenicodeAgentDeleteHandler = (sessionId: string) => Promise<boolean> | boolean;
 
 let activeSubmitHandler: TokenicodeAgentSubmitHandler | null = null;
 let activeStopHandler: TokenicodeAgentStopHandler | null = null;
 let activePermissionHandler: TokenicodeAgentPermissionHandler | null = null;
+let activeDeleteHandler: TokenicodeAgentDeleteHandler | null = null;
 
 export function hasTokenicodeAgentSubmitHandler() {
   return Boolean(activeSubmitHandler);
@@ -49,6 +51,13 @@ export function registerTokenicodeAgentPermissionHandler(handler: TokenicodeAgen
   activePermissionHandler = handler;
   return () => {
     if (activePermissionHandler === handler) activePermissionHandler = null;
+  };
+}
+
+export function registerTokenicodeAgentDeleteHandler(handler: TokenicodeAgentDeleteHandler | null) {
+  activeDeleteHandler = handler;
+  return () => {
+    if (activeDeleteHandler === handler) activeDeleteHandler = null;
   };
 }
 
@@ -76,3 +85,9 @@ export async function respondPermissionViaTokenicodeAgentAdapter(payload: Tokeni
   if (!activePermissionHandler) return false;
   return activePermissionHandler(payload);
 }
+
+export async function deleteViaTokenicodeAgentAdapter(sessionId: string) {
+  if (!activeDeleteHandler) return false;
+  return activeDeleteHandler(sessionId);
+}
+

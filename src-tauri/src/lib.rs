@@ -1804,26 +1804,47 @@ fn should_fallback_agent_runtime_http(error: &str) -> bool {
   error.contains("Agent runtime IPC bridge has not been launched")
 }
 
+async fn agent_runtime_method_post_blocking(
+  server: DesktopServer,
+  method: String,
+  runtime_session_id: Option<String>,
+  fallback_path: String,
+  body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+  tauri::async_runtime::spawn_blocking(move || {
+    agent_runtime_method_post(
+      &server,
+      &method,
+      runtime_session_id.as_deref(),
+      fallback_path,
+      body,
+    )
+  })
+  .await
+  .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
-fn agent_runtime_spawn(
+async fn agent_runtime_spawn(
   app: tauri::AppHandle,
-  server: tauri::State<DesktopServer>,
+  server: tauri::State<'_, DesktopServer>,
   input: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
   append_desktop_event_log(&app, "agent runtime spawn requested through Tauri IPC");
-  agent_runtime_method_post(
-    &server,
-    "spawn",
+  agent_runtime_method_post_blocking(
+    server.inner().clone(),
+    "spawn".to_string(),
     None,
     "/api/agent/runtime-sessions".to_string(),
     input,
   )
+  .await
 }
 
 #[tauri::command]
-fn agent_runtime_send_input(
+async fn agent_runtime_send_input(
   app: tauri::AppHandle,
-  server: tauri::State<DesktopServer>,
+  server: tauri::State<'_, DesktopServer>,
   runtime_session_id: String,
   input: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -1831,22 +1852,23 @@ fn agent_runtime_send_input(
     &app,
     &format!("agent runtime input requested through Tauri IPC: {runtime_session_id}"),
   );
-  agent_runtime_method_post(
-    &server,
-    "sendInput",
-    Some(&runtime_session_id),
+  agent_runtime_method_post_blocking(
+    server.inner().clone(),
+    "sendInput".to_string(),
+    Some(runtime_session_id.clone()),
     format!(
       "/api/agent/runtime-sessions/{}/input",
       percent_encode_path_segment(&runtime_session_id)
     ),
     input,
   )
+  .await
 }
 
 #[tauri::command]
-fn agent_runtime_respond_control_request(
+async fn agent_runtime_respond_control_request(
   app: tauri::AppHandle,
-  server: tauri::State<DesktopServer>,
+  server: tauri::State<'_, DesktopServer>,
   runtime_session_id: String,
   input: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -1854,38 +1876,40 @@ fn agent_runtime_respond_control_request(
     &app,
     &format!("agent runtime control response requested through Tauri IPC: {runtime_session_id}"),
   );
-  agent_runtime_method_post(
-    &server,
-    "respondControlRequest",
-    Some(&runtime_session_id),
+  agent_runtime_method_post_blocking(
+    server.inner().clone(),
+    "respondControlRequest".to_string(),
+    Some(runtime_session_id.clone()),
     format!(
       "/api/agent/runtime-sessions/{}/control-response",
       percent_encode_path_segment(&runtime_session_id)
     ),
     input,
   )
+  .await
 }
 
 #[tauri::command]
-fn agent_runtime_stop(
+async fn agent_runtime_stop(
   app: tauri::AppHandle,
-  server: tauri::State<DesktopServer>,
+  server: tauri::State<'_, DesktopServer>,
   runtime_session_id: String,
 ) -> Result<serde_json::Value, String> {
   append_desktop_event_log(
     &app,
     &format!("agent runtime stop requested through Tauri IPC: {runtime_session_id}"),
   );
-  agent_runtime_method_post(
-    &server,
-    "stop",
-    Some(&runtime_session_id),
+  agent_runtime_method_post_blocking(
+    server.inner().clone(),
+    "stop".to_string(),
+    Some(runtime_session_id.clone()),
     format!(
       "/api/agent/runtime-sessions/{}/stop",
       percent_encode_path_segment(&runtime_session_id)
     ),
     serde_json::json!({}),
   )
+  .await
 }
 
 #[tauri::command]

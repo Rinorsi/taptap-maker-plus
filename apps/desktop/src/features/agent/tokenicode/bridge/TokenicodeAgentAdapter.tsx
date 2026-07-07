@@ -8,6 +8,7 @@ import type {
 import type { ProjectSummary } from "../../../../api";
 import { useAgentWorkspace } from "../../hooks/useAgentWorkspace";
 import {
+  registerTokenicodeAgentDeleteHandler,
   registerTokenicodeAgentPermissionHandler,
   registerTokenicodeAgentStopHandler,
   registerTokenicodeAgentSubmitHandler,
@@ -85,7 +86,7 @@ export function TokenicodeAgentAdapter({
 
   useEffect(() => {
     if (!selectedSessionId) return;
-    if (selectedSessionId.startsWith(DRAFT_SESSION_PREFIX)) return;
+    if (isDraftSessionId(selectedSessionId)) return;
     if (agent.activeSession?.id === selectedSessionId) return;
     const exists = agent.sessions.some((session) => session.id === selectedSessionId);
     if (!exists) return;
@@ -101,10 +102,13 @@ export function TokenicodeAgentAdapter({
   }, [agent.activeSession?.id, selectedSessionId]);
 
   useEffect(() => {
-    const targetSessionId = agent.activeSession?.id ?? (isDraftSessionId(selectedSessionId) ? selectedSessionId : draftSessionId);
+    const targetSessionId = selectedSessionId ?? agent.activeSession?.id ?? draftSessionId;
     if (!targetSessionId) return;
 
     useChatStore.getState().ensureTab(targetSessionId);
+    if (isDraftSessionId(targetSessionId)) return;
+    if (agent.activeSession?.id !== targetSessionId) return;
+
     const existing = useChatStore.getState().getTab(targetSessionId);
     const runtimeBusy = agent.sending || Boolean(
       existing
@@ -153,7 +157,7 @@ export function TokenicodeAgentAdapter({
     useChatStore.getState().setSessionStatus(payload.tabId, "running");
     useChatStore.getState().setActivityStatus(payload.tabId, { phase: "thinking" });
     const spawned = await agentRuntimeSessionManager.spawn({
-      sessionId: payload.tabId.startsWith(DRAFT_SESSION_PREFIX) ? undefined : payload.tabId,
+      sessionId: isDraftSessionId(payload.tabId) ? undefined : payload.tabId,
       title: project?.name ? `${project.name} Agent 会话` : "新 Agent 会话",
       projectId: project?.id,
     });
@@ -181,13 +185,26 @@ export function TokenicodeAgentAdapter({
   }, [agent, page, project?.id, project?.name]);
 
   const handleStop = useCallback(async (tabId: string) => {
-    const runtimeSessionId = tabId.startsWith(DRAFT_SESSION_PREFIX) ? agent.activeSession?.id : tabId;
+    const runtimeSessionId = isDraftSessionId(tabId) ? agent.activeSession?.id : tabId;
     if (runtimeSessionId) {
       const result = await agentRuntimeSessionManager.stop(runtimeSessionId);
       agent.applySessionDetail(result.detail);
     }
     useChatStore.getState().setSessionStatus(tabId, "stopped");
     useChatStore.getState().setActivityStatus(tabId, { phase: "completed" });
+    return true;
+  }, [agent]);
+
+  const handleDelete = useCallback(async (sessionId: string) => {
+    if (isDraftSessionId(sessionId)) return false;
+    const exists = agent.sessions.some((session) => session.id === sessionId) || agent.activeSession?.id === sessionId;
+    if (!exists) return false;
+    await agent.archiveSession(sessionId);
+    useChatStore.getState().removeFromCache(sessionId);
+    useSessionStore.setState((state) => ({
+      sessions: state.sessions.filter((session) => session.id !== sessionId),
+      selectedSessionId: state.selectedSessionId === sessionId ? null : state.selectedSessionId,
+    }));
     return true;
   }, [agent]);
 
@@ -198,7 +215,7 @@ export function TokenicodeAgentAdapter({
       const preview = agent.actionPreviews.find((item) => item.id === previewId && item.status === "pending");
       if (!preview) return false;
     }
-    const runtimeSessionId = payload.tabId.startsWith(DRAFT_SESSION_PREFIX) ? agent.activeSession?.id : payload.tabId;
+    const runtimeSessionId = isDraftSessionId(payload.tabId) ? agent.activeSession?.id : payload.tabId;
     if (!runtimeSessionId) return false;
     const result = await agentRuntimeSessionManager.respondControlRequest({
       runtimeSessionId,
@@ -216,6 +233,7 @@ export function TokenicodeAgentAdapter({
   useEffect(() => registerTokenicodeAgentSubmitHandler(handleSubmit), [handleSubmit]);
   useEffect(() => registerTokenicodeAgentStopHandler(handleStop), [handleStop]);
   useEffect(() => registerTokenicodeAgentPermissionHandler(handlePermission), [handlePermission]);
+  useEffect(() => registerTokenicodeAgentDeleteHandler(handleDelete), [handleDelete]);
 
   return null;
 }
@@ -288,7 +306,7 @@ function resolveRuntimeEventSessionId(selectedSessionId: string | null, activeSe
 }
 
 function isDraftSessionId(value: string | null | undefined) {
-  return typeof value === "string" && value.startsWith(DRAFT_SESSION_PREFIX);
+  return typeof value === "string" && (value.startsWith(DRAFT_SESSION_PREFIX) || value.startsWith("draft_"));
 }
 
 function toAgentAttachment(file: FileAttachment): AgentMessageAttachmentInput {
@@ -303,7 +321,7 @@ function toAgentAttachment(file: FileAttachment): AgentMessageAttachmentInput {
 }
 
 function promoteDraftTabToRuntimeSession(draftTabId: string, runtimeSessionId: string) {
-  if (!draftTabId.startsWith(DRAFT_SESSION_PREFIX) || draftTabId === runtimeSessionId) return;
+  if (!isDraftSessionId(draftTabId) || draftTabId === runtimeSessionId) return;
   useChatStore.setState((state) => {
     const draftTab = state.tabs.get(draftTabId);
     if (!draftTab) return {};

@@ -2,7 +2,7 @@ import type { AgentMessageRecord } from "../types.js";
 import { getMissingOpenAiCompatibleFields, getOpenAiCompatibleConfig } from "./agentRuntimeSettings.js";
 import type { AgentProjectInstruction } from "./agentInstructionLoader.js";
 import type { AgentContextSnapshot } from "../types.js";
-import type { AgentFirstByteTestResult, AgentModelListResult, AgentRuntimeReply } from "./agentRuntimeTypes.js";
+import type { AgentFirstByteTestResult, AgentModelListResult, AgentRuntimeEventSink, AgentRuntimeReply } from "./agentRuntimeTypes.js";
 import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 import { buildAgentRuntimeMessages, buildAgentRuntimeSystemPrompt } from "./openaiCompatibleProvider.js";
 
@@ -182,6 +182,7 @@ export async function runAnthropicChat(input: {
   conversationSummaries: AgentMessageSegmentSummary[];
   instruction: AgentProjectInstruction;
   signal?: AbortSignal;
+  onEvent?: AgentRuntimeEventSink;
 }): Promise<AgentRuntimeReply> {
   const cfg = getOpenAiCompatibleConfig();
   const missing = getMissingOpenAiCompatibleFields();
@@ -195,6 +196,7 @@ export async function runAnthropicChat(input: {
       metadata: { runtime: "anthropic", ready: false, missing }
     };
   }
+  input.onEvent?.({ type: "status", state: "thinking", verb: "Thinking" });
   const response = await fetchWithTimeout(anthropicUrl(cfg.baseUrl, MESSAGES_SUFFIX), {
     method: "POST",
     headers: anthropicHeaders(cfg.apiKey),

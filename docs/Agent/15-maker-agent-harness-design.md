@@ -125,8 +125,9 @@ Dialogue Orchestrator
 ## 3. Harness 总体架构
 
 ```text
-apps/web assistant-ui
-  -> AgentChatSurface
+apps/desktop assistant-ui
+  -> AssistantUiChatSurface
+  -> Thread
   -> runtime event stream
   -> timeline / cards / diff / artifacts
 
@@ -554,16 +555,16 @@ apps/server/src/agent/harness/
 
 具体文件名以研发时现有目录和命名风格为准。
 
-### 7.2 Web
+### 7.2 Desktop UI
 
 | 模块 | 作用 |
 ---|---|
-| `apps/web/src/features/agent/assistant-ui/Thread.tsx` | 对话渲染 |
-| `apps/web/src/features/agent/components/AgentProcessTimeline.tsx` | 过程 timeline |
-| `apps/web/src/features/agent/components/AgentRichParts.tsx` | rich output |
-| `apps/web/src/features/agent/components/AgentChatUiComponents.tsx` | 通用聊天组件 |
-| `apps/web/src/features/agent/contracts.ts` | 前后端事件和消息类型 |
-| `apps/web/src/features/agent/api.ts` | Agent API client |
+| `apps/desktop/src/features/agent/assistant-ui/Thread.tsx` | 对话渲染 |
+| `apps/desktop/src/features/agent/components/AgentProcessTimeline.tsx` | 过程 timeline |
+| `apps/desktop/src/features/agent/components/AgentRichParts.tsx` | rich output |
+| `apps/desktop/src/features/agent/components/AgentChatUiComponents.tsx` | 通用聊天组件 |
+| `apps/desktop/src/features/agent/contracts.ts` | 前后端事件和消息类型 |
+| `apps/desktop/src/features/agent/api.ts` | Agent API client |
 
 需要补的 UI：
 
@@ -617,7 +618,7 @@ Harness P0 可以先复用这些表，不急着新建大量表。
 
 目标：
 
-- 定义 server -> web 的事件语义。
+- 定义 server -> desktop UI 的事件语义。
 - 不先做复杂执行，只让 UI 能稳定展示过程。
 
 验收：
@@ -839,10 +840,10 @@ apps/server/src/agent/actionExecutor.ts
 apps/server/src/agent/contextBuilder.ts
 apps/server/src/agent/contextCompressor.ts
 apps/server/src/routes/api.ts
-apps/web/src/features/agent/contracts.ts
-apps/web/src/features/agent/api.ts
-apps/web/src/features/agent/assistant-ui/Thread.tsx
-apps/web/src/features/agent/components/AgentProcessTimeline.tsx
+apps/desktop/src/features/agent/contracts.ts
+apps/desktop/src/features/agent/api.ts
+apps/desktop/src/features/agent/assistant-ui/Thread.tsx
+apps/desktop/src/features/agent/components/AgentProcessTimeline.tsx
 tools.json
 ```
 

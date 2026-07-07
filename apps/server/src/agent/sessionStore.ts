@@ -5,6 +5,7 @@ import {
   decideAgentActionPreview,
   getAgentSession,
   ensureAgentConversationSummaries,
+  getAgentMessage,
   listAgentConversationSummaries,
   listAgentActionPreviews,
   listAgentContextSnapshots,
@@ -13,6 +14,8 @@ import {
   listAgentMessages,
   listAgentSessions,
   saveAgentContextSnapshot,
+  truncateAgentMessagesFrom,
+  updateAgentMessage,
   updateAgentSession
 } from "./sessionRepository.js";
 import fs from "node:fs";
@@ -24,9 +27,12 @@ import { compressAgentContext } from "./contextCompressor.js";
 import { getAgentRuntimeStatus } from "./agentRuntimeStatus.js";
 import { runAgentRuntime } from "./agentRuntimeBridge.js";
 import { config } from "../lib/config.js";
-import type { AgentMessageAttachmentInput, AgentMessageAttachmentKind, AgentMessageAttachmentRecord, AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
+import { getProject } from "../lib/db.js";
+import type { AgentMessageAttachmentInput, AgentMessageAttachmentKind, AgentMessageAttachmentRecord, AgentMessageReferenceInput, AgentMessageRecord, AgentMode, AgentPageState } from "../types.js";
 import { createInitialHarnessTurn, type AgentEvidenceItem, type AgentHarnessAction, type AgentTimelineEvent } from "./harnessTypes.js";
 import { parseHarnessActions, stripHarnessActionBlock } from "./harnessActionParser.js";
+import type { AgentRuntimeEvent } from "./agentRuntimeTypes.js";
+import { emitAgentSessionEvent } from "./sessionEvents.js";
 
 
 function runtimeErrorRawMessage(error: unknown) {
@@ -84,6 +90,25 @@ function formatRuntimeCanceledMessage() {
   ].join("\n");
 }
 
+function buildHarnessVisibleContent(input: {
+  runtimeContent: string;
+  gateErrors: string[];
+  actionPreviewIds: string[];
+}) {
+  const baseContent = stripHarnessActionBlock(input.runtimeContent).trim();
+  if (input.gateErrors.length) {
+    return [
+      "我还不能生成动作预览。",
+      ...input.gateErrors
+    ].join("\n");
+  }
+  if (input.actionPreviewIds.length) {
+    const previewNotice = "已生成动作预览，尚未执行；请确认后执行。";
+    return baseContent ? [baseContent, "", previewNotice].join("\n") : previewNotice;
+  }
+  return baseContent || "Agent 没有返回可显示内容。";
+}
+
 function runtimeCanceledMetadata() {
   return {
     runtimeCanceled: true,
@@ -102,6 +127,7 @@ function toCompatPiStatus(connected: boolean) {
 
 const MAX_AGENT_ATTACHMENTS_PER_MESSAGE = 8;
 const MAX_AGENT_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+const MAX_AGENT_PATH_ATTACHMENT_BYTES = 64 * 1024 * 1024;
 const MAX_AGENT_ATTACHMENT_TEXT_PREVIEW_CHARS = 4000;
 
 function attachmentKind(mimeType: string, fileName: string): AgentMessageAttachmentKind {
@@ -128,6 +154,59 @@ function decodeAttachmentDataUrl(dataUrl: string) {
   return Buffer.from(decodeURIComponent(encoded), "utf8");
 }
 
+function normalizeResolvedPath(filePath: string) {
+  const resolved = path.resolve(filePath);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function isPathInsideRoot(filePath: string, rootPath: string) {
+  const normalizedPath = normalizeResolvedPath(filePath);
+  const normalizedRoot = normalizeResolvedPath(rootPath);
+  return normalizedPath === normalizedRoot || normalizedPath.startsWith(normalizedRoot + path.sep);
+}
+
+function existingAllowedAttachmentRoots(projectId?: string) {
+  const roots = [config.workspaceRoot, config.dataDir, config.makerProjectsRoot];
+  const project = projectId ? getProject(projectId) : undefined;
+  if (project?.rootPath) roots.push(project.rootPath);
+  return roots.flatMap((rootPath) => {
+    try {
+      return fs.existsSync(rootPath) ? [fs.realpathSync(rootPath)] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function readAttachmentPathBuffer(attachment: AgentMessageAttachmentInput, projectId?: string) {
+  const sourcePath = attachment.path?.trim();
+  if (!sourcePath) throw new Error(`附件 ${attachment.fileName} 缺少文件路径。`);
+  if (!path.isAbsolute(sourcePath)) throw new Error(`附件 ${attachment.fileName} 必须使用绝对路径。`);
+  const resolvedPath = path.resolve(sourcePath);
+  let realPath: string;
+  let stat: fs.Stats;
+  try {
+    realPath = fs.realpathSync(resolvedPath);
+    stat = fs.statSync(realPath);
+  } catch {
+    throw new Error(`附件 ${attachment.fileName} 路径不存在。`);
+  }
+  if (!stat.isFile()) throw new Error(`附件 ${attachment.fileName} 不是文件。`);
+  const allowedRoots = existingAllowedAttachmentRoots(projectId);
+  if (!allowedRoots.some((rootPath) => isPathInsideRoot(realPath, rootPath))) {
+    throw new Error(`附件 ${attachment.fileName} 不在允许的项目或工作区目录内。`);
+  }
+  if (stat.size > MAX_AGENT_PATH_ATTACHMENT_BYTES) {
+    throw new Error(`附件 ${attachment.fileName} 超过 ${Math.floor(MAX_AGENT_PATH_ATTACHMENT_BYTES / 1024 / 1024)} MB 限制。`);
+  }
+  return fs.readFileSync(realPath);
+}
+
+function readAttachmentInputBuffer(attachment: AgentMessageAttachmentInput, projectId?: string) {
+  if (attachment.dataUrl) return decodeAttachmentDataUrl(attachment.dataUrl);
+  return readAttachmentPathBuffer(attachment, projectId);
+}
+
 function buildAttachmentTextPreview(kind: AgentMessageAttachmentKind, buffer: Buffer) {
   if (kind !== "text") return {};
   const text = buffer.toString("utf8").replace(/\u0000/g, "").trim();
@@ -138,7 +217,7 @@ function buildAttachmentTextPreview(kind: AgentMessageAttachmentKind, buffer: Bu
   };
 }
 
-function saveAgentMessageAttachments(sessionId: string, attachments?: AgentMessageAttachmentInput[]): AgentMessageAttachmentRecord[] {
+function saveAgentMessageAttachments(sessionId: string, attachments?: AgentMessageAttachmentInput[], projectId?: string): AgentMessageAttachmentRecord[] {
   if (!attachments?.length) return [];
   if (attachments.length > MAX_AGENT_ATTACHMENTS_PER_MESSAGE) {
     throw new Error(`单条消息最多支持 ${MAX_AGENT_ATTACHMENTS_PER_MESSAGE} 个附件。`);
@@ -149,12 +228,13 @@ function saveAgentMessageAttachments(sessionId: string, attachments?: AgentMessa
   return attachments.map((attachment) => {
     const fileName = sanitizeAttachmentFileName(attachment.fileName);
     const mimeType = attachment.mimeType.trim() || "application/octet-stream";
-    const buffer = decodeAttachmentDataUrl(attachment.dataUrl);
-    if (buffer.byteLength > MAX_AGENT_ATTACHMENT_BYTES) {
-      throw new Error(`附件 ${fileName} 超过 ${Math.floor(MAX_AGENT_ATTACHMENT_BYTES / 1024 / 1024)} MB 限制。`);
+    const buffer = readAttachmentInputBuffer(attachment, projectId);
+    const maxBytes = attachment.path ? MAX_AGENT_PATH_ATTACHMENT_BYTES : MAX_AGENT_ATTACHMENT_BYTES;
+    if (buffer.byteLength > maxBytes) {
+      throw new Error(`附件 ${fileName} 超过 ${Math.floor(maxBytes / 1024 / 1024)} MB 限制。`);
     }
-    if (attachment.sizeBytes > MAX_AGENT_ATTACHMENT_BYTES) {
-      throw new Error(`附件 ${fileName} 超过 ${Math.floor(MAX_AGENT_ATTACHMENT_BYTES / 1024 / 1024)} MB 限制。`);
+    if (attachment.sizeBytes > maxBytes) {
+      throw new Error(`附件 ${fileName} 超过 ${Math.floor(maxBytes / 1024 / 1024)} MB 限制。`);
     }
     const id = randomUUID();
     const diskName = `${id}-${fileName}`;
@@ -172,6 +252,85 @@ function saveAgentMessageAttachments(sessionId: string, attachments?: AgentMessa
       createdAt: now
     };
   });
+}
+
+function readAttachmentRecords(metadata: Record<string, unknown>): AgentMessageAttachmentRecord[] {
+  const raw = metadata.attachments;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const record = item as Record<string, unknown>;
+    if (typeof record.id !== "string" || typeof record.fileName !== "string" || typeof record.url !== "string") return [];
+    return [{
+      id: record.id,
+      fileName: record.fileName,
+      mimeType: typeof record.mimeType === "string" ? record.mimeType : "application/octet-stream",
+      sizeBytes: typeof record.sizeBytes === "number" ? record.sizeBytes : 0,
+      kind: record.kind === "image" || record.kind === "text" || record.kind === "file" ? record.kind : "file",
+      url: record.url,
+      textPreview: typeof record.textPreview === "string" ? record.textPreview : undefined,
+      textTruncated: record.textTruncated === true,
+      createdAt: typeof record.createdAt === "string" ? record.createdAt : ""
+    }];
+  });
+}
+
+function cloneAgentMessageAttachments(sessionId: string, sourceMessageId?: string): AgentMessageAttachmentRecord[] {
+  if (!sourceMessageId) return [];
+  const sourceMessage = getAgentMessage(sessionId, sourceMessageId);
+  if (!sourceMessage) throw new Error("找不到要重发附件的原消息。");
+  const sourceAttachments = readAttachmentRecords(sourceMessage.metadata);
+  if (!sourceAttachments.length) return [];
+  const now = new Date().toISOString();
+  const sessionDir = path.join(config.dataDir, "agent-attachments", sessionId);
+  const resolvedSessionDir = path.resolve(sessionDir);
+  fs.mkdirSync(sessionDir, { recursive: true });
+  return sourceAttachments.map((attachment) => {
+    const marker = "/attachments/";
+    const markerIndex = attachment.url.lastIndexOf(marker);
+    if (markerIndex < 0) throw new Error(`附件 ${attachment.fileName} 缺少可复用文件引用。`);
+    const sourceDiskName = path.basename(decodeURIComponent(attachment.url.slice(markerIndex + marker.length)));
+    const sourcePath = path.resolve(path.join(sessionDir, sourceDiskName));
+    if (!sourcePath.startsWith(resolvedSessionDir + path.sep) || !fs.existsSync(sourcePath)) {
+      throw new Error(`附件 ${attachment.fileName} 原文件不存在，无法重发。`);
+    }
+    const id = randomUUID();
+    const fileName = sanitizeAttachmentFileName(attachment.fileName);
+    const diskName = `${id}-${fileName}`;
+    const targetPath = path.join(sessionDir, diskName);
+    fs.copyFileSync(sourcePath, targetPath);
+    const sizeBytes = fs.statSync(targetPath).size;
+    return {
+      id,
+      fileName,
+      mimeType: attachment.mimeType,
+      sizeBytes,
+      kind: attachment.kind,
+      url: `/api/agent/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(diskName)}`,
+      textPreview: attachment.textPreview,
+      textTruncated: attachment.textTruncated,
+      createdAt: now
+    };
+  });
+}
+
+function buildContinueSourceContext(sessionId: string, sourceMessageId: string) {
+  const sourceMessage = getAgentMessage(sessionId, sourceMessageId);
+  if (!sourceMessage) {
+    throw new Error(`继续生成来源消息不存在：${sourceMessageId}`);
+  }
+  if (sourceMessage.role !== "assistant") {
+    throw new Error(`继续生成来源必须是 assistant 消息：${sourceMessageId}`);
+  }
+  const sourceContent = sourceMessage.content.trim();
+  const maxLength = 6000;
+  return {
+    continueSourceMessageId: sourceMessage.id,
+    continueSourceCreatedAt: sourceMessage.createdAt,
+    continueSourceContent: sourceContent.slice(0, maxLength),
+    continueSourceContentTruncated: sourceContent.length > maxLength,
+    continueSourceRuntimeCanceled: sourceMessage.metadata.runtimeCanceled === true || sourceMessage.metadata.runtimeStatus === "canceled"
+  };
 }
 
 export async function getAgentControlSurface() {
@@ -331,7 +490,7 @@ export async function executeAgentSessionAction(input: {
   addAgentMessage({
     sessionId: input.sessionId,
     role: "assistant",
-    content: appendEvidenceReport(`动作已执行：${result.preview.title}\n\n${result.outputText}`, evidenceBundle),
+    content: `动作已执行：${result.preview.title}\n\n${result.outputText}`.trim(),
     metadata: {
       actionPreviewId: result.preview.id,
       actionKind: result.preview.actionKind,
@@ -356,7 +515,7 @@ function buildActionExecutionTimeline(preview: { id: string; actionKind: string;
     type: "final_report",
     id: `${preview.id}:final_report`,
     status: "success",
-    title: "证据报告",
+    title: "完成检查",
     summary: preview.actionKind === "maker_build" ? "动作已执行，构建日志已进入证据包" : "动作已执行，未验证项已标记",
     detail: outputText.slice(0, 4000)
   };
@@ -401,11 +560,26 @@ export async function appendUserAgentMessage(input: {
   projectId?: string;
   page?: AgentPageState;
   attachments?: AgentMessageAttachmentInput[];
+  attachmentSourceMessageId?: string;
+  continueSourceMessageId?: string;
+  replaceFromMessageId?: string;
+  references?: AgentMessageReferenceInput[];
   contextInput?: BuildAgentContextInput;
   signal?: AbortSignal;
 }): Promise<{ userMessage: AgentMessageRecord; assistantMessage: AgentMessageRecord; contextSnapshotId: string } | undefined> {
   const session = getAgentSession(input.sessionId);
   if (!session) return undefined;
+  if (input.replaceFromMessageId) {
+    const sourceMessage = getAgentMessage(session.id, input.replaceFromMessageId);
+    if (!sourceMessage || sourceMessage.role !== "user") {
+      throw new Error("找不到要重发的用户消息。");
+    }
+  }
+  const clonedAttachments = cloneAgentMessageAttachments(session.id, input.attachmentSourceMessageId);
+  if (input.replaceFromMessageId) {
+    const removedMessageIds = truncateAgentMessagesFrom(session.id, input.replaceFromMessageId);
+    removedMessageIds.forEach((messageId) => emitAgentSessionEvent({ type: "message_remove", sessionId: session.id, messageId }));
+  }
 
   const snapshot = buildAgentContext({
     projectId: input.contextInput?.projectId ?? input.projectId ?? session.projectId,
@@ -416,7 +590,17 @@ export async function appendUserAgentMessage(input: {
     projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
     snapshot
   });
-  const attachments = saveAgentMessageAttachments(session.id, input.attachments);
+  if (clonedAttachments.length + (input.attachments?.length ?? 0) > MAX_AGENT_ATTACHMENTS_PER_MESSAGE) {
+    throw new Error(`单条消息最多支持 ${MAX_AGENT_ATTACHMENTS_PER_MESSAGE} 个附件。`);
+  }
+  const attachments = [
+    ...clonedAttachments,
+    ...saveAgentMessageAttachments(session.id, input.attachments, input.projectId ?? session.projectId)
+  ];
+  const references = input.references ?? [];
+  const continueContext = input.continueSourceMessageId
+    ? buildContinueSourceContext(session.id, input.continueSourceMessageId)
+    : undefined;
   const harnessTurn = createInitialHarnessTurn({
     sessionId: session.id,
     context: snapshot,
@@ -431,11 +615,144 @@ export async function appendUserAgentMessage(input: {
       mode: session.mode,
       projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
       counts: snapshot.counts,
-      attachments
+      attachments,
+      references,
+      ...(continueContext ?? {})
     }
   });
-  const runtimeMessages = listAgentMessages(session.id);
+  emitAgentSessionEvent({ type: "message_upsert", sessionId: session.id, message: userMessage });
+  const assistantPendingMessage = addAgentMessage({
+    sessionId: session.id,
+    role: "assistant",
+    content: "",
+    contextSnapshotId: contextRecord.id,
+    metadata: {
+      runtimeStatus: "running",
+      runtimeStage: "Agent 正在思考",
+      projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
+      timelineEvents: harnessTurn.timelineEvents,
+      evidenceBundle: harnessTurn.evidenceBundle,
+      requiresApprovalBeforeExecution: session.mode !== "execute"
+    }
+  });
+  emitAgentSessionEvent({ type: "message_upsert", sessionId: session.id, message: assistantPendingMessage });
+  const runtimeMessages = listAgentMessages(session.id).filter((message) => message.id !== assistantPendingMessage.id);
   const conversationSummaries = ensureAgentConversationSummaries(session.id);
+  let streamedContent = "";
+  let streamedThinking = "";
+  let runtimeToolEvents: AgentRuntimeEvent[] = [];
+  const updatePendingAssistant = (input: { content?: string; metadata?: Record<string, unknown> }) => {
+    const updated = updateAgentMessage({
+      sessionId: session.id,
+      messageId: assistantPendingMessage.id,
+      content: input.content,
+      metadata: {
+        ...assistantPendingMessage.metadata,
+        ...input.metadata
+      }
+    });
+    if (updated) emitAgentSessionEvent({ type: "message_upsert", sessionId: session.id, message: updated });
+    return updated;
+  };
+  const onRuntimeEvent = async (event: AgentRuntimeEvent) => {
+    const now = new Date().toISOString();
+    const appendRuntimeToolEvent = (toolEvent: AgentRuntimeEvent) => {
+      runtimeToolEvents = [...runtimeToolEvents, toolEvent];
+      return runtimeToolEvents;
+    };
+    if (event.type === "status") {
+      updatePendingAssistant({
+        content: streamedContent,
+        metadata: {
+          runtimeStatus: event.state === "idle" ? "success" : "running",
+          runtimeStage: event.verb || (event.state === "streaming" ? "Agent 正在输出" : "Agent 正在思考"),
+          runtimeUpdatedAt: now,
+          thinkingText: streamedThinking
+        }
+      });
+      emitAgentSessionEvent({ type: "status", sessionId: session.id, state: event.state, verb: event.verb });
+      return;
+    }
+    if (event.type === "content_delta" && event.text) {
+      streamedContent += event.text;
+      updatePendingAssistant({
+        content: streamedContent,
+        metadata: {
+          runtimeStatus: "running",
+          runtimeStage: "Agent 正在输出",
+          runtimeUpdatedAt: now,
+          thinkingText: streamedThinking
+        }
+      });
+      emitAgentSessionEvent({ type: "status", sessionId: session.id, state: "streaming" });
+      return;
+    }
+    if (event.type === "thinking") {
+      streamedThinking += event.text;
+      updatePendingAssistant({
+        content: streamedContent,
+        metadata: {
+          runtimeStatus: "running",
+          runtimeStage: "Agent 正在思考",
+          runtimeUpdatedAt: now,
+          thinkingText: streamedThinking
+        }
+      });
+      return;
+    }
+    if (event.type === "tool_use_complete") {
+      updatePendingAssistant({
+        content: streamedContent,
+        metadata: {
+          runtimeStatus: "running",
+          runtimeStage: `${event.toolName} 正在执行`,
+          runtimeUpdatedAt: now,
+          thinkingText: streamedThinking,
+          runtimeToolEvents: appendRuntimeToolEvent(event)
+        }
+      });
+      emitAgentSessionEvent({ type: "status", sessionId: session.id, state: "tool_executing", verb: event.toolName });
+      return;
+    }
+    if (event.type === "tool_result") {
+      updatePendingAssistant({
+        content: streamedContent,
+        metadata: {
+          runtimeStatus: "running",
+          runtimeStage: "工具执行完成",
+          runtimeUpdatedAt: now,
+          thinkingText: streamedThinking,
+          runtimeToolEvents: appendRuntimeToolEvent(event)
+        }
+      });
+      return;
+    }
+    if (event.type === "permission_request") {
+      updatePendingAssistant({
+        content: streamedContent,
+        metadata: {
+          runtimeStatus: "running",
+          runtimeStage: "等待用户确认",
+          runtimeUpdatedAt: now,
+          thinkingText: streamedThinking,
+          pendingPermission: event
+        }
+      });
+      emitAgentSessionEvent({ type: "status", sessionId: session.id, state: "permission_pending", verb: event.toolName });
+      return;
+    }
+    if (event.type === "metadata") {
+      updatePendingAssistant({
+        content: streamedContent,
+        metadata: {
+          ...event.metadata,
+          runtimeStatus: "running",
+          runtimeUpdatedAt: now,
+          thinkingText: streamedThinking
+        }
+      });
+    }
+  };
   try {
     const runtimeReply = await runAgentRuntime({
       sessionId: session.id,
@@ -443,7 +760,8 @@ export async function appendUserAgentMessage(input: {
       messages: runtimeMessages,
       conversationSummaries,
       projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
-      signal: input.signal
+      signal: input.signal,
+      onEvent: onRuntimeEvent
     });
     const actionRequests = parseHarnessActions(runtimeReply.content);
     const actionPreviewIds: string[] = [];
@@ -524,7 +842,7 @@ export async function appendUserAgentMessage(input: {
       type: "final_report",
       id: "final-report",
       status: gateErrors.length ? "failed" : actionPreviewIds.length ? "paused" : "success",
-      title: "本轮证据报告",
+      title: "完成检查",
       summary: gateErrors.length
         ? "需要补充项目、文件、日志或截图证据"
         : actionPreviewIds.length
@@ -541,19 +859,17 @@ export async function appendUserAgentMessage(input: {
         ...actionPreviewIds.map((id) => `动作预览 ${id} 尚未执行`)
       ]
     };
-    const displayContent = stripHarnessActionBlock(runtimeReply.content).trim()
-      || (gateErrors.length
-        ? "我还不能生成动作预览。请先补充缺失的项目、文件、日志或截图证据。"
-        : actionPreviewIds.length
-          ? "我已根据本轮证据生成动作预览，请确认后执行。"
-          : "Agent 没有返回可显示内容。");
-    const assistantMessage = addAgentMessage({
-      sessionId: session.id,
-      role: "assistant",
-      content: appendEvidenceReport(displayContent, evidenceBundle),
-      contextSnapshotId: contextRecord.id,
+    const displayContent = buildHarnessVisibleContent({
+      runtimeContent: runtimeReply.content,
+      gateErrors,
+      actionPreviewIds
+    });
+    const assistantMessage = updatePendingAssistant({
+      content: displayContent,
       metadata: {
         ...runtimeReply.metadata,
+        runtimeStatus: "success",
+        runtimeStage: "Agent 已完成",
         timelineEvents,
         evidenceBundle,
         actionPreviewIds,
@@ -561,19 +877,16 @@ export async function appendUserAgentMessage(input: {
         conversationSummaryCount: listAgentConversationSummaries(session.id).length,
         requiresApprovalBeforeExecution: session.mode !== "execute"
       }
-    });
+    }) ?? assistantPendingMessage;
     return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
   } catch (error) {
     const canceled = isAgentRuntimeAbort(error);
-    const assistantMessage = addAgentMessage({
-      sessionId: session.id,
-      role: "assistant",
+    const assistantMessage = updatePendingAssistant({
       content: canceled ? formatRuntimeCanceledMessage() : formatRuntimeFailureMessage(error),
-      contextSnapshotId: contextRecord.id,
       metadata: {
         ...(canceled ? runtimeCanceledMetadata() : runtimeFailureMetadata(error)),
         timelineEvents: [
-          ...harnessTurn.timelineEvents,
+          ...settleRunningTimelineEvents(harnessTurn.timelineEvents, "failed"),
           {
             type: "error",
             status: "failed",
@@ -585,7 +898,7 @@ export async function appendUserAgentMessage(input: {
         conversationSummaryCount: listAgentConversationSummaries(session.id).length,
         requiresApprovalBeforeExecution: session.mode !== "execute"
       }
-    });
+    }) ?? assistantPendingMessage;
     return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
   }
 }
@@ -607,16 +920,9 @@ function validateHarnessActionEvidence(action: AgentHarnessAction, projectId?: s
   return undefined;
 }
 
-function appendEvidenceReport(content: string, bundle: { items: AgentEvidenceItem[]; unverified: string[] }) {
-  const lines = [
-    "",
-    "---",
-    "证据报告",
-    ...bundle.items.slice(-8).map((item) => `- ${item.verified ? "已验证" : "未执行"} · ${item.kind} · ${item.summary}${item.rawRef ? ` · ${item.rawRef}` : ""}`),
-    ...(bundle.unverified.length ? ["未验证项", ...bundle.unverified.slice(-6).map((item) => `- ${item}`)] : [])
-  ];
-  return `${content.trim()}\n${lines.join("\n")}`.trim();
+function settleRunningTimelineEvents(events: AgentTimelineEvent[], status: "success" | "failed"): AgentTimelineEvent[] {
+  return events.map((event) => {
+    if (event.status !== "running") return event;
+    return { ...event, status };
+  });
 }
-
-
-

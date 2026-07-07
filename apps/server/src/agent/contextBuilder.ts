@@ -14,6 +14,7 @@ import {
 import { runtimeManager } from "../services/mcpRuntime.js";
 import { getProjectBuildLogs } from "../services/projectLogs.js";
 import type { AgentContextSnapshot, AgentPageState, ProjectSummary } from "../types.js";
+import { listAgentKnowledgeReferences } from "./knowledgeIndex.js";
 
 const TOOL_LIMIT = 80;
 const TASK_LIMIT = 40;
@@ -74,6 +75,7 @@ export function buildAgentContext(input: BuildAgentContextInput = {}): AgentCont
   const workflowRuns = project ? listWorkflowRuns(project.id, WORKFLOW_RUN_LIMIT) : [];
   const credits = listCreditRecords(project?.id, CREDIT_LIMIT);
   const buildLogs = project ? compactBuildLogs(project) : undefined;
+  const knowledgeReferences = listAgentKnowledgeReferences();
 
   return {
     generatedAt: new Date().toISOString(),
@@ -82,6 +84,7 @@ export function buildAgentContext(input: BuildAgentContextInput = {}): AgentCont
     project: projectWithRuntime,
     projects,
     runtime: project ? runtimeManager.getSummary(project.id) : undefined,
+    knowledgeReferences,
     tools,
     toolsListSnapshot: toolsListSnapshot
       ? { projectId: toolsListSnapshot.projectId, updatedAt: toolsListSnapshot.updatedAt }

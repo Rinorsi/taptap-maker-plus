@@ -1,0 +1,618 @@
+- generic [active] [ref=f3e1]:
+  - generic [ref=f3e2]:
+    - generic [ref=f3e435]:
+      - banner [ref=f3e444]:
+        - generic [ref=f3e445]:
+          - img "TapTap Maker Plus" [ref=f3e853]
+          - generic [ref=f3e464]:
+            - button "切换到资源生成" [ref=f3e854]:
+              - img [ref=f3e855]
+              - text: 生成
+            - generic [ref=f3e865]:
+              - img [ref=f3e866]
+              - generic [ref=f3e868]: 开发
+        - generic [ref=f3e482]:
+          - button "启动 MCP" [ref=f3e869]:
+            - img [ref=f3e870]
+            - text: 启动 MCP
+          - button "未启动" [ref=f3e872] [cursor=pointer]:
+            - generic [ref=f3e874]: 未启动
+        - generic [ref=f3e488]:
+          - button "切换主题" [ref=f3e875]:
+            - img [ref=f3e876]
+          - button "设置" [ref=f3e883]:
+            - img [ref=f3e884]
+          - generic [ref=f3e887]:
+            - button "最小化" [ref=f3e888]:
+              - img [ref=f3e889]
+            - button "最大化" [ref=f3e890]:
+              - img [ref=f3e891]
+            - button "关闭" [ref=f3e893]:
+              - img [ref=f3e894]
+      - main [ref=f3e613]:
+        - generic [ref=f3e899]:
+          - generic [ref=f3e903]:
+            - generic [ref=f3e904]:
+              - generic:
+                - img "TOKENICODE"
+              - button "收起侧栏" [ref=f3e905]:
+                - img [ref=f3e906]
+            - button "新任务" [ref=f3e910]:
+              - img [ref=f3e911]
+              - text: 新任务
+            - generic [ref=f3e913]:
+              - img
+              - textbox "搜索任务..." [ref=f3e914]
+            - generic [ref=f3e916]:
+              - img [ref=f3e917]
+              - generic [ref=f3e919]:
+                - generic [ref=f3e920]: BlockyCars
+                - generic [ref=f3e921]: G:\TapTap_Maker\BlockyCars
+            - generic [ref=f3e923]:
+              - button "P0 API loop 11分钟前" [ref=f3e924]:
+                - generic [ref=f3e926]:
+                  - img [ref=f3e927]
+                  - generic [ref=f3e929]: P0 API loop
+                  - generic [ref=f3e930]: 11分钟前
+                  - button "归档任务" [ref=f3e931]:
+                    - img [ref=f3e932]
+              - button "P0 API loop 11小时前" [ref=f3e936]:
+                - generic [ref=f3e937]:
+                  - img [ref=f3e938]
+                  - generic [ref=f3e940]: P0 API loop
+                  - generic [ref=f3e941]: 11小时前
+                  - button "归档任务" [ref=f3e942]:
+                    - img [ref=f3e943]
+              - button "P0 API loop 11小时前" [ref=f3e947]:
+                - generic [ref=f3e948]:
+                  - img [ref=f3e949]
+                  - generic [ref=f3e951]: P0 API loop
+                  - generic [ref=f3e952]: 11小时前
+                  - button "归档任务" [ref=f3e953]:
+                    - img [ref=f3e954]
+              - button "P0 API loop 12小时前" [ref=f3e958]:
+                - generic [ref=f3e959]:
+                  - img [ref=f3e960]
+                  - generic [ref=f3e962]: P0 API loop
+                  - generic [ref=f3e963]: 12小时前
+                  - button "归档任务" [ref=f3e964]:
+                    - img [ref=f3e965]
+              - button "P0 API loop 12小时前" [ref=f3e969]:
+                - generic [ref=f3e970]:
+                  - img [ref=f3e971]
+                  - generic [ref=f3e973]: P0 API loop
+                  - generic [ref=f3e974]: 12小时前
+                  - button "归档任务" [ref=f3e975]:
+                    - img [ref=f3e976]
+              - button "P0 API loop 13小时前" [ref=f3e980]:
+                - generic [ref=f3e981]:
+                  - img [ref=f3e982]
+                  - generic [ref=f3e984]: P0 API loop
+                  - generic [ref=f3e985]: 13小时前
+                  - button "归档任务" [ref=f3e986]:
+                    - img [ref=f3e987]
+              - button "P0 API loop 13小时前" [ref=f3e991]:
+                - generic [ref=f3e992]:
+                  - img [ref=f3e993]
+                  - generic [ref=f3e995]: P0 API loop
+                  - generic [ref=f3e996]: 13小时前
+                  - button "归档任务" [ref=f3e997]:
+                    - img [ref=f3e998]
+              - button "P0 API loop 14小时前" [ref=f3e1002]:
+                - generic [ref=f3e1003]:
+                  - img [ref=f3e1004]
+                  - generic [ref=f3e1006]: P0 API loop
+                  - generic [ref=f3e1007]: 14小时前
+                  - button "归档任务" [ref=f3e1008]:
+                    - img [ref=f3e1009]
+              - button "P0 API loop 14小时前" [ref=f3e1013]:
+                - generic [ref=f3e1014]:
+                  - img [ref=f3e1015]
+                  - generic [ref=f3e1017]: P0 API loop
+                  - generic [ref=f3e1018]: 14小时前
+                  - button "归档任务" [ref=f3e1019]:
+                    - img [ref=f3e1020]
+              - button "P0 API loop 15小时前" [ref=f3e1024]:
+                - generic [ref=f3e1025]:
+                  - img [ref=f3e1026]
+                  - generic [ref=f3e1028]: P0 API loop
+                  - generic [ref=f3e1029]: 15小时前
+                  - button "归档任务" [ref=f3e1030]:
+                    - img [ref=f3e1031]
+              - button "P0 API loop 15小时前" [ref=f3e1035]:
+                - generic [ref=f3e1036]:
+                  - img [ref=f3e1037]
+                  - generic [ref=f3e1039]: P0 API loop
+                  - generic [ref=f3e1040]: 15小时前
+                  - button "归档任务" [ref=f3e1041]:
+                    - img [ref=f3e1042]
+              - button "P0 API loop 16小时前" [ref=f3e1046]:
+                - generic [ref=f3e1047]:
+                  - img [ref=f3e1048]
+                  - generic [ref=f3e1050]: P0 API loop
+                  - generic [ref=f3e1051]: 16小时前
+                  - button "归档任务" [ref=f3e1052]:
+                    - img [ref=f3e1053]
+              - button "P0 API loop 18小时前" [ref=f3e1057]:
+                - generic [ref=f3e1058]:
+                  - img [ref=f3e1059]
+                  - generic [ref=f3e1061]: P0 API loop
+                  - generic [ref=f3e1062]: 18小时前
+                  - button "归档任务" [ref=f3e1063]:
+                    - img [ref=f3e1064]
+              - button "P0 API loop 18小时前" [ref=f3e1068]:
+                - generic [ref=f3e1069]:
+                  - img [ref=f3e1070]
+                  - generic [ref=f3e1072]: P0 API loop
+                  - generic [ref=f3e1073]: 18小时前
+                  - button "归档任务" [ref=f3e1074]:
+                    - img [ref=f3e1075]
+              - button "P0 API loop 19小时前" [ref=f3e1079]:
+                - generic [ref=f3e1080]:
+                  - img [ref=f3e1081]
+                  - generic [ref=f3e1083]: P0 API loop
+                  - generic [ref=f3e1084]: 19小时前
+                  - button "归档任务" [ref=f3e1085]:
+                    - img [ref=f3e1086]
+              - button "P0 API loop 19小时前" [ref=f3e1090]:
+                - generic [ref=f3e1091]:
+                  - img [ref=f3e1092]
+                  - generic [ref=f3e1094]: P0 API loop
+                  - generic [ref=f3e1095]: 19小时前
+                  - button "归档任务" [ref=f3e1096]:
+                    - img [ref=f3e1097]
+              - button "P0 API loop 19小时前" [ref=f3e1101]:
+                - generic [ref=f3e1102]:
+                  - img [ref=f3e1103]
+                  - generic [ref=f3e1105]: P0 API loop
+                  - generic [ref=f3e1106]: 19小时前
+                  - button "归档任务" [ref=f3e1107]:
+                    - img [ref=f3e1108]
+              - button "P0 API loop 19小时前" [ref=f3e1112]:
+                - generic [ref=f3e1113]:
+                  - img [ref=f3e1114]
+                  - generic [ref=f3e1116]: P0 API loop
+                  - generic [ref=f3e1117]: 19小时前
+                  - button "归档任务" [ref=f3e1118]:
+                    - img [ref=f3e1119]
+              - button "P0 API loop 19小时前" [ref=f3e1123]:
+                - generic [ref=f3e1124]:
+                  - img [ref=f3e1125]
+                  - generic [ref=f3e1127]: P0 API loop
+                  - generic [ref=f3e1128]: 19小时前
+                  - button "归档任务" [ref=f3e1129]:
+                    - img [ref=f3e1130]
+              - button "P0 API loop 20小时前" [ref=f3e1134]:
+                - generic [ref=f3e1135]:
+                  - img [ref=f3e1136]
+                  - generic [ref=f3e1138]: P0 API loop
+                  - generic [ref=f3e1139]: 20小时前
+                  - button "归档任务" [ref=f3e1140]:
+                    - img [ref=f3e1141]
+              - button "P0 API loop 20小时前" [ref=f3e1145]:
+                - generic [ref=f3e1146]:
+                  - img [ref=f3e1147]
+                  - generic [ref=f3e1149]: P0 API loop
+                  - generic [ref=f3e1150]: 20小时前
+                  - button "归档任务" [ref=f3e1151]:
+                    - img [ref=f3e1152]
+              - button "P0 API loop 20小时前" [ref=f3e1156]:
+                - generic [ref=f3e1157]:
+                  - img [ref=f3e1158]
+                  - generic [ref=f3e1160]: P0 API loop
+                  - generic [ref=f3e1161]: 20小时前
+                  - button "归档任务" [ref=f3e1162]:
+                    - img [ref=f3e1163]
+              - button "P0 API loop 20小时前" [ref=f3e1167]:
+                - generic [ref=f3e1168]:
+                  - img [ref=f3e1169]
+                  - generic [ref=f3e1171]: P0 API loop
+                  - generic [ref=f3e1172]: 20小时前
+                  - button "归档任务" [ref=f3e1173]:
+                    - img [ref=f3e1174]
+              - button "P0 API loop 20小时前" [ref=f3e1178]:
+                - generic [ref=f3e1179]:
+                  - img [ref=f3e1180]
+                  - generic [ref=f3e1182]: P0 API loop
+                  - generic [ref=f3e1183]: 20小时前
+                  - button "归档任务" [ref=f3e1184]:
+                    - img [ref=f3e1185]
+              - button "P0 API loop 21小时前" [ref=f3e1189]:
+                - generic [ref=f3e1190]:
+                  - img [ref=f3e1191]
+                  - generic [ref=f3e1193]: P0 API loop
+                  - generic [ref=f3e1194]: 21小时前
+                  - button "归档任务" [ref=f3e1195]:
+                    - img [ref=f3e1196]
+              - button "P0 API loop 21小时前" [ref=f3e1200]:
+                - generic [ref=f3e1201]:
+                  - img [ref=f3e1202]
+                  - generic [ref=f3e1204]: P0 API loop
+                  - generic [ref=f3e1205]: 21小时前
+                  - button "归档任务" [ref=f3e1206]:
+                    - img [ref=f3e1207]
+              - button "P0 API loop 21小时前" [ref=f3e1211]:
+                - generic [ref=f3e1212]:
+                  - img [ref=f3e1213]
+                  - generic [ref=f3e1215]: P0 API loop
+                  - generic [ref=f3e1216]: 21小时前
+                  - button "归档任务" [ref=f3e1217]:
+                    - img [ref=f3e1218]
+              - button "P0 API loop 21小时前" [ref=f3e1222]:
+                - generic [ref=f3e1223]:
+                  - img [ref=f3e1224]
+                  - generic [ref=f3e1226]: P0 API loop
+                  - generic [ref=f3e1227]: 21小时前
+                  - button "归档任务" [ref=f3e1228]:
+                    - img [ref=f3e1229]
+              - button "P0 API loop 21小时前" [ref=f3e1233]:
+                - generic [ref=f3e1234]:
+                  - img [ref=f3e1235]
+                  - generic [ref=f3e1237]: P0 API loop
+                  - generic [ref=f3e1238]: 21小时前
+                  - button "归档任务" [ref=f3e1239]:
+                    - img [ref=f3e1240]
+              - button "P0 API loop 21小时前" [ref=f3e1244]:
+                - generic [ref=f3e1245]:
+                  - img [ref=f3e1246]
+                  - generic [ref=f3e1248]: P0 API loop
+                  - generic [ref=f3e1249]: 21小时前
+                  - button "归档任务" [ref=f3e1250]:
+                    - img [ref=f3e1251]
+              - button "P0 API loop 22小时前" [ref=f3e1255]:
+                - generic [ref=f3e1256]:
+                  - img [ref=f3e1257]
+                  - generic [ref=f3e1259]: P0 API loop
+                  - generic [ref=f3e1260]: 22小时前
+                  - button "归档任务" [ref=f3e1261]:
+                    - img [ref=f3e1262]
+              - button "P0 API loop 22小时前" [ref=f3e1266]:
+                - generic [ref=f3e1267]:
+                  - img [ref=f3e1268]
+                  - generic [ref=f3e1270]: P0 API loop
+                  - generic [ref=f3e1271]: 22小时前
+                  - button "归档任务" [ref=f3e1272]:
+                    - img [ref=f3e1273]
+              - button "P0 API loop 22小时前" [ref=f3e1277]:
+                - generic [ref=f3e1278]:
+                  - img [ref=f3e1279]
+                  - generic [ref=f3e1281]: P0 API loop
+                  - generic [ref=f3e1282]: 22小时前
+                  - button "归档任务" [ref=f3e1283]:
+                    - img [ref=f3e1284]
+              - button "P0 API loop 22小时前" [ref=f3e1288]:
+                - generic [ref=f3e1289]:
+                  - img [ref=f3e1290]
+                  - generic [ref=f3e1292]: P0 API loop
+                  - generic [ref=f3e1293]: 22小时前
+                  - button "归档任务" [ref=f3e1294]:
+                    - img [ref=f3e1295]
+              - button "P0 API loop 22小时前" [ref=f3e1299]:
+                - generic [ref=f3e1300]:
+                  - img [ref=f3e1301]
+                  - generic [ref=f3e1303]: P0 API loop
+                  - generic [ref=f3e1304]: 22小时前
+                  - button "归档任务" [ref=f3e1305]:
+                    - img [ref=f3e1306]
+              - button "P0 API loop 22小时前" [ref=f3e1310]:
+                - generic [ref=f3e1311]:
+                  - img [ref=f3e1312]
+                  - generic [ref=f3e1314]: P0 API loop
+                  - generic [ref=f3e1315]: 22小时前
+                  - button "归档任务" [ref=f3e1316]:
+                    - img [ref=f3e1317]
+              - button "P0 API loop 23小时前" [ref=f3e1321]:
+                - generic [ref=f3e1322]:
+                  - img [ref=f3e1323]
+                  - generic [ref=f3e1325]: P0 API loop
+                  - generic [ref=f3e1326]: 23小时前
+                  - button "归档任务" [ref=f3e1327]:
+                    - img [ref=f3e1328]
+              - button "P0 API loop 23小时前" [ref=f3e1332]:
+                - generic [ref=f3e1333]:
+                  - img [ref=f3e1334]
+                  - generic [ref=f3e1336]: P0 API loop
+                  - generic [ref=f3e1337]: 23小时前
+                  - button "归档任务" [ref=f3e1338]:
+                    - img [ref=f3e1339]
+              - button "P0 API loop 23小时前" [ref=f3e1343]:
+                - generic [ref=f3e1344]:
+                  - img [ref=f3e1345]
+                  - generic [ref=f3e1347]: P0 API loop
+                  - generic [ref=f3e1348]: 23小时前
+                  - button "归档任务" [ref=f3e1349]:
+                    - img [ref=f3e1350]
+              - button "P0 API loop 23小时前" [ref=f3e1354]:
+                - generic [ref=f3e1355]:
+                  - img [ref=f3e1356]
+                  - generic [ref=f3e1358]: P0 API loop
+                  - generic [ref=f3e1359]: 23小时前
+                  - button "归档任务" [ref=f3e1360]:
+                    - img [ref=f3e1361]
+            - button "设置" [ref=f3e1366]:
+              - img [ref=f3e1367]
+              - text: 设置
+          - generic [ref=f3e1373]:
+            - generic [ref=f3e1374]:
+              - generic [ref=f3e1375]:
+                - generic [ref=f3e1376]: P0 API loop
+                - generic [ref=f3e1378]: TOKENICODE UI
+              - generic [ref=f3e1379]:
+                - combobox [ref=f3e1380]:
+                  - option "跳转消息" [selected]
+                  - option "先只读看一下当前项目状态。"
+                  - option "把脚本改成 after api loop，然后构建。"
+                  - option "生成一个金币图标。"
+                - button "日志" [ref=f3e1381]
+            - generic [ref=f3e1383]:
+              - generic [ref=f3e1384]:
+                - generic [ref=f3e1385]:
+                  - img [ref=f3e1387]
+                  - paragraph [ref=f3e1393]: Agent 控制面已创建。当前阶段为 Phase 6 Stage 1：只读上下文、会话记录和动作预览，不自动执行。
+                - button "复制" [ref=f3e1397]:
+                  - img [ref=f3e1398]
+                  - text: 复制
+              - generic [ref=f3e1401]:
+                - generic [ref=f3e1402]:
+                  - button "复制" [ref=f3e1403] [cursor=pointer]
+                  - generic [ref=f3e1404]: 先只读看一下当前项目状态。
+                  - img [ref=f3e1406]
+                - generic [ref=f3e1410]:
+                  - button "复制" [ref=f3e1411]:
+                    - img [ref=f3e1412]
+                    - text: 复制
+                  - button "重发" [ref=f3e1415]:
+                    - img [ref=f3e1416]
+                    - text: 重发
+              - generic [ref=f3e1419]:
+                - button "执行过程 5 个事件" [ref=f3e1422]:
+                  - img [ref=f3e1423]
+                  - generic [ref=f3e1426]:
+                    - generic [ref=f3e1427]: 执行过程
+                    - generic [ref=f3e1428]: 5 个事件
+                  - img [ref=f3e1429]
+                - generic [ref=f3e1431]:
+                  - img [ref=f3e1433]
+                  - paragraph [ref=f3e1439]: 只读回答：已读取当前项目、日志和预览状态，没有请求副作用动作。
+                - generic [ref=f3e1442]:
+                  - button "复制" [ref=f3e1443]:
+                    - img [ref=f3e1444]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1447]:
+                    - img [ref=f3e1448]
+                    - text: 继续生成
+              - generic [ref=f3e1450]:
+                - generic [ref=f3e1451]:
+                  - button "复制" [ref=f3e1452] [cursor=pointer]
+                  - generic [ref=f3e1453]: 把脚本改成 after api loop，然后构建。
+                  - img [ref=f3e1455]
+                - generic [ref=f3e1459]:
+                  - button "复制" [ref=f3e1460]:
+                    - img [ref=f3e1461]
+                    - text: 复制
+                  - button "重发" [ref=f3e1464]:
+                    - img [ref=f3e1465]
+                    - text: 重发
+              - generic [ref=f3e1470]:
+                - button "复制" [ref=f3e1471]:
+                  - img [ref=f3e1472]
+                  - text: 复制
+                - button "继续生成" [ref=f3e1475]:
+                  - img [ref=f3e1476]
+                  - text: 继续生成
+              - generic [ref=f3e1478]:
+                - button "FileChange" [ref=f3e1480] [cursor=pointer]:
+                  - img [ref=f3e1481]
+                  - img [ref=f3e1483]
+                  - generic [ref=f3e1486]: FileChange
+                  - img [ref=f3e1487]
+                - generic [ref=f3e1490]:
+                  - button "复制" [ref=f3e1491]:
+                    - img [ref=f3e1492]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1495]:
+                    - img [ref=f3e1496]
+                    - text: 继续生成
+              - generic [ref=f3e1500]:
+                - button "复制" [ref=f3e1501]:
+                  - img [ref=f3e1502]
+                  - text: 复制
+                - button "继续生成" [ref=f3e1505]:
+                  - img [ref=f3e1506]
+                  - text: 继续生成
+              - generic [ref=f3e1508]:
+                - generic [ref=f3e1512]:
+                  - paragraph [ref=f3e1513]: 我会生成文件修改和构建预览，等待确认后执行。
+                  - paragraph [ref=f3e1514]: 已生成动作预览，尚未执行；请确认后执行。
+                - generic [ref=f3e1517]:
+                  - button "复制" [ref=f3e1518]:
+                    - img [ref=f3e1519]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1522]:
+                    - img [ref=f3e1523]
+                    - text: 继续生成
+              - generic [ref=f3e1525]:
+                - generic [ref=f3e1526]:
+                  - img [ref=f3e1528]
+                  - paragraph [ref=f3e1534]:
+                    - text: 动作预览已审批：写入文件：
+                    - button "📄 src/main.lua" [ref=f3e1535] [cursor=pointer]:
+                      - generic [ref=f3e1536]: 📄
+                      - generic [ref=f3e1537]: src/main.lua
+                    - text: 。当前阶段只记录审批结果，不自动执行。
+                - button "复制" [ref=f3e1541]:
+                  - img [ref=f3e1542]
+                  - text: 复制
+              - generic [ref=f3e1545]:
+                - button "FileChange" [ref=f3e1547] [cursor=pointer]:
+                  - img [ref=f3e1548]
+                  - img [ref=f3e1550]
+                  - generic [ref=f3e1553]: FileChange
+                  - img [ref=f3e1554]
+                - generic [ref=f3e1557]:
+                  - button "复制" [ref=f3e1558]:
+                    - img [ref=f3e1559]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1562]:
+                    - img [ref=f3e1563]
+                    - text: 继续生成
+              - generic [ref=f3e1565]:
+                - generic [ref=f3e1569]:
+                  - paragraph [ref=f3e1570]:
+                    - text: 动作已执行：写入文件：
+                    - button "📄 src/main.lua" [ref=f3e1571] [cursor=pointer]:
+                      - generic [ref=f3e1572]: 📄
+                      - generic [ref=f3e1573]: src/main.lua
+                  - paragraph [ref=f3e1574]:
+                    - text: 覆盖
+                    - button "📄 src/main.lua" [ref=f3e1575] [cursor=pointer]:
+                      - generic [ref=f3e1576]: 📄
+                      - generic [ref=f3e1577]: src/main.lua
+                  - paragraph [ref=f3e1578]: "--- a/src/main.lua +++ b/src/main.lua -return 'before' +return 'after api loop'"
+                - generic [ref=f3e1581]:
+                  - button "复制" [ref=f3e1582]:
+                    - img [ref=f3e1583]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1586]:
+                    - img [ref=f3e1587]
+                    - text: 继续生成
+              - generic [ref=f3e1589]:
+                - generic [ref=f3e1590]:
+                  - img [ref=f3e1592]
+                  - paragraph [ref=f3e1598]: 动作预览已审批：运行 Maker 构建。当前阶段只记录审批结果，不自动执行。
+                - button "复制" [ref=f3e1602]:
+                  - img [ref=f3e1603]
+                  - text: 复制
+              - generic [ref=f3e1606]:
+                - button "maker.maker_build_current_directory" [ref=f3e1608] [cursor=pointer]:
+                  - img [ref=f3e1609]
+                  - img [ref=f3e1611]
+                  - generic [ref=f3e1614]: maker.maker_build_current_directory
+                  - img [ref=f3e1615]
+                - generic [ref=f3e1618]:
+                  - button "复制" [ref=f3e1619]:
+                    - img [ref=f3e1620]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1623]:
+                    - img [ref=f3e1624]
+                    - text: 继续生成
+              - generic [ref=f3e1626]:
+                - generic [ref=f3e1630]:
+                  - paragraph [ref=f3e1631]: 动作已执行：运行 Maker 构建
+                  - paragraph [ref=f3e1632]: 工具：maker_build_current_directory 任务：b69cb6a2-bb79-4f86-b6ae-f7ee7c642d2a · succeeded fixture build succeeded 构建日志文件：.maker\logs\build\build-success.txt
+                - generic [ref=f3e1635]:
+                  - button "复制" [ref=f3e1636]:
+                    - img [ref=f3e1637]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1640]:
+                    - img [ref=f3e1641]
+                    - text: 继续生成
+              - generic [ref=f3e1643]:
+                - generic [ref=f3e1644]:
+                  - button "复制" [ref=f3e1645] [cursor=pointer]
+                  - generic [ref=f3e1646]: 生成一个金币图标。
+                  - img [ref=f3e1648]
+                - generic [ref=f3e1652]:
+                  - button "复制" [ref=f3e1653]:
+                    - img [ref=f3e1654]
+                    - text: 复制
+                  - button "重发" [ref=f3e1657]:
+                    - img [ref=f3e1658]
+                    - text: 重发
+              - generic [ref=f3e1663]:
+                - button "复制" [ref=f3e1664]:
+                  - img [ref=f3e1665]
+                  - text: 复制
+                - button "继续生成" [ref=f3e1668]:
+                  - img [ref=f3e1669]
+                  - text: 继续生成
+              - generic [ref=f3e1671]:
+                - generic [ref=f3e1675]:
+                  - paragraph [ref=f3e1676]: 我会先生成资源生成预览。
+                  - paragraph [ref=f3e1677]: 已生成动作预览，尚未执行；请确认后执行。
+                - generic [ref=f3e1680]:
+                  - button "复制" [ref=f3e1681]:
+                    - img [ref=f3e1682]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1685]:
+                    - img [ref=f3e1686]
+                    - text: 继续生成
+              - generic [ref=f3e1688]:
+                - generic [ref=f3e1689]:
+                  - img [ref=f3e1691]
+                  - paragraph [ref=f3e1697]: 动作预览已审批：调用 Maker MCP：generate_image。当前阶段只记录审批结果，不自动执行。
+                - button "复制" [ref=f3e1701]:
+                  - img [ref=f3e1702]
+                  - text: 复制
+              - generic [ref=f3e1705]:
+                - button "maker.generate_image" [ref=f3e1707] [cursor=pointer]:
+                  - img [ref=f3e1708]
+                  - img [ref=f3e1710]
+                  - generic [ref=f3e1713]: maker.generate_image
+                  - img [ref=f3e1714]
+                - generic [ref=f3e1717]:
+                  - button "复制" [ref=f3e1718]:
+                    - img [ref=f3e1719]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1722]:
+                    - img [ref=f3e1723]
+                    - text: 继续生成
+              - generic [ref=f3e1725]:
+                - generic [ref=f3e1729]:
+                  - paragraph [ref=f3e1730]: 动作已执行：调用 Maker MCP：generate_image
+                  - paragraph [ref=f3e1731]:
+                    - text: "工具：generate_image 任务：7a1ccb58-0904-47ad-8e3c-ebe8a189d942 · succeeded {\"localPath\":\""
+                    - button "📄 assets/image/coin.png" [ref=f3e1732] [cursor=pointer]:
+                      - generic [ref=f3e1733]: 📄
+                      - generic [ref=f3e1734]: assets/image/coin.png
+                    - text: "\",\"status\":\"succeeded\"}"
+                - generic [ref=f3e1737]:
+                  - button "复制" [ref=f3e1738]:
+                    - img [ref=f3e1739]
+                    - text: 复制
+                  - button "继续生成" [ref=f3e1742]:
+                    - img [ref=f3e1743]
+                    - text: 继续生成
+            - generic [ref=f3e1747]:
+              - generic [ref=f3e1749]:
+                - paragraph [ref=f3e1753]: 给 Agent 发消息...
+                - button "发送" [disabled] [ref=f3e1754]:
+                  - img [ref=f3e1755]
+              - generic [ref=f3e1757]:
+                - button "附加文件" [ref=f3e1758]:
+                  - img [ref=f3e1759]
+                - button "Bypass" [ref=f3e1762] [cursor=pointer]:
+                  - img [ref=f3e1763]
+                  - generic [ref=f3e1765]: Bypass
+                  - img [ref=f3e1766]
+                - button "Sonnet 4.6" [ref=f3e1769]:
+                  - img [ref=f3e1770]
+                  - text: Sonnet 4.6
+                  - img [ref=f3e1773]
+                - generic [ref=f3e1775]: Enter 发送 · Shift Enter 换行 · / 命令
+          - generic [ref=f3e1781]:
+            - generic [ref=f3e1782]:
+              - button "游戏预览" [ref=f3e1784]:
+                - img [ref=f3e1785]
+                - text: 游戏预览
+              - generic [ref=f3e1787]:
+                - button "重新加载游戏预览" [ref=f3e1788]:
+                  - img [ref=f3e1789]
+                - button "隐藏游戏预览" [ref=f3e1794]:
+                  - img [ref=f3e1795]
+                - button "关闭右侧面板" [ref=f3e1800]:
+                  - img [ref=f3e1801]
+            - generic [ref=f3e1804]:
+              - generic:
+                - generic:
+                  - generic:
+                    - img [ref=f3e1807]
+                    - heading "桌面原生预览未启用" [level=2] [ref=f3e1811]
+                    - paragraph [ref=f3e1812]: 当前页面没有连接到桌面端原生命令，无法嵌入云端 iframe 预览。
+                    - button "打开网页预览" [ref=f3e1813]:
+                      - img [ref=f3e1814]
+                      - text: 打开网页预览
+    - region "Notifications alt+T"
+  - generic [ref=f3e406]:
+    - alert
+    - alert

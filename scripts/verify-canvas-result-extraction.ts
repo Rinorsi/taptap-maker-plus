@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {
   extractCanvasResultAssets,
   extractCanvasTaskId,
-} from "../apps/web/src/features/canvas-core/resultExtraction";
+} from "../apps/desktop/src/features/canvas-core/resultExtraction";
 
 const rawResult = {
   task_id: "cgt-video-001",

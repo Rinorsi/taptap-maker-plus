@@ -11,7 +11,7 @@ validateVersion(version);
 
 const packageFiles = [
   "package.json",
-  "apps/web/package.json",
+  "apps/desktop/package.json",
   "apps/server/package.json",
 ];
 
@@ -23,10 +23,10 @@ for (const relativePath of packageFiles) {
 }
 
 syncPackageLock();
-syncWebIndex();
+syncDesktopIndex();
 syncTauriConfig();
 syncCargoToml();
-writeGeneratedModule("apps/web/src/generated/appVersion.ts");
+writeGeneratedModule("apps/desktop/src/generated/appVersion.ts");
 writeGeneratedModule("apps/server/src/generated/appVersion.ts");
 
 console.log(`Synced app version ${version.displayVersion} (${version.packageVersion})`);
@@ -73,7 +73,7 @@ function syncPackageLock() {
   data.version = version.packageVersion;
   if (data.packages?.[""]) data.packages[""].version = version.packageVersion;
   if (data.packages?.["apps/server"]) data.packages["apps/server"].version = version.packageVersion;
-  if (data.packages?.["apps/web"]) data.packages["apps/web"].version = version.packageVersion;
+  if (data.packages?.["apps/desktop"]) data.packages["apps/desktop"].version = version.packageVersion;
   writeJson(filePath, data);
 }
 
@@ -106,8 +106,8 @@ function syncTauriConfig() {
   writeJson(filePath, data);
 }
 
-function syncWebIndex() {
-  const filePath = path.join(workspaceRoot, "apps/web/index.html");
+function syncDesktopIndex() {
+  const filePath = path.join(workspaceRoot, "apps/desktop/index.html");
   let text = fs.readFileSync(filePath, "utf8");
   text = text.replace(/<title>.*<\/title>/, `<title>${escapeHtml(version.windowTitle)}</title>`);
   writeFileIfChanged(filePath, text);

@@ -1,12 +1,15 @@
 use std::{
+  collections::HashSet,
   fs,
   fs::OpenOptions,
-  io::{Read, Write},
+  io::{BufRead, BufReader, Read, Write},
   net::{TcpListener, TcpStream, ToSocketAddrs},
   path::{Path, PathBuf},
   process::{Child, Command, Stdio},
   sync::OnceLock,
+  sync::atomic::{AtomicU64, Ordering},
   sync::{Arc, Mutex},
+  sync::mpsc,
   thread,
   time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -23,15 +26,15 @@ use tauri::{
 const SERVER_HOST: &str = "127.0.0.1";
 const SERVER_PORT_NUMBER: u16 = 8787;
 const SERVER_PORT_SCAN_LIMIT: u16 = 40;
-const DEV_WEB_PORT_NUMBER: u16 = 5173;
-const DEV_WEB_URL: &str = "http://127.0.0.1:5173";
+const DEV_DESKTOP_UI_PORT_NUMBER: u16 = 5173;
+const DEV_DESKTOP_UI_URL: &str = "http://127.0.0.1:5173";
 const SERVER_READY_MAX_ATTEMPTS: u32 = 120;
 const APP_ID: &str = "taptap-maker-plus";
 const READINESS_TOKEN_QUERY_PREFIX: &str = "/api/desktop/readiness?token=";
 const READINESS_APP_ID: &str = r#""appId":"taptap-maker-plus""#;
 const READINESS_TOKEN_KEY: &str = r#""desktopInstanceToken":""#;
-const WEB_IDENTITY_NAME: &str = r#"name="taptap-maker-plus""#;
-const WEB_IDENTITY_CONTENT: &str = r#"content="web""#;
+const DESKTOP_UI_IDENTITY_NAME: &str = r#"name="taptap-maker-plus""#;
+const DESKTOP_UI_IDENTITY_CONTENT: &str = r#"content="desktop-ui""#;
 const MIN_WINDOW_LOGICAL_WIDTH: f64 = 1366.0;
 const MIN_WINDOW_LOGICAL_HEIGHT: f64 = 768.0;
 const APP_PACKAGE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -41,10 +44,12 @@ const MAKER_PREVIEW_WEBVIEW_LABEL: &str = "maker-preview";
 const MAKER_PREVIEW_LOAD_EVENT: &str = "taptap:maker-preview-load";
 const MAKER_PREVIEW_HIDE_REQUESTED_EVENT: &str = "taptap:maker-preview-hide-requested";
 const LOCAL_MAKER_PREVIEW_EVENT: &str = "taptap:local-maker-preview";
+const AGENT_RUNTIME_EVENT: &str = "taptap:agent-runtime-event";
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 static APP_DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 static MAKER_PREVIEW_INIT_SCRIPT: OnceLock<String> = OnceLock::new();
+static AGENT_RUNTIME_IPC_REQUEST_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 #[cfg(windows)]
 type Hwnd = isize;
@@ -1218,13 +1223,13 @@ fn maker_preview_shell_style(app: Option<&tauri::AppHandle>) -> String {
   let light_background = format!(
     "data:image/jpeg;base64,{}",
     encode_base64(include_bytes!(
-      "../../apps/web/public/taptap-backgrounds/bg-pattern_white.jpg"
+      "../../apps/desktop/public/taptap-backgrounds/bg-pattern_white.jpg"
     ))
   );
   let dark_background = format!(
     "data:image/png;base64,{}",
     encode_base64(include_bytes!(
-      "../../apps/web/public/taptap-backgrounds/bg-pattern_black.png"
+      "../../apps/desktop/public/taptap-backgrounds/bg-pattern_black.png"
     ))
   );
   maker_preview_shell_style_template(app)
@@ -1353,6 +1358,18 @@ struct StartupResourceReport {
 struct DesktopServer {
   child: Arc<Mutex<Option<Child>>>,
   launch: Arc<Mutex<Option<DesktopServerLaunch>>>,
+  ipc: Arc<Mutex<Option<AgentRuntimeIpcBridge>>>,
+}
+
+#[derive(Clone, Default)]
+struct AgentRuntimeEventBridge {
+  subscriptions: Arc<Mutex<HashSet<String>>>,
+}
+
+#[derive(Clone)]
+struct AgentRuntimeIpcBridge {
+  stdin: Arc<Mutex<std::process::ChildStdin>>,
+  pending: Arc<Mutex<std::collections::HashMap<String, mpsc::Sender<serde_json::Value>>>>,
 }
 
 impl DesktopServer {
@@ -1427,8 +1444,8 @@ impl DesktopServer {
       )
       .env("TAPTAP_WORKSPACE_ROOT", &workspace_root)
       .env(
-        "TAPTAP_WEB_DIST_DIR",
-        workspace_root.join("apps").join("web").join("dist"),
+        "TAPTAP_DESKTOP_UI_DIST_DIR",
+        workspace_root.join("apps").join("desktop").join("dist"),
       )
       .env("TAPTAP_MAKER_PROJECTS_ROOT", maker_projects_root())
       .env("TAPTAP_DESKTOP_PARENT_PID", std::process::id().to_string())
@@ -1439,19 +1456,34 @@ impl DesktopServer {
       .env("TAPTAP_SERVER_PORT", server_port.to_string())
       .env("TAPTAP_DESKTOP_INSTANCE_TOKEN", &instance_token)
       .env("TAPTAP_MCP_ENV", "production")
-      .stdin(Stdio::null())
-      .stdout(Stdio::from(server_stdout))
+      .env("TAPTAP_AGENT_RUNTIME_IPC", "1")
+      .stdin(Stdio::piped())
+      .stdout(Stdio::piped())
       .stderr(Stdio::from(server_stderr));
     if node_runtime_is_usable(&node_runtime_dir) {
       command.env("TAPTAP_NODE_RUNTIME_DIR", &node_runtime_dir);
     }
 
-    let child = command.spawn().map_err(|error| error.to_string())?;
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    let child_stdin = child
+      .stdin
+      .take()
+      .ok_or_else(|| "Failed to open Fastify stdin for Agent runtime IPC".to_string())?;
+    let child_stdout = child
+      .stdout
+      .take()
+      .ok_or_else(|| "Failed to open Fastify stdout for Agent runtime IPC".to_string())?;
+    let ipc = AgentRuntimeIpcBridge {
+      stdin: Arc::new(Mutex::new(child_stdin)),
+      pending: Arc::new(Mutex::new(std::collections::HashMap::new())),
+    };
+    spawn_agent_runtime_ipc_reader(app.clone(), child_stdout, ipc.pending.clone(), server_log_path.clone());
     append_log(
       &desktop_log_path,
       &format!("Fastify child pid {}", child.id()),
     );
     *self.child.lock().map_err(|error| error.to_string())? = Some(child);
+    *self.ipc.lock().map_err(|error| error.to_string())? = Some(ipc);
     *self.launch.lock().map_err(|error| error.to_string())? = Some(DesktopServerLaunch {
       port: server_port,
       instance_token,
@@ -1470,6 +1502,14 @@ impl DesktopServer {
     })
   }
 
+  fn agent_runtime_ipc(&self) -> Result<AgentRuntimeIpcBridge, String> {
+    let ipc = self.ipc.lock().map_err(|error| error.to_string())?;
+    ipc
+      .as_ref()
+      .cloned()
+      .ok_or_else(|| "Agent runtime IPC bridge has not been launched".to_string())
+  }
+
   fn stop(&self) {
     let Ok(mut child) = self.child.lock() else {
       return;
@@ -1480,7 +1520,461 @@ impl DesktopServer {
     if let Ok(mut launch) = self.launch.lock() {
       *launch = None;
     }
+    if let Ok(mut ipc) = self.ipc.lock() {
+      *ipc = None;
+    }
   }
+}
+
+fn agent_runtime_server_base(server: &DesktopServer) -> Result<String, String> {
+  let launch = server.launch()?;
+  Ok(format!("http://{SERVER_HOST}:{}", launch.port))
+}
+
+fn spawn_agent_runtime_ipc_reader(
+  app: tauri::AppHandle,
+  stdout: std::process::ChildStdout,
+  pending: Arc<Mutex<std::collections::HashMap<String, mpsc::Sender<serde_json::Value>>>>,
+  server_log_path: PathBuf,
+) {
+  thread::spawn(move || {
+    let reader = BufReader::new(stdout);
+    for line_result in reader.lines() {
+      let Ok(line) = line_result else {
+        break;
+      };
+      if let Some(payload) = line.strip_prefix("TAPTAP_AGENT_RUNTIME_IPC ") {
+        match serde_json::from_str::<serde_json::Value>(payload) {
+          Ok(value) => handle_agent_runtime_ipc_message(&app, &pending, value),
+          Err(error) => append_desktop_event_log(
+            &app,
+            &format!("agent runtime IPC parse failed: {error}"),
+          ),
+        }
+      } else {
+        append_log(&server_log_path, &line);
+      }
+    }
+    append_desktop_event_log(&app, "agent runtime IPC stdout reader closed");
+  });
+}
+
+fn handle_agent_runtime_ipc_message(
+  app: &tauri::AppHandle,
+  pending: &Arc<Mutex<std::collections::HashMap<String, mpsc::Sender<serde_json::Value>>>>,
+  value: serde_json::Value,
+) {
+  if value.get("type").and_then(|item| item.as_str()) == Some("agent_runtime_event") {
+    let runtime_session_id = value
+      .get("runtimeSessionId")
+      .and_then(|item| item.as_str())
+      .unwrap_or_default()
+      .to_string();
+    let event = value.get("event").cloned().unwrap_or(serde_json::Value::Null);
+    let _ = app.emit(
+      AGENT_RUNTIME_EVENT,
+      serde_json::json!({
+        "runtimeSessionId": runtime_session_id,
+        "event": event,
+      }),
+    );
+    return;
+  }
+
+  if value.get("type").and_then(|item| item.as_str()) != Some("agent_runtime_response") {
+    return;
+  }
+  let Some(id) = value.get("id").and_then(|item| item.as_str()) else {
+    return;
+  };
+  let sender = pending.lock().ok().and_then(|mut items| items.remove(id));
+  if let Some(sender) = sender {
+    let _ = sender.send(value);
+  }
+}
+
+fn agent_runtime_ipc_request(
+  server: &DesktopServer,
+  method: &str,
+  runtime_session_id: Option<&str>,
+  input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+  let ipc = server.agent_runtime_ipc()?;
+  let request_id = format!(
+    "agent-runtime-ipc-{}-{}",
+    std::process::id(),
+    AGENT_RUNTIME_IPC_REQUEST_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+  );
+  let (sender, receiver) = mpsc::channel();
+  {
+    let mut pending = ipc.pending.lock().map_err(|error| error.to_string())?;
+    pending.insert(request_id.clone(), sender);
+  }
+  let mut request = serde_json::json!({
+    "type": "agent_runtime_request",
+    "id": request_id,
+    "method": method,
+    "input": input,
+  });
+  if let Some(runtime_session_id) = runtime_session_id {
+    request["runtimeSessionId"] = serde_json::Value::String(runtime_session_id.to_string());
+  }
+  let mut request_line = serde_json::to_string(&request).map_err(|error| error.to_string())?;
+  request_line.push('\n');
+  {
+    let mut stdin = ipc.stdin.lock().map_err(|error| error.to_string())?;
+    stdin
+      .write_all(request_line.as_bytes())
+      .map_err(|error| error.to_string())?;
+    stdin.flush().map_err(|error| error.to_string())?;
+  }
+  let response = receiver
+    .recv_timeout(Duration::from_secs(120))
+    .map_err(|error| format!("Agent runtime IPC response timeout or channel closed: {error}"))?;
+  if response.get("ok").and_then(|item| item.as_bool()) == Some(true) {
+    return Ok(response
+      .get("result")
+      .cloned()
+      .unwrap_or(serde_json::Value::Null));
+  }
+  Err(response
+    .get("error")
+    .and_then(|item| item.as_str())
+    .unwrap_or("Agent runtime IPC request failed")
+    .to_string())
+}
+
+fn http_post_json(url: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
+  let parsed = Url::parse(url).map_err(|error| error.to_string())?;
+  let host = parsed
+    .host_str()
+    .ok_or_else(|| format!("Missing host for {url}"))?;
+  let port = parsed
+    .port_or_known_default()
+    .ok_or_else(|| format!("Missing port for {url}"))?;
+  let path = parsed.path();
+  let query = parsed
+    .query()
+    .map(|value| format!("?{value}"))
+    .unwrap_or_default();
+  let body_text = serde_json::to_string(body).map_err(|error| error.to_string())?;
+  let mut stream = TcpStream::connect((host, port)).map_err(|error| error.to_string())?;
+  stream
+    .set_read_timeout(Some(Duration::from_secs(120)))
+    .map_err(|error| error.to_string())?;
+  stream
+    .set_write_timeout(Some(Duration::from_secs(30)))
+    .map_err(|error| error.to_string())?;
+  let request = format!(
+    "POST {path}{query} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nAccept: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body_text}",
+    body_text.as_bytes().len()
+  );
+  stream
+    .write_all(request.as_bytes())
+    .map_err(|error| error.to_string())?;
+  read_http_json_response(stream)
+}
+
+fn http_get_sse(url: &str, on_event: impl Fn(serde_json::Value) + Send + 'static) -> Result<(), String> {
+  let parsed = Url::parse(url).map_err(|error| error.to_string())?;
+  let host = parsed
+    .host_str()
+    .ok_or_else(|| format!("Missing host for {url}"))?;
+  let port = parsed
+    .port_or_known_default()
+    .ok_or_else(|| format!("Missing port for {url}"))?;
+  let path = parsed.path();
+  let query = parsed
+    .query()
+    .map(|value| format!("?{value}"))
+    .unwrap_or_default();
+  let mut stream = TcpStream::connect((host, port)).map_err(|error| error.to_string())?;
+  stream
+    .set_read_timeout(Some(Duration::from_secs(60)))
+    .map_err(|error| error.to_string())?;
+  stream
+    .set_write_timeout(Some(Duration::from_secs(30)))
+    .map_err(|error| error.to_string())?;
+  let request = format!(
+    "GET {path}{query} HTTP/1.1\r\nHost: {host}:{port}\r\nAccept: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+  );
+  stream
+    .write_all(request.as_bytes())
+    .map_err(|error| error.to_string())?;
+  let mut reader = BufReader::new(stream);
+  let mut status_line = String::new();
+  reader
+    .read_line(&mut status_line)
+    .map_err(|error| error.to_string())?;
+  if !status_line.contains(" 200 ") {
+    return Err(format!("Agent runtime event stream returned {}", status_line.trim()));
+  }
+  loop {
+    let mut header = String::new();
+    let bytes = reader.read_line(&mut header).map_err(|error| error.to_string())?;
+    if bytes == 0 {
+      return Ok(());
+    }
+    if header == "\r\n" || header == "\n" {
+      break;
+    }
+  }
+  let mut data_lines: Vec<String> = Vec::new();
+  loop {
+    let mut line = String::new();
+    let bytes = reader.read_line(&mut line).map_err(|error| error.to_string())?;
+    if bytes == 0 {
+      if !data_lines.is_empty() {
+        emit_sse_data_lines(&data_lines, &on_event);
+      }
+      return Ok(());
+    }
+    let trimmed = line.trim_end_matches(['\r', '\n']);
+    if trimmed.is_empty() {
+      if !data_lines.is_empty() {
+        emit_sse_data_lines(&data_lines, &on_event);
+        data_lines.clear();
+      }
+      continue;
+    }
+    if let Some(data) = trimmed.strip_prefix("data: ") {
+      data_lines.push(data.to_string());
+    }
+  }
+}
+
+fn emit_sse_data_lines(data_lines: &[String], on_event: &impl Fn(serde_json::Value)) {
+  let payload = data_lines.join("\n");
+  if let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) {
+    on_event(value);
+  }
+}
+
+fn read_http_json_response(mut stream: TcpStream) -> Result<serde_json::Value, String> {
+  let mut response = Vec::new();
+  stream
+    .read_to_end(&mut response)
+    .map_err(|error| error.to_string())?;
+  let response_text = String::from_utf8_lossy(&response);
+  let Some((head, body)) = response_text.split_once("\r\n\r\n") else {
+    return Err("Invalid HTTP response from Agent runtime server".to_string());
+  };
+  let status_line = head.lines().next().unwrap_or_default();
+  if !status_line.contains(" 200 ") {
+    return Err(body.trim().to_string());
+  }
+  serde_json::from_str(body.trim()).map_err(|error| error.to_string())
+}
+
+fn agent_runtime_post(
+  server: &DesktopServer,
+  path: String,
+  body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+  let base = agent_runtime_server_base(server)?;
+  http_post_json(&format!("{base}{path}"), &body)
+}
+
+fn agent_runtime_method_post(
+  server: &DesktopServer,
+  method: &str,
+  runtime_session_id: Option<&str>,
+  fallback_path: String,
+  body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+  match agent_runtime_ipc_request(server, method, runtime_session_id, body.clone()) {
+    Ok(value) => Ok(value),
+    Err(ipc_error) => {
+      if !should_fallback_agent_runtime_http(&ipc_error) {
+        return Err(ipc_error);
+      }
+      let fallback = agent_runtime_post(server, fallback_path, body);
+      if fallback.is_err() {
+        return Err(format!(
+          "Agent runtime IPC failed: {ipc_error}; HTTP fallback also failed: {}",
+          fallback.err().unwrap_or_default()
+        ));
+      }
+      fallback
+    }
+  }
+}
+
+fn should_fallback_agent_runtime_http(error: &str) -> bool {
+  error.contains("Agent runtime IPC bridge has not been launched")
+}
+
+#[tauri::command]
+fn agent_runtime_spawn(
+  app: tauri::AppHandle,
+  server: tauri::State<DesktopServer>,
+  input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+  append_desktop_event_log(&app, "agent runtime spawn requested through Tauri IPC");
+  agent_runtime_method_post(
+    &server,
+    "spawn",
+    None,
+    "/api/agent/runtime-sessions".to_string(),
+    input,
+  )
+}
+
+#[tauri::command]
+fn agent_runtime_send_input(
+  app: tauri::AppHandle,
+  server: tauri::State<DesktopServer>,
+  runtime_session_id: String,
+  input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+  append_desktop_event_log(
+    &app,
+    &format!("agent runtime input requested through Tauri IPC: {runtime_session_id}"),
+  );
+  agent_runtime_method_post(
+    &server,
+    "sendInput",
+    Some(&runtime_session_id),
+    format!(
+      "/api/agent/runtime-sessions/{}/input",
+      percent_encode_path_segment(&runtime_session_id)
+    ),
+    input,
+  )
+}
+
+#[tauri::command]
+fn agent_runtime_respond_control_request(
+  app: tauri::AppHandle,
+  server: tauri::State<DesktopServer>,
+  runtime_session_id: String,
+  input: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+  append_desktop_event_log(
+    &app,
+    &format!("agent runtime control response requested through Tauri IPC: {runtime_session_id}"),
+  );
+  agent_runtime_method_post(
+    &server,
+    "respondControlRequest",
+    Some(&runtime_session_id),
+    format!(
+      "/api/agent/runtime-sessions/{}/control-response",
+      percent_encode_path_segment(&runtime_session_id)
+    ),
+    input,
+  )
+}
+
+#[tauri::command]
+fn agent_runtime_stop(
+  app: tauri::AppHandle,
+  server: tauri::State<DesktopServer>,
+  runtime_session_id: String,
+) -> Result<serde_json::Value, String> {
+  append_desktop_event_log(
+    &app,
+    &format!("agent runtime stop requested through Tauri IPC: {runtime_session_id}"),
+  );
+  agent_runtime_method_post(
+    &server,
+    "stop",
+    Some(&runtime_session_id),
+    format!(
+      "/api/agent/runtime-sessions/{}/stop",
+      percent_encode_path_segment(&runtime_session_id)
+    ),
+    serde_json::json!({}),
+  )
+}
+
+#[tauri::command]
+fn agent_runtime_subscribe_events(
+  app: tauri::AppHandle,
+  server: tauri::State<DesktopServer>,
+  bridge: tauri::State<AgentRuntimeEventBridge>,
+  runtime_session_id: String,
+) -> Result<(), String> {
+  let mut subscriptions = bridge
+    .subscriptions
+    .lock()
+    .map_err(|error| error.to_string())?;
+  if !subscriptions.insert(runtime_session_id.clone()) {
+    return Ok(());
+  }
+  drop(subscriptions);
+
+  append_desktop_event_log(
+    &app,
+    &format!("agent runtime event subscription opened through Tauri IPC: {runtime_session_id}"),
+  );
+  let result = agent_runtime_ipc_request(
+    &server,
+    "subscribeEvents",
+    Some(&runtime_session_id),
+    serde_json::json!({}),
+  );
+  if result.is_ok() {
+    return Ok(());
+  }
+
+  let base = agent_runtime_server_base(&server)?;
+  let url = format!(
+    "{base}/api/agent/sessions/{}/events",
+    percent_encode_path_segment(&runtime_session_id)
+  );
+  let app_for_thread = app.clone();
+  let bridge_for_thread = bridge.inner().clone();
+  thread::spawn(move || {
+    let session_id_for_events = runtime_session_id.clone();
+    let app_for_events = app_for_thread.clone();
+    let result = http_get_sse(&url, move |event| {
+      let _ = app_for_events.emit(
+        AGENT_RUNTIME_EVENT,
+        serde_json::json!({
+          "runtimeSessionId": session_id_for_events.clone(),
+          "event": event,
+        }),
+      );
+    });
+    if let Err(error) = result {
+      append_desktop_event_log(
+        &app_for_thread,
+        &format!("agent runtime event subscription failed: {runtime_session_id}: {error}"),
+      );
+      let _ = app_for_thread.emit(
+        AGENT_RUNTIME_EVENT,
+        serde_json::json!({
+          "runtimeSessionId": runtime_session_id.clone(),
+          "event": {
+            "type": "transport_error",
+            "sessionId": runtime_session_id.clone(),
+            "message": error,
+          },
+        }),
+      );
+    }
+    if let Ok(mut subscriptions) = bridge_for_thread.subscriptions.lock() {
+      subscriptions.remove(&runtime_session_id);
+    }
+  });
+  Ok(())
+}
+
+fn percent_encode_path_segment(value: &str) -> String {
+  let mut output = String::new();
+  for byte in value.bytes() {
+    let keep = matches!(
+      byte,
+      b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~'
+    );
+    if keep {
+      output.push(byte as char);
+    } else {
+      output.push_str(&format!("%{byte:02X}"));
+    }
+  }
+  output
 }
 
 fn terminate_child_process_tree(child: &mut Child) {
@@ -1569,7 +2063,7 @@ fn check_startup_resources(workspace_root: &Path) -> StartupResourceReport {
       .join("index.js"),
     workspace_root
       .join("apps")
-      .join("web")
+      .join("desktop")
       .join("dist")
       .join("index.html"),
     workspace_root
@@ -1902,7 +2396,14 @@ fn workspace_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 fn server_command(workspace_root: &Path) -> Command {
   if cfg!(debug_assertions) {
     let mut command = Command::new("cmd.exe");
-    command.args(["/d", "/s", "/c", "npm.cmd", "run", "dev:server"]);
+    command.args([
+      "/d",
+      "/s",
+      "/c",
+      "npx.cmd",
+      "tsx",
+      "apps/server/src/index.ts",
+    ]);
     hide_command_window(&mut command);
     return command;
   }
@@ -1996,11 +2497,11 @@ fn read_local_http_root(host: &str, port: u16) -> Option<String> {
   read_local_http_path(host, port, "/")
 }
 
-fn has_web_identity(host: &str, port: u16) -> bool {
+fn has_desktop_ui_identity(host: &str, port: u16) -> bool {
   let Some(response) = read_local_http_root(host, port) else {
     return false;
   };
-  response.contains(WEB_IDENTITY_NAME) && response.contains(WEB_IDENTITY_CONTENT)
+  response.contains(DESKTOP_UI_IDENTITY_NAME) && response.contains(DESKTOP_UI_IDENTITY_CONTENT)
 }
 
 fn response_has_readiness_identity(response: &str, instance_token: &str) -> bool {
@@ -2026,7 +2527,7 @@ fn wait_for_desktop_server_identity_until_ready(
   let mut attempts = 0u32;
   loop {
     attempts += 1;
-    if has_readiness_identity(host, port, instance_token) && has_web_identity(host, port) {
+    if has_readiness_identity(host, port, instance_token) && has_desktop_ui_identity(host, port) {
       if attempts > 1 {
         append_log(
           desktop_log_path,
@@ -2053,7 +2554,7 @@ fn wait_for_desktop_server_identity_until_ready(
 }
 
 fn wait_for_dev_desktop_identity_until_ready(
-  web_probes: &[LocalPortProbe],
+  desktop_ui_probes: &[LocalPortProbe],
   server_host: &'static str,
   server_port: u16,
   instance_token: &str,
@@ -2062,11 +2563,11 @@ fn wait_for_dev_desktop_identity_until_ready(
   let mut attempts = 0u32;
   loop {
     attempts += 1;
-    let web_ready = web_probes
+    let desktop_ui_ready = desktop_ui_probes
       .iter()
-      .any(|probe| has_web_identity(probe.host, probe.port));
+      .any(|probe| has_desktop_ui_identity(probe.host, probe.port));
     let server_ready = has_readiness_identity(server_host, server_port, instance_token);
-    if web_ready && server_ready {
+    if desktop_ui_ready && server_ready {
       if attempts > 1 {
         append_log(
           desktop_log_path,
@@ -2076,10 +2577,10 @@ fn wait_for_dev_desktop_identity_until_ready(
       return true;
     }
     if attempts % 120 == 0 {
-      append_log(desktop_log_path, &format!("still waiting for dev desktop identity: web_ready={web_ready}, server_ready={server_ready}"));
+      append_log(desktop_log_path, &format!("still waiting for dev desktop identity: desktop_ui_ready={desktop_ui_ready}, server_ready={server_ready}"));
     }
     if attempts >= SERVER_READY_MAX_ATTEMPTS {
-      append_log(desktop_log_path, &format!("timed out waiting for dev desktop identity: web_ready={web_ready}, server_ready={server_ready}"));
+      append_log(desktop_log_path, &format!("timed out waiting for dev desktop identity: desktop_ui_ready={desktop_ui_ready}, server_ready={server_ready}"));
       return false;
     }
     thread::sleep(Duration::from_millis(250));
@@ -3734,12 +4235,13 @@ pub fn run() {
       app.manage(server.clone());
       app.manage(MakerPreviewState::default());
       app.manage(LocalMakerPreviewState::default());
+      app.manage(AgentRuntimeEventBridge::default());
       #[cfg(debug_assertions)]
       start_maker_preview_shell_style_dev_watcher(app.handle().clone());
 
-      let dev_web_probes = [LocalPortProbe {
+      let dev_desktop_ui_probes = [LocalPortProbe {
         host: "127.0.0.1",
-        port: DEV_WEB_PORT_NUMBER,
+        port: DEV_DESKTOP_UI_PORT_NUMBER,
       }];
       let desktop_log_path = app
         .path()
@@ -3749,7 +4251,7 @@ pub fn run() {
       thread::spawn(move || {
         let ready = if cfg!(debug_assertions) {
           wait_for_dev_desktop_identity_until_ready(
-            &dev_web_probes,
+            &dev_desktop_ui_probes,
             SERVER_HOST,
             server_launch.port,
             &server_launch.instance_token,
@@ -3789,7 +4291,7 @@ pub fn run() {
         }
         let api_base = format!("http://{SERVER_HOST}:{}", server_launch.port);
         let target_url = if cfg!(debug_assertions) {
-          format!("{DEV_WEB_URL}?apiBase={api_base}&appVersion={APP_PACKAGE_VERSION}")
+          format!("{DEV_DESKTOP_UI_URL}?apiBase={api_base}&appVersion={APP_PACKAGE_VERSION}")
         } else {
           format!("{api_base}?apiBase={api_base}&appVersion={APP_PACKAGE_VERSION}")
         };
@@ -3805,6 +4307,11 @@ pub fn run() {
       Ok(())
     })
     .invoke_handler(tauri::generate_handler![
+      agent_runtime_respond_control_request,
+      agent_runtime_send_input,
+      agent_runtime_spawn,
+      agent_runtime_stop,
+      agent_runtime_subscribe_events,
       desktop_window_action,
       local_maker_preview_close,
       local_maker_preview_hide,

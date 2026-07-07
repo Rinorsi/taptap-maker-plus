@@ -40,7 +40,7 @@ P0-UX：基础聊天体验
 | 会话存储 | `apps\server\src\lib\db.ts` 有 `agent_sessions`、`agent_messages`、`agent_context_snapshots`、`agent_conversation_summaries`、`agent_action_previews` 表 | 有基础 |
 | 会话 API | `apps\server\src\agent\routes.ts` 有 `/api/agent/sessions`、`/api/agent/sessions/:sessionId`、`PATCH /api/agent/sessions/:sessionId`、`DELETE /api/agent/sessions/:sessionId` | 有基础 |
 | 消息读取/发送 | `routes.ts` 有 `GET /api/agent/sessions/:sessionId/messages`、`POST /api/agent/sessions/:sessionId/messages` | 有基础 |
-| 前端会话 API | `apps\web\src\features\agent\api.ts` 有 `listAgentSessions`、`createAgentSession`、`getAgentSession`、`updateAgentSession`、`archiveAgentSession`、`getAgentMessages`、`sendAgentMessage` | 有基础 |
+| 前端会话 API | `apps\desktop\src\features\agent\api.ts` 有 `listAgentSessions`、`createAgentSession`、`getAgentSession`、`updateAgentSession`、`archiveAgentSession`、`getAgentMessages`、`sendAgentMessage` | 有基础 |
 | 会话侧栏 | `AgentSessionSidebar.tsx` 有新建、按项目分组、重命名、归档、活跃预览状态点 | 有基础 |
 | assistant-ui 接入 | `AssistantUiChatSurface.tsx` 使用 `useExternalStoreRuntime` 接入 `Thread` | 有基础 |
 | 消息复制 UI | `Thread.tsx` 中有 `copyMessage` 和 `ActionBarPrimitive.Copy` | 有基础 |
@@ -217,11 +217,11 @@ raw JSON schema
 必读文件：
 
 ```text
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\components\AssistantUiChatSurface.tsx
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\assistant-ui\Thread.tsx
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\components\AgentSessionSidebar.tsx
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\api.ts
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\contracts.ts
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\components\AssistantUiChatSurface.tsx
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\assistant-ui\Thread.tsx
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\components\AgentSessionSidebar.tsx
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\api.ts
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\contracts.ts
 G:\TapTap_Maker\MCP\apps\server\src\agent\routes.ts
 G:\TapTap_Maker\MCP\apps\server\src\agent\sessionStore.ts
 G:\TapTap_Maker\MCP\apps\server\src\agent\sessionRepository.ts
@@ -354,11 +354,11 @@ Butler / Project Agent 身份区分
 3. 14-p0-ux-chat-foundation-and-attachment-roadmap.md
 
 然后读取当前项目真实文件：
-1. G:\TapTap_Maker\MCP\apps\web\src\features\agent\components\AssistantUiChatSurface.tsx
-2. G:\TapTap_Maker\MCP\apps\web\src\features\agent\assistant-ui\Thread.tsx
-3. G:\TapTap_Maker\MCP\apps\web\src\features\agent\components\AgentSessionSidebar.tsx
-4. G:\TapTap_Maker\MCP\apps\web\src\features\agent\api.ts
-5. G:\TapTap_Maker\MCP\apps\web\src\features\agent\contracts.ts
+1. G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\components\AssistantUiChatSurface.tsx
+2. G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\assistant-ui\Thread.tsx
+3. G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\components\AgentSessionSidebar.tsx
+4. G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\api.ts
+5. G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\contracts.ts
 6. G:\TapTap_Maker\MCP\apps\server\src\agent\routes.ts
 7. G:\TapTap_Maker\MCP\apps\server\src\agent\sessionStore.ts
 8. G:\TapTap_Maker\MCP\apps\server\src\agent\sessionRepository.ts
@@ -420,11 +420,11 @@ P0-UX 通过条件：
 
 ## 8. 本文档证据来源
 
-- `G:\TapTap_Maker\MCP\apps\web\src\features\agent\components\AssistantUiChatSurface.tsx`
-- `G:\TapTap_Maker\MCP\apps\web\src\features\agent\assistant-ui\Thread.tsx`
-- `G:\TapTap_Maker\MCP\apps\web\src\features\agent\components\AgentSessionSidebar.tsx`
-- `G:\TapTap_Maker\MCP\apps\web\src\features\agent\api.ts`
-- `G:\TapTap_Maker\MCP\apps\web\src\features\agent\contracts.ts`
+- `G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\components\AssistantUiChatSurface.tsx`
+- `G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\assistant-ui\Thread.tsx`
+- `G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\components\AgentSessionSidebar.tsx`
+- `G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\api.ts`
+- `G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\contracts.ts`
 - `G:\TapTap_Maker\MCP\apps\server\src\agent\routes.ts`
 - `G:\TapTap_Maker\MCP\apps\server\src\agent\sessionStore.ts`
 - `G:\TapTap_Maker\MCP\apps\server\src\lib\db.ts`

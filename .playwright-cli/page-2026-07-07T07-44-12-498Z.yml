@@ -1,0 +1,359 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - generic [ref=e3]:
+      - banner [ref=e12]:
+        - generic [ref=e13]:
+          - img "TapTap Maker Plus" [ref=e410]
+          - generic [ref=e32]:
+            - button "切换到资源生成" [ref=e411]:
+              - img [ref=e412]
+              - text: 生成
+            - generic [ref=e422]:
+              - img [ref=e423]
+              - generic [ref=e425]: 开发
+        - generic [ref=e46]:
+          - button "启动 MCP" [ref=e426]:
+            - img [ref=e427]
+            - text: 启动 MCP
+          - button "未启动" [ref=e429] [cursor=pointer]:
+            - generic [ref=e431]: 未启动
+        - generic [ref=e52]:
+          - button "切换主题" [ref=e432]:
+            - img [ref=e433]
+          - button "设置" [ref=e440]:
+            - img [ref=e441]
+          - generic [ref=e444]:
+            - button "最小化" [ref=e445]:
+              - img [ref=e446]
+            - button "最大化" [ref=e447]:
+              - img [ref=e448]
+            - button "关闭" [ref=e450]:
+              - img [ref=e451]
+      - main [ref=e119]:
+        - generic [ref=e456]:
+          - generic [ref=e460]:
+            - generic [ref=e461]:
+              - generic:
+                - img
+              - button "收起侧栏" [ref=e462]:
+                - img [ref=e463]
+            - button "新任务" [ref=e466]:
+              - img [ref=e467]
+              - text: 新任务
+            - generic [ref=e470]:
+              - generic [ref=e473]:
+                - img [ref=e474]
+                - textbox "搜索任务..." [ref=e477]
+              - generic [ref=e659]:
+                - button "project 40 个任务" [ref=e660] [cursor=pointer]:
+                  - img [ref=e661]
+                  - generic [ref=e663]: project
+                  - generic [ref=e664]: 40 个任务
+                  - button "新建任务" [ref=e665]:
+                    - img [ref=e666]
+                - generic [ref=e669]: ~\AppData\Local\Temp\taptap-agent-p0-loop-THnQQp\project
+                - generic [ref=e670]:
+                  - status [ref=e671]
+                  - generic [ref=e672]:
+                    - generic [ref=e673]: 今天
+                    - button "P0 API loop 3分钟前" [ref=e674]:
+                      - generic [ref=e676]:
+                        - generic [ref=e677]: P0 API loop
+                        - generic [ref=e678]: 3分钟前
+                    - button "P0 API loop 7分钟前" [ref=e679]:
+                      - generic [ref=e680]:
+                        - generic [ref=e681]: P0 API loop
+                        - generic [ref=e682]: 7分钟前
+                    - button "P0 API loop 18分钟前" [ref=e683]:
+                      - generic [ref=e684]:
+                        - generic [ref=e685]: P0 API loop
+                        - generic [ref=e686]: 18分钟前
+                    - button "P0 API loop 20分钟前" [ref=e687]:
+                      - generic [ref=e688]:
+                        - generic [ref=e689]: P0 API loop
+                        - generic [ref=e690]: 20分钟前
+                    - button "P0 API loop 24分钟前" [ref=e691]:
+                      - generic [ref=e692]:
+                        - generic [ref=e693]: P0 API loop
+                        - generic [ref=e694]: 24分钟前
+                    - button "P0 API loop 26分钟前" [ref=e695]:
+                      - generic [ref=e696]:
+                        - generic [ref=e697]: P0 API loop
+                        - generic [ref=e698]: 26分钟前
+                    - button "P0 API loop 57分钟前" [ref=e699]:
+                      - generic [ref=e700]:
+                        - generic [ref=e701]: P0 API loop
+                        - generic [ref=e702]: 57分钟前
+                    - button "P0 API loop 14:41" [ref=e703]:
+                      - generic [ref=e704]:
+                        - generic [ref=e705]: P0 API loop
+                        - generic [ref=e706]: 14:41
+                    - button "P0 API loop 14:36" [ref=e707]:
+                      - generic [ref=e708]:
+                        - generic [ref=e709]: P0 API loop
+                        - generic [ref=e710]: 14:36
+                    - button "P0 API loop 14:13" [ref=e711]:
+                      - generic [ref=e712]:
+                        - generic [ref=e713]: P0 API loop
+                        - generic [ref=e714]: 14:13
+                    - button "P0 API loop 14:06" [ref=e715]:
+                      - generic [ref=e716]:
+                        - generic [ref=e717]: P0 API loop
+                        - generic [ref=e718]: 14:06
+                    - button "P0 API loop 13:55" [ref=e719]:
+                      - generic [ref=e720]:
+                        - generic [ref=e721]: P0 API loop
+                        - generic [ref=e722]: 13:55
+                    - button "P0 API loop 13:05" [ref=e723]:
+                      - generic [ref=e724]:
+                        - generic [ref=e725]: P0 API loop
+                        - generic [ref=e726]: 13:05
+                    - button "P0 API loop 12:49" [ref=e727]:
+                      - generic [ref=e728]:
+                        - generic [ref=e729]: P0 API loop
+                        - generic [ref=e730]: 12:49
+                    - button "P0 API loop 01:48" [ref=e731]:
+                      - generic [ref=e732]:
+                        - generic [ref=e733]: P0 API loop
+                        - generic [ref=e734]: 01:48
+                    - button "P0 API loop 01:36" [ref=e735]:
+                      - generic [ref=e736]:
+                        - generic [ref=e737]: P0 API loop
+                        - generic [ref=e738]: 01:36
+                    - button "P0 API loop 00:26" [ref=e739]:
+                      - generic [ref=e740]:
+                        - generic [ref=e741]: P0 API loop
+                        - generic [ref=e742]: 00:26
+                    - button "P0 API loop 00:24" [ref=e743]:
+                      - generic [ref=e744]:
+                        - generic [ref=e745]: P0 API loop
+                        - generic [ref=e746]: 00:24
+                  - generic [ref=e747]:
+                    - generic [ref=e748]: 昨天
+                    - button "P0 API loop 23:55" [ref=e749]:
+                      - generic [ref=e750]:
+                        - generic [ref=e751]: P0 API loop
+                        - generic [ref=e752]: 23:55
+                    - button "P0 API loop 23:13" [ref=e753]:
+                      - generic [ref=e754]:
+                        - generic [ref=e755]: P0 API loop
+                        - generic [ref=e756]: 23:13
+                    - button "P0 API loop 22:15" [ref=e757]:
+                      - generic [ref=e758]:
+                        - generic [ref=e759]: P0 API loop
+                        - generic [ref=e760]: 22:15
+                    - button "P0 API loop 22:03" [ref=e761]:
+                      - generic [ref=e762]:
+                        - generic [ref=e763]: P0 API loop
+                        - generic [ref=e764]: 22:03
+                    - button "P0 API loop 21:56" [ref=e765]:
+                      - generic [ref=e766]:
+                        - generic [ref=e767]: P0 API loop
+                        - generic [ref=e768]: 21:56
+                    - button "P0 API loop 21:55" [ref=e769]:
+                      - generic [ref=e770]:
+                        - generic [ref=e771]: P0 API loop
+                        - generic [ref=e772]: 21:55
+                    - button "P0 API loop 20:42" [ref=e773]:
+                      - generic [ref=e774]:
+                        - generic [ref=e775]: P0 API loop
+                        - generic [ref=e776]: 20:42
+                    - button "P0 API loop 18:58" [ref=e777]:
+                      - generic [ref=e778]:
+                        - generic [ref=e779]: P0 API loop
+                        - generic [ref=e780]: 18:58
+                    - button "P0 API loop 18:38" [ref=e781]:
+                      - generic [ref=e782]:
+                        - generic [ref=e783]: P0 API loop
+                        - generic [ref=e784]: 18:38
+                    - button "P0 API loop 17:30" [ref=e785]:
+                      - generic [ref=e786]:
+                        - generic [ref=e787]: P0 API loop
+                        - generic [ref=e788]: 17:30
+                    - button "P0 API loop 17:19" [ref=e789]:
+                      - generic [ref=e790]:
+                        - generic [ref=e791]: P0 API loop
+                        - generic [ref=e792]: 17:19
+                    - button "P0 API loop 17:17" [ref=e793]:
+                      - generic [ref=e794]:
+                        - generic [ref=e795]: P0 API loop
+                        - generic [ref=e796]: 17:17
+                    - button "P0 API loop 17:13" [ref=e797]:
+                      - generic [ref=e798]:
+                        - generic [ref=e799]: P0 API loop
+                        - generic [ref=e800]: 17:13
+                    - button "P0 API loop 17:12" [ref=e801]:
+                      - generic [ref=e802]:
+                        - generic [ref=e803]: P0 API loop
+                        - generic [ref=e804]: 17:12
+                    - button "P0 API loop 16:53" [ref=e805]:
+                      - generic [ref=e806]:
+                        - generic [ref=e807]: P0 API loop
+                        - generic [ref=e808]: 16:53
+                    - button "P0 API loop 16:45" [ref=e809]:
+                      - generic [ref=e810]:
+                        - generic [ref=e811]: P0 API loop
+                        - generic [ref=e812]: 16:45
+                    - button "P0 API loop 16:34" [ref=e813]:
+                      - generic [ref=e814]:
+                        - generic [ref=e815]: P0 API loop
+                        - generic [ref=e816]: 16:34
+                    - button "P0 API loop 16:22" [ref=e817]:
+                      - generic [ref=e818]:
+                        - generic [ref=e819]: P0 API loop
+                        - generic [ref=e820]: 16:22
+                    - button "P0 API loop 16:14" [ref=e821]:
+                      - generic [ref=e822]:
+                        - generic [ref=e823]: P0 API loop
+                        - generic [ref=e824]: 16:14
+                    - button "P0 API loop 15:57" [ref=e825]:
+                      - generic [ref=e826]:
+                        - generic [ref=e827]: P0 API loop
+                        - generic [ref=e828]: 15:57
+                    - button "P0 API loop 15:49" [ref=e829]:
+                      - generic [ref=e830]:
+                        - generic [ref=e831]: P0 API loop
+                        - generic [ref=e832]: 15:49
+                    - button "P0 API loop 1天前" [ref=e833]:
+                      - generic [ref=e834]:
+                        - generic [ref=e835]: P0 API loop
+                        - generic [ref=e836]: 1天前
+              - button "刷新" [ref=e498]
+            - button "设置" [ref=e500]:
+              - img [ref=e502]
+              - text: 设置
+          - generic [ref=e508]:
+            - generic [ref=e509]:
+              - generic:
+                - generic "G:\\TapTap_Maker\\BlockyCars": BlockyCars
+              - generic [ref=e510]:
+                - button "Agent" [ref=e511]:
+                  - generic [ref=e513]: Agent
+                - generic [ref=e516]: CLI
+                - generic [ref=e518]: Bypass
+              - button "导出任务" [disabled] [ref=e520]:
+                - img [ref=e521]
+              - button "切换文件面板" [ref=e523]:
+                - img [ref=e524]
+            - generic [ref=e527]:
+              - generic [ref=e837]:
+                - generic [ref=e840]:
+                  - generic [ref=e842]: Agent 控制面已创建。当前阶段为 Phase 6 Stage 1：只读上下文、会话记录和动作预览，不自动执行。
+                  - generic [ref=e843]: 暂无会话数据，请先发送一条消息。
+                - generic [ref=e845]:
+                  - button "复制" [ref=e846] [cursor=pointer]
+                  - generic [ref=e847]: 先只读看一下当前项目状态。
+                  - img [ref=e849]
+                - generic [ref=e853]:
+                  - img [ref=e855]
+                  - paragraph [ref=e861]: 只读回答：已读取当前项目、日志和预览状态，没有请求副作用动作。
+                - generic [ref=e864]:
+                  - button "复制" [ref=e865] [cursor=pointer]
+                  - generic [ref=e866]: 把脚本改成 after api loop，然后构建。
+                  - img [ref=e868]
+                - generic [ref=e872]:
+                  - img [ref=e874]
+                  - generic [ref=e879]:
+                    - paragraph [ref=e880]: 我会生成文件修改和构建预览，等待确认后执行。
+                    - paragraph [ref=e881]: 已生成动作预览，尚未执行；请确认后执行。
+                - generic [ref=e885]:
+                  - generic [ref=e887]: 动作预览已审批：写入文件：src/main.lua。当前阶段只记录审批结果，不自动执行。
+                  - generic [ref=e888]: 暂无会话数据，请先发送一条消息。
+                - generic [ref=e893]:
+                  - paragraph [ref=e894]:
+                    - text: 动作已执行：写入文件：
+                    - button "📄 src/main.lua" [ref=e895] [cursor=pointer]:
+                      - generic [ref=e896]: 📄
+                      - generic [ref=e897]: src/main.lua
+                  - paragraph [ref=e898]:
+                    - text: 覆盖
+                    - button "📄 src/main.lua" [ref=e899] [cursor=pointer]:
+                      - generic [ref=e900]: 📄
+                      - generic [ref=e901]: src/main.lua
+                  - paragraph [ref=e902]: "--- a/src/main.lua +++ b/src/main.lua -return 'before' +return 'after api loop'"
+                - generic [ref=e906]:
+                  - generic [ref=e908]: 动作预览已审批：运行 Maker 构建。当前阶段只记录审批结果，不自动执行。
+                  - generic [ref=e909]: 暂无会话数据，请先发送一条消息。
+                - generic [ref=e914]:
+                  - paragraph [ref=e915]: 动作已执行：运行 Maker 构建
+                  - paragraph [ref=e916]: 工具：maker_build_current_directory 任务：f0f801d1-1edd-4cec-831b-e55ccd3d0117 · succeeded fixture build succeeded 构建日志文件：.maker\logs\build\build-success.txt
+                - generic [ref=e919]:
+                  - button "复制" [ref=e920] [cursor=pointer]
+                  - generic [ref=e921]: 生成一个金币图标。
+                  - img [ref=e923]
+                - generic [ref=e927]:
+                  - img [ref=e929]
+                  - generic [ref=e934]:
+                    - paragraph [ref=e935]: 我会先生成资源生成预览。
+                    - paragraph [ref=e936]: 已生成动作预览，尚未执行；请确认后执行。
+                - generic [ref=e940]:
+                  - generic [ref=e942]: 动作预览已审批：调用 Maker MCP：generate_image。当前阶段只记录审批结果，不自动执行。
+                  - generic [ref=e943]: 暂无会话数据，请先发送一条消息。
+                - generic [ref=e948]:
+                  - paragraph [ref=e949]: 动作已执行：调用 Maker MCP：generate_image
+                  - paragraph [ref=e950]:
+                    - text: "工具：generate_image 任务：55de59a8-68b3-4f10-bd81-3485d3ce2ece · succeeded {\"localPath\":\""
+                    - button "📄 assets/image/coin.png" [ref=e951] [cursor=pointer]:
+                      - generic [ref=e952]: 📄
+                      - generic [ref=e953]: assets/image/coin.png
+                    - text: "\",\"status\":\"succeeded\"}"
+              - generic [ref=e539]:
+                - generic [ref=e541]:
+                  - paragraph [ref=e546]: 给 Claude Code 发消息...
+                  - generic [ref=e547]: ⏎ 发送 · Ctrl⏎ 换行
+                  - button [disabled] [ref=e548]:
+                    - img [ref=e549]
+                - generic [ref=e551]:
+                  - button "附加文件" [ref=e552]:
+                    - img [ref=e553]
+                  - button "中思考" [ref=e556] [cursor=pointer]:
+                    - img [ref=e557]
+                    - generic [ref=e560]: 中思考
+                    - img [ref=e561]
+                  - button "回退" [ref=e955] [cursor=pointer]:
+                    - img [ref=e956]
+                    - generic [ref=e960]: 回退
+                  - button "Sonnet 4.6" [ref=e564]:
+                    - img [ref=e565]
+                    - text: Sonnet 4.6
+                    - img [ref=e568]
+          - generic [ref=e575]:
+            - generic [ref=e576]:
+              - generic [ref=e577]:
+                - button "文件" [ref=e578]:
+                  - img [ref=e579]
+                  - text: 文件
+                - button "技能" [ref=e581]:
+                  - img [ref=e582]
+                  - text: 技能
+                - button "游戏预览" [ref=e589]:
+                  - img [ref=e590]
+                  - text: 游戏预览
+              - button "关闭面板" [ref=e593]:
+                - img [ref=e594]
+            - generic [ref=e597]:
+              - generic [ref=e598]:
+                - button "游戏预览" [ref=e600]:
+                  - img [ref=e601]
+                  - text: 游戏预览
+                - generic [ref=e603]:
+                  - button "重新加载游戏预览" [ref=e604]:
+                    - img [ref=e605]
+                  - button "隐藏游戏预览" [ref=e610]:
+                    - img [ref=e611]
+                  - button "关闭右侧面板" [ref=e616]:
+                    - img [ref=e617]
+              - generic [ref=e620]:
+                - generic:
+                  - generic:
+                    - generic:
+                      - img [ref=e623]
+                      - heading "桌面原生预览未启用" [level=2] [ref=e961]
+                      - paragraph [ref=e626]: 当前页面没有连接到桌面端原生命令，无法嵌入云端 iframe 预览。
+                      - button "打开网页预览" [ref=e962]:
+                        - img [ref=e628]
+                        - text: 打开网页预览
+    - region "Notifications alt+T"
+  - generic [ref=e409]:
+    - alert
+    - alert

@@ -1,0 +1,99 @@
+[     130ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=e5458717:20102
+[   72354ms] [ERROR] Invalid hook call. Hooks can only be called inside of the body of a function component. This could happen for one of the following reasons:
+1. You might have mismatching versions of React and the renderer (such as React DOM)
+2. You might be breaking the Rules of Hooks
+3. You might have more than one copy of React in the same app
+See https://react.dev/link/invalid-hook-call for tips about how to debug and fix this problem. @ http://127.0.0.1:5173/src/lib/developerMode.ts:89
+[   72361ms] [ERROR] Invalid hook call. Hooks can only be called inside of the body of a function component. This could happen for one of the following reasons:
+1. You might have mismatching versions of React and the renderer (such as React DOM)
+2. You might be breaking the Rules of Hooks
+3. You might have more than one copy of React in the same app
+See https://react.dev/link/invalid-hook-call for tips about how to debug and fix this problem. @ http://127.0.0.1:5173/src/lib/developerMode.ts:89
+[   72363ms] TypeError: Cannot read properties of null (reading 'useContext')
+    at exports.useContext (http://127.0.0.1:5173/node_modules/.vite/deps/chunk-JCBMLN7T.js?v=336d816a:911:27)
+    at useDndContext (http://127.0.0.1:5173/node_modules/.vite/deps/chunk-4BRXIR2L.js?v=336d816a:3088:39)
+    at SortableContext (http://127.0.0.1:5173/node_modules/.vite/deps/@dnd-kit_sortable.js?v=cba727a6:273:7)
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=e5458717:18509:20)
+    at renderWithHooks (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=e5458717:5654:24)
+    at updateFunctionComponent (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=e5458717:7475:21)
+    at beginWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=e5458717:8525:20)
+    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=e5458717:997:72)
+    at performUnitOfWork (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=e5458717:12561:98)
+    at workLoopSync (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=e5458717:12424:43)
+[   72363ms] [WARNING] %s
+
+%s
+ An error occurred in the <SortableContext> component. Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries. @ http://127.0.0.1:5173/src/lib/developerMode.ts:95
+[   73399ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:20102
+[  150616ms] TypeError: Cannot read properties of undefined (reading 'metadata')
+    at getCurrentWindow (http://127.0.0.1:5173/node_modules/.vite/deps/chunk-FNVSROUE.js?v=336d816a:49:48)
+    at getCurrentWebview (http://127.0.0.1:5173/node_modules/.vite/deps/@tauri-apps_api_webview.js?v=336d816a:26:22)
+    at http://127.0.0.1:5173/src/features/agent/tokenicode/upstream/hooks/useFileAttachments.ts:211:5
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:18567:20)
+    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:997:72)
+    at commitHookEffectListMount (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:9411:163)
+    at commitHookPassiveMountEffects (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:9465:60)
+    at commitPassiveMountOnFiber (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:11040:29)
+    at recursivelyTraversePassiveMountEffects (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:11010:13)
+    at commitPassiveMountOnFiber (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:11201:13)
+[  150616ms] [WARNING] %s
+
+%s
+ An error occurred in the <InputBar> component. Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries. @ http://127.0.0.1:5173/src/lib/developerMode.ts:95
+[  150617ms] TypeError: Cannot read properties of undefined (reading 'metadata')
+    at getCurrentWindow (http://127.0.0.1:5173/node_modules/.vite/deps/chunk-FNVSROUE.js?v=336d816a:49:48)
+    at getCurrentWebview (http://127.0.0.1:5173/node_modules/.vite/deps/@tauri-apps_api_webview.js?v=336d816a:26:22)
+    at http://127.0.0.1:5173/src/features/agent/tokenicode/upstream/hooks/useFileAttachments.ts:211:5
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:18567:20)
+    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:997:72)
+    at commitHookEffectListMount (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:9411:163)
+    at commitHookPassiveMountEffects (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:9465:60)
+    at reconnectPassiveEffects (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:11273:13)
+    at doubleInvokeEffectsOnFiber (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:13339:135)
+    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:997:72)
+[  150616ms] [WARNING] %s
+
+%s
+ An error occurred in the <InputBar> component. Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries. @ http://127.0.0.1:5173/src/lib/developerMode.ts:95
+[  251367ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:20102
+[  297516ms] [ERROR] [commandStore] fetchCommands failed: TypeError: Cannot read properties of undefined (reading 'invoke')
+    at invoke (http://127.0.0.1:5173/node_modules/.vite/deps/chunk-DOSDKB6Z.js?v=336d816a:109:37)
+    at Object.listAllCommands (http://127.0.0.1:5173/src/features/agent/tokenicode/upstream/lib/tauri-bridge.ts:57:29)
+    at Object.fetchCommands (http://127.0.0.1:5173/src/features/agent/tokenicode/upstream/stores/commandStore.ts:10:37)
+    at http://127.0.0.1:5173/src/features/agent/tokenicode/upstream/components/chat/InputBar.tsx?t=1783404120797:480:32
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:18567:20)
+    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:997:72)
+    at commitHookEffectListMount (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:9411:163)
+    at commitHookPassiveMountEffects (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:9465:60)
+    at commitPassiveMountOnFiber (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:11040:29)
+    at recursivelyTraversePassiveMountEffects (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:11010:13) @ http://127.0.0.1:5173/src/lib/developerMode.ts:89
+[  297516ms] [ERROR] [commandStore] fetchCommands failed: TypeError: Cannot read properties of undefined (reading 'invoke')
+    at invoke (http://127.0.0.1:5173/node_modules/.vite/deps/chunk-DOSDKB6Z.js?v=336d816a:109:37)
+    at Object.listAllCommands (http://127.0.0.1:5173/src/features/agent/tokenicode/upstream/lib/tauri-bridge.ts:57:29)
+    at Object.fetchCommands (http://127.0.0.1:5173/src/features/agent/tokenicode/upstream/stores/commandStore.ts:10:37)
+    at http://127.0.0.1:5173/src/features/agent/tokenicode/upstream/components/chat/InputBar.tsx?t=1783404120797:480:32
+    at Object.react_stack_bottom_frame (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:18567:20)
+    at runWithFiberInDEV (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:997:72)
+    at commitHookEffectListMount (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:9411:163)
+    at commitHookPassiveMountEffects (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:9465:60)
+    at reconnectPassiveEffects (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:11273:13)
+    at doubleInvokeEffectsOnFiber (http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:13339:135) @ http://127.0.0.1:5173/src/lib/developerMode.ts:89
+[  383869ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:20102
+[ 4577634ms] [ERROR] The final argument passed to %s changed size between renders. The order and size of this array must remain constant.
+
+Previous: %s
+Incoming: %s useEffect [[object Object],[object Object],[object Object], 87c0c0af-4df8-4e5a-9ee0-71700816383f, , [object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object], false, G:\TapTap_Maker\BlockyCars, taptap-agent-draft:e4ecd5c5-a168-4e7e-bf32-24d12010fdc0, G:\TapTap_Maker\BlockyCars, 87c0c0af-4df8-4e5a-9ee0-71700816383f] [87c0c0af-4df8-4e5a-9ee0-71700816383f, , [object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object],[object Object], false, G:\TapTap_Maker\BlockyCars, taptap-agent-draft:e4ecd5c5-a168-4e7e-bf32-24d12010fdc0, G:\TapTap_Maker\BlockyCars, 87c0c0af-4df8-4e5a-9ee0-71700816383f] @ http://127.0.0.1:5173/src/lib/developerMode.ts:89
+[ 4729520ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_RESET @ http://127.0.0.1:8787/api/agent/sessions/87c0c0af-4df8-4e5a-9ee0-71700816383f/events:0
+[ 5000165ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:5173/src/features/agent/tokenicode/bridge/TokenicodeTimeline.tsx?t=1783408899046:0
+[ 5000165ms] [ERROR] [vite] Failed to reload /src/features/agent/tokenicode/bridge/TokenicodeTimeline.tsx. This could be due to syntax errors or importing non-existent modules. (see errors above) @ http://127.0.0.1:5173/src/lib/developerMode.ts:89
+[ 5000168ms] [ERROR] Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:5173/src/features/agent/tokenicode/bridge/TokenicodeRichParts.tsx?t=1783408899047:0
+[ 5000169ms] [ERROR] [vite] Failed to reload /src/features/agent/tokenicode/bridge/TokenicodeRichParts.tsx. This could be due to syntax errors or importing non-existent modules. (see errors above) @ http://127.0.0.1:5173/src/lib/developerMode.ts:89
+[ 5000345ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:20102
+[ 5008581ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:20102
+[ 5019206ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:20102
+[ 5058342ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:20102
+[ 6019171ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:20102
+[ 6107715ms] [INFO] %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold @ http://127.0.0.1:5173/node_modules/.vite/deps/react-dom_client.js?v=336d816a:20102

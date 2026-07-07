@@ -189,7 +189,7 @@ UrhoX 蒸馏知识库：12
 - Module：Maker Agent Harness。
 - Interface：单轮 turn 输入、runtime events、assistant message、action previews、evidence bundle、session update。
 - Implementation：Rule Gate、Stage Router、Context Loader、Tool Authority、Action Preview、Validation Gate、Reporter。
-- Seam：server agent runtime 和 web timeline 之间的 Runtime Event Contract。
+- Seam：server agent runtime 和 desktop UI timeline 之间的 Runtime Event Contract。
 - Adapter：Codex CLI、OpenAI-compatible、Anthropic、后续 Pi 或其他 provider。
 
 这个 Module 有深度，因为它把很多复杂行为收在一个小 Interface 后面：
@@ -478,12 +478,12 @@ final_report
 优先文件需研发前复核：
 
 ```text
-apps/web/src/features/agent/assistant-ui/Thread.tsx
-apps/web/src/features/agent/components/AgentProcessTimeline.tsx
-apps/web/src/features/agent/components/AgentRichParts.tsx
-apps/web/src/features/agent/components/AgentChatUiComponents.tsx
-apps/web/src/features/agent/contracts.ts
-apps/web/src/features/agent/api.ts
+apps/desktop/src/features/agent/assistant-ui/Thread.tsx
+apps/desktop/src/features/agent/components/AgentProcessTimeline.tsx
+apps/desktop/src/features/agent/components/AgentRichParts.tsx
+apps/desktop/src/features/agent/components/AgentChatUiComponents.tsx
+apps/desktop/src/features/agent/contracts.ts
+apps/desktop/src/features/agent/api.ts
 ```
 
 ### Step 4：Server 侧 Harness 骨架

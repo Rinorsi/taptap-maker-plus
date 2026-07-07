@@ -19,7 +19,7 @@ export const config = {
   workspaceRoot,
   dataDir,
   databasePath: path.join(dataDir, "taptap-maker-plus.sqlite"),
-  webDistDir: process.env.TAPTAP_WEB_DIST_DIR ?? path.join(workspaceRoot, "apps", "web", "dist"),
+  desktopUiDistDir: process.env.TAPTAP_DESKTOP_UI_DIST_DIR ?? path.join(workspaceRoot, "apps", "desktop", "dist"),
   makerNpmCacheDir: process.env.TAPTAP_MAKER_NPM_CACHE_DIR ?? path.join(dataDir, "npm-cache"),
   mcpLogDir: process.env.TAPTAP_MCP_LOG_DIR ?? path.join(dataDir, "mcp-logs"),
   makerProjectsRoot: process.env.TAPTAP_MAKER_PROJECTS_ROOT ?? defaultMakerProjectsRoot,

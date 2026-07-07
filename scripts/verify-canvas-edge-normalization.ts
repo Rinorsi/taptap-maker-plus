@@ -2,7 +2,7 @@ import {
   cleanCanvasEdgeForStorage,
   migrateCanvasStoragePayload,
   normalizeCanvasEdges,
-} from "../apps/web/src/features/canvas-core/storage";
+} from "../apps/desktop/src/features/canvas-core/storage";
 import type { Edge } from "@xyflow/react";
 
 const dirtyEdge = {

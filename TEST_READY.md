@@ -11,7 +11,7 @@ The Playwright configuration and test cases have been set up and verified succes
 - **Target URL**: `http://127.0.0.1:5173/?agentUiDebug=1` (renders the interactive transcript gallery mockup)
 - **Parallel Mode**: Enabled (`fullyParallel: true`)
 - **Timeout**: 120000ms
-- **Vite Dev Server Lifecycle Manager**: `node scripts/ensure-dev-web.mjs`
+- **Vite Dev Server Lifecycle Manager**: `node scripts/ensure-dev-desktop-ui.mjs`
 
 ## Coverage Summary (60 Tests)
 - **Feature 1: Dark Mode Visual Compliance** (10 tests: 5 Tier 1, 5 Tier 2)

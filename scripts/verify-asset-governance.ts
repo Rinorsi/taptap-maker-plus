@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { buildAssetDirectoryTree, filterAssetsForDirectory, flattenDirectoryTree } from "../apps/web/src/features/assets/assetTree.ts";
-import { collectBatchModelGovernanceActions, defaultAssetImportFolders, managedAssetRoots, modelGovernanceCategoryLabels, modelGovernanceLabels, modelPackageBelongsToGovernanceCategory } from "../apps/web/src/features/assets/assetGovernance.ts";
+import { buildAssetDirectoryTree, filterAssetsForDirectory, flattenDirectoryTree } from "../apps/desktop/src/features/assets/assetTree.ts";
+import { collectBatchModelGovernanceActions, defaultAssetImportFolders, managedAssetRoots, modelGovernanceCategoryLabels, modelGovernanceLabels, modelPackageBelongsToGovernanceCategory } from "../apps/desktop/src/features/assets/assetGovernance.ts";
 import { serverManagedAssetRoots } from "../apps/server/src/services/assetGovernance.ts";
 import { sqlite, upsertProject } from "../apps/server/src/lib/db.ts";
 import { scanAssetReferences } from "../apps/server/src/services/assetReferenceScanner.ts";
 import { scanProjectAssets } from "../apps/server/src/services/assetScanner.ts";
 import { discardModelPackage, restoreModelPackage, scanModelPackages, updateResourceTable } from "../apps/server/src/services/modelPackage.ts";
-import type { AssetSummary } from "../apps/web/src/api.ts";
+import type { AssetSummary } from "../apps/desktop/src/api.ts";
 import type { ProjectSummary } from "../apps/server/src/types.ts";
 
 function asset(relativePath: string, assetType: AssetSummary["assetType"] = "image"): AssetSummary {
@@ -216,21 +216,21 @@ function readSourceFile(relativePath: string) {
 }
 
 function verifyStudioAssetManagerUsage() {
-  const assetHub = readSourceFile("apps/web/src/features/assets/AssetHub.tsx");
+  const assetHub = readSourceFile("apps/desktop/src/features/assets/AssetHub.tsx");
   assert(assetHub.includes("<AssetManagerPanel"), "Asset Hub should use the full asset manager");
   assert(!assetHub.includes("showDirectoryTree={false}"), "Asset Hub should keep the directory tree");
 
   for (const relativePath of [
-    "apps/web/src/features/generation/ImageStudio.tsx",
-    "apps/web/src/features/generation/VideoStudio.tsx",
-    "apps/web/src/features/generation/MusicStudio.tsx"
+    "apps/desktop/src/features/generation/ImageStudio.tsx",
+    "apps/desktop/src/features/generation/VideoStudio.tsx",
+    "apps/desktop/src/features/generation/MusicStudio.tsx"
   ]) {
     const source = readSourceFile(relativePath);
     assert(source.includes("AssetManagerPanel"), `${relativePath} should use AssetManagerPanel`);
     assert(source.includes("showDirectoryTree={false}"), `${relativePath} should use compact asset manager without the side directory tree`);
   }
 
-  const modelStudio = readSourceFile("apps/web/src/features/generation/Model3DStudio.tsx");
+  const modelStudio = readSourceFile("apps/desktop/src/features/generation/Model3DStudio.tsx");
   assert(!modelStudio.includes("AssetManagerPanel"), "Model3DStudio should use model package governance, not ordinary asset manager");
 }
 

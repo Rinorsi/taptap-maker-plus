@@ -25,6 +25,9 @@ import { listAnthropicModels, testAnthropicFirstByte } from "./anthropicProvider
 import { listOpenAiCompatibleModels, testOpenAiCompatibleFirstByte } from "./openaiCompatibleProvider.js";
 import { setupBundledCodexCli } from "./codexRuntimeBridge.js";
 import { getAgentSession as getAgentSessionRecord, listAgentMessageIndex, listAgentMessagesPage } from "./sessionRepository.js";
+import { createAgentTeam, deleteAgentTeam, getAgentTeam, listAgentTeams } from "./teamStore.js";
+import { subscribeAgentSessionEvents } from "./sessionEvents.js";
+import { agentRuntimeSessionManager } from "./agentRuntimeSessionManager.js";
 
 const agentContextQuerySchema = z.object({
   projectId: z.string().min(1).optional(),
@@ -53,14 +56,45 @@ const agentSessionUpdateSchema = z.object({
 const agentMessageAttachmentSchema = z.object({
   fileName: z.string().min(1).max(180),
   mimeType: z.string().max(120).default("application/octet-stream"),
-  sizeBytes: z.number().int().min(0).max(8 * 1024 * 1024),
-  dataUrl: z.string().min(1)
+  sizeBytes: z.number().int().min(0).max(64 * 1024 * 1024).default(0),
+  dataUrl: z.string().min(1).optional(),
+  path: z.string().min(1).max(2000).optional()
+}).refine((attachment) => Boolean(attachment.dataUrl || attachment.path), {
+  message: "attachment must include dataUrl or path",
+  path: ["dataUrl"]
+});
+
+const agentMessageReferencePayloadSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("project"), projectId: z.string().min(1), name: z.string().min(1), rootPath: z.string().min(1) }),
+  z.object({ kind: z.literal("tool"), toolName: z.string().min(1), category: z.string().min(1), required: z.array(z.string()) }),
+  z.object({ kind: z.literal("asset"), assetId: z.string().min(1), projectId: z.string().min(1), relativePath: z.string().min(1), absolutePath: z.string().min(1), assetType: z.string().min(1) }),
+  z.object({ kind: z.literal("task"), taskId: z.string().min(1), projectId: z.string().min(1), toolName: z.string().min(1), status: z.string().min(1) }),
+  z.object({ kind: z.literal("build-log"), projectId: z.string().min(1), relativePath: z.string().min(1), name: z.string().min(1) }),
+  z.object({ kind: z.literal("runtime-log"), projectId: z.string().min(1), relativePath: z.string().min(1), name: z.string().min(1) }),
+  z.object({ kind: z.literal("preview"), projectId: z.string().min(1).optional(), active: z.boolean(), hidden: z.boolean(), muted: z.boolean() }),
+  z.object({ kind: z.literal("knowledge"), docId: z.string().min(1), title: z.string().min(1), relativePath: z.string().min(1), category: z.string().min(1), summary: z.string().max(1000), referenceOnly: z.literal(true) })
+]);
+
+const agentMessageReferenceSchema = z.object({
+  id: z.string().min(1).max(240),
+  kind: z.enum(["project", "tool", "asset", "task", "build-log", "runtime-log", "preview", "knowledge"]),
+  label: z.string().min(1).max(240),
+  detail: z.string().max(1000),
+  insertText: z.string().min(1).max(500),
+  payload: agentMessageReferencePayloadSchema
+}).refine((reference) => reference.kind === reference.payload.kind, {
+  message: "reference kind must match payload kind",
+  path: ["payload", "kind"]
 });
 
 const agentMessageCreateSchema = z.object({
   content: z.string().min(1).max(20000),
   projectId: z.string().min(1).optional(),
   attachments: z.array(agentMessageAttachmentSchema).max(8).optional(),
+  attachmentSourceMessageId: z.string().min(1).optional(),
+  continueSourceMessageId: z.string().min(1).optional(),
+  replaceFromMessageId: z.string().min(1).optional(),
+  references: z.array(agentMessageReferenceSchema).max(24).optional(),
   page: z.object({
     activeTab: z.enum(["status", "tools", "gameLogs", "logs", "errors"]).optional(),
     selection: z.union([
@@ -148,6 +182,37 @@ const agentRuntimeModelsSchema = z.object({
   forceRefresh: z.boolean().optional()
 });
 
+const agentTeamCreateSchema = z.object({
+  teamName: z.string().min(1).max(120),
+  description: z.string().max(1000).optional(),
+  agentType: z.string().min(1).max(120).optional(),
+  leadSessionId: z.string().min(1).max(240).optional()
+});
+
+const agentRuntimeSessionSpawnSchema = z.object({
+  sessionId: z.string().min(1).optional(),
+  title: z.string().min(1).max(120).optional(),
+  mode: agentModeSchema.optional(),
+  projectId: z.string().min(1).optional()
+});
+
+const agentRuntimeSessionInputSchema = z.object({
+  content: z.string().min(1).max(20000),
+  projectId: z.string().min(1).optional(),
+  attachments: z.array(agentMessageAttachmentSchema).max(8).optional(),
+  references: z.array(agentMessageReferenceSchema).max(24).optional(),
+  page: agentMessageCreateSchema.shape.page.optional()
+});
+
+const agentRuntimeControlResponseSchema = z.object({
+  requestId: z.string().min(1),
+  allow: z.boolean(),
+  input: z.record(z.string(), z.unknown()).optional(),
+  messageId: z.string().min(1).optional(),
+  toolName: z.string().min(1).optional(),
+  toolUseId: z.string().min(1).optional()
+});
+
 function pageStateFromQuery(query: z.infer<typeof agentContextQuerySchema>) {
   const page = {
     activeTab: query.activeTab,
@@ -209,6 +274,70 @@ export function registerAgentRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/agent/runtime/open-setup", async () => ({ result: await setupBundledCodexCli(), status: await getAgentRuntimeStatus() }));
+  app.get("/api/agent/teams", async () => ({ teams: listAgentTeams() }));
+
+  app.post<{ Body: unknown }>("/api/agent/teams", async (request, reply) => {
+    const parsed = agentTeamCreateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    return { team: createAgentTeam(parsed.data) };
+  });
+
+  app.get<{ Params: { teamName: string } }>("/api/agent/teams/:teamName", async (request, reply) => {
+    const team = getAgentTeam(request.params.teamName);
+    if (!team) return reply.code(404).send({ error: `Agent team not found: ${request.params.teamName}` });
+    return { team };
+  });
+
+  app.delete<{ Params: { teamName: string } }>("/api/agent/teams/:teamName", async (request, reply) => {
+    const team = deleteAgentTeam(request.params.teamName);
+    if (!team) return reply.code(404).send({ error: `Agent team not found: ${request.params.teamName}` });
+    return { ok: true, team, teams: listAgentTeams() };
+  });
+
+  app.post<{ Body: unknown }>("/api/agent/runtime-sessions", async (request, reply) => {
+    const parsed = agentRuntimeSessionSpawnSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    return agentRuntimeSessionManager.spawn(parsed.data);
+  });
+
+  app.post<{ Params: { runtimeSessionId: string }; Body: unknown }>("/api/agent/runtime-sessions/:runtimeSessionId/input", async (request, reply) => {
+    const parsed = agentRuntimeSessionInputSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const result = await agentRuntimeSessionManager.sendInput({
+      runtimeSessionId: request.params.runtimeSessionId,
+      content: parsed.data.content,
+      projectId: parsed.data.projectId,
+      page: parsed.data.page,
+      attachments: parsed.data.attachments,
+      references: parsed.data.references
+    });
+    if (!result) return reply.code(404).send({ error: `Agent runtime session not found: ${request.params.runtimeSessionId}` });
+    if (!result.accepted) return reply.code(409).send(result);
+    return result;
+  });
+
+  app.post<{ Params: { runtimeSessionId: string }; Body: unknown }>("/api/agent/runtime-sessions/:runtimeSessionId/control-response", async (request, reply) => {
+    const parsed = agentRuntimeControlResponseSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });
+    const result = await agentRuntimeSessionManager.respondControlRequest({
+      runtimeSessionId: request.params.runtimeSessionId,
+      requestId: parsed.data.requestId,
+      allow: parsed.data.allow,
+      input: parsed.data.input,
+      messageId: parsed.data.messageId,
+      toolName: parsed.data.toolName,
+      toolUseId: parsed.data.toolUseId
+    });
+    if (!result) return reply.code(404).send({ error: `Agent runtime session not found: ${request.params.runtimeSessionId}` });
+    return result;
+  });
+
+  app.post<{ Params: { runtimeSessionId: string } }>("/api/agent/runtime-sessions/:runtimeSessionId/stop", async (request, reply) => {
+    const detail = await agentRuntimeSessionManager.stop(request.params.runtimeSessionId);
+    if (!detail) return reply.code(404).send({ error: `Agent runtime session not found: ${request.params.runtimeSessionId}` });
+    return { runtimeSessionId: request.params.runtimeSessionId, detail };
+  });
+
   app.get("/api/agent/sessions", async () => getAgentControlSurface());
 
   app.post<{ Body: unknown }>("/api/agent/sessions", async (request, reply) => {
@@ -221,6 +350,27 @@ export function registerAgentRoutes(app: FastifyInstance) {
     const result = await readAgentSession(request.params.sessionId);
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
     return result;
+  });
+
+  app.get<{ Params: { sessionId: string } }>("/api/agent/sessions/:sessionId/events", async (request, reply) => {
+    const session = getAgentSessionRecord(request.params.sessionId);
+    if (!session) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });
+    const requestOrigin = request.headers.origin;
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      "Connection": "keep-alive",
+      "Access-Control-Allow-Origin": typeof requestOrigin === "string" ? requestOrigin : "*",
+      "Vary": "Origin",
+      "X-Accel-Buffering": "no"
+    });
+    const send = (event: unknown) => {
+      reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+    };
+    send({ type: "connected", sessionId: request.params.sessionId });
+    const unsubscribe = subscribeAgentSessionEvents(request.params.sessionId, send);
+    request.raw.on("close", unsubscribe);
   });
 
   app.patch<{ Params: { sessionId: string }; Body: unknown }>("/api/agent/sessions/:sessionId", async (request, reply) => {
@@ -280,6 +430,10 @@ export function registerAgentRoutes(app: FastifyInstance) {
       projectId: parsed.data.projectId,
       page: parsed.data.page,
       attachments: parsed.data.attachments,
+      attachmentSourceMessageId: parsed.data.attachmentSourceMessageId,
+      continueSourceMessageId: parsed.data.continueSourceMessageId,
+      replaceFromMessageId: parsed.data.replaceFromMessageId,
+      references: parsed.data.references,
       signal: controller.signal
     });
     if (!result) return reply.code(404).send({ error: `Agent session not found: ${request.params.sessionId}` });

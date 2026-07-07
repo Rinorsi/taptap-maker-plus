@@ -3,7 +3,7 @@ import type { Node } from "@xyflow/react";
 import {
   cleanCanvasNodeForStorage,
   createCanvasStoragePayload,
-} from "../apps/web/src/features/canvas-core/storage";
+} from "../apps/desktop/src/features/canvas-core/storage";
 
 const resultNode: Node = {
   id: "result-1",

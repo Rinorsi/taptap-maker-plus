@@ -44,9 +44,9 @@ type AddFileResult = {
 export function getDesktopResourceReadiness(): DesktopResourceReadiness {
   ensureDiagnosticRuntimeDirectories();
   const checks: DesktopResourceCheck[] = [
-    directoryCheck("Web dist", config.webDistDir, true),
-    fileCheck("Web index", path.join(config.webDistDir, "index.html"), true),
-    fileCheck("Desktop loading page", path.join(config.webDistDir, "desktop-loading.html"), true),
+    directoryCheck("Desktop UI dist", config.desktopUiDistDir, true),
+    fileCheck("Desktop UI index", path.join(config.desktopUiDistDir, "index.html"), true),
+    fileCheck("Desktop loading page", path.join(config.desktopUiDistDir, "desktop-loading.html"), true),
     directoryCheck("Server dist", path.join(config.workspaceRoot, "apps", "server", "dist"), true),
     fileCheck("Server entry", path.join(config.workspaceRoot, "apps", "server", "dist", "index.js"), true),
     fileCheck("Desktop runtime manifest", path.join(config.workspaceRoot, "desktop-runtime-manifest.json"), process.env.NODE_ENV === "production"),
@@ -197,7 +197,7 @@ function buildSummary(generatedAt: string, project: ProjectSummary | undefined, 
       workspaceRoot: config.workspaceRoot,
       dataDir: config.dataDir,
       databasePath: config.databasePath,
-      webDistDir: config.webDistDir,
+      desktopUiDistDir: config.desktopUiDistDir,
       makerProjectsRoot: config.makerProjectsRoot,
       makerNpmCacheDir: config.makerNpmCacheDir,
       mcpLogDir: config.mcpLogDir,

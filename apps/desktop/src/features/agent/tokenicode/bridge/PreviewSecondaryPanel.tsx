@@ -1,0 +1,998 @@
+import {
+  EyeOff,
+  Folder,
+  Gamepad2,
+  RefreshCw,
+  Wrench,
+  XIcon,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
+import type { RuntimeStatus } from "../../../../api";
+import { cn } from "../../../../lib/utils";
+import { openExternalUrl } from "../../../../lib/externalLinks";
+import { readStoredPreference } from "../../../settings/preferences";
+import {
+  closeLocalMakerPreview,
+  closeMakerPreview,
+  hideLocalMakerPreview,
+  hideMakerPreview,
+  isMakerPreviewWebViewAvailable,
+  makerPreviewUrl,
+  type MakerPreviewBounds,
+  openLocalMakerPreview,
+  openMakerPreview,
+  reloadLocalMakerPreview,
+  reloadMakerPreview,
+  setLocalMakerPreviewBounds,
+  setMakerPreviewBounds,
+  setMakerPreviewTheme,
+  showLocalMakerPreview,
+  showMakerPreview,
+} from "../../remoteMakerPreview";
+
+const MAKER_PREVIEW_INSTANCE_EVENT = "taptap:maker-preview-instance";
+const MAKER_PREVIEW_LOAD_EVENT = "taptap:maker-preview-load";
+const MAKER_PREVIEW_HIDE_REQUESTED_EVENT = "taptap:maker-preview-hide-requested";
+const LOCAL_MAKER_PREVIEW_EVENT = "taptap:local-maker-preview";
+const MAKER_PREVIEW_RESYNC_EVENT = "taptap:maker-preview-resync";
+const MAKER_PREVIEW_HIDDEN_STORAGE_PREFIX = "taptap.makerPreview.hidden.";
+const MAKER_PREVIEW_GAME_IFRAME_STORAGE_PREFIX = "taptap.makerPreview.gameIframeSrc.";
+
+type MakerPreviewMode = "cloud" | "local";
+
+type MakerPreviewInstanceState = {
+  active: boolean;
+  projectId?: string;
+  muted: boolean;
+};
+
+type MakerPreviewLoadPayload = {
+  event?: string;
+  url?: string;
+  href?: string | null;
+  gameIframeSrc?: string | null;
+  gamePage?: boolean;
+  shellInstalled?: boolean;
+  shellHasViewport?: boolean;
+  shellChildCount?: number;
+  probeSnapshot?: string | null;
+  probeError?: string | null;
+  payload?: {
+    projectId?: string;
+    projectRoot?: string;
+    scriptPath?: string;
+    processId?: number;
+    error?: string;
+  };
+};
+
+function dispatchMakerPreviewInstanceState(detail: { active: boolean; projectId?: string; muted: boolean }) {
+  window.dispatchEvent(new CustomEvent(MAKER_PREVIEW_INSTANCE_EVENT, { detail }));
+}
+
+function shouldKeepMakerPreviewInBackground() {
+  return readStoredPreference("makerPreviewBackground") === "keep";
+}
+
+function shouldCloseMakerPreviewOnBackground() {
+  return readStoredPreference("makerPreviewBackground") !== "keep" || readStoredPreference("makerPreviewBackgroundAudio") === "mute";
+}
+
+function hasBlockingAppDialog() {
+  const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]'));
+  return dialogs.some((dialog) => {
+    if (dialog.closest("[data-taptap-maker-preview-ignore-dialog]")) return false;
+    const style = window.getComputedStyle(dialog);
+    if (style.display === "none" || style.visibility === "hidden" || style.pointerEvents === "none") return false;
+    const rect = dialog.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  });
+}
+
+function makerPreviewHiddenStorageKey(projectId: string) {
+  return `${MAKER_PREVIEW_HIDDEN_STORAGE_PREFIX}${projectId}`;
+}
+
+function makerPreviewGameIframeStorageKey(projectId: string) {
+  return `${MAKER_PREVIEW_GAME_IFRAME_STORAGE_PREFIX}${projectId}`;
+}
+
+function readStoredMakerPreviewHidden(projectId?: string) {
+  if (!projectId) return false;
+  return localStorage.getItem(makerPreviewHiddenStorageKey(projectId)) === "true";
+}
+
+function writeStoredMakerPreviewHidden(projectId: string | undefined, hidden: boolean) {
+  if (!projectId) return;
+  localStorage.setItem(makerPreviewHiddenStorageKey(projectId), String(hidden));
+}
+
+function readStoredMakerPreviewGameIframeSrc(projectId?: string) {
+  if (!projectId) return "";
+  return localStorage.getItem(makerPreviewGameIframeStorageKey(projectId)) ?? "";
+}
+
+function writeStoredMakerPreviewGameIframeSrc(projectId: string | undefined, src: string | undefined | null) {
+  if (!projectId || !src) return;
+  localStorage.setItem(makerPreviewGameIframeStorageKey(projectId), src);
+}
+
+export function TokenicodeSecondaryPanel({
+  projectName,
+  projectId,
+  makerProjectId,
+  projectRoot,
+  theme,
+  runtimeStatus,
+  pendingPreviewCount,
+  onClose,
+  onPreviewHiddenChange,
+}: {
+  projectName?: string;
+  projectId?: string;
+  makerProjectId?: string;
+  projectRoot?: string;
+  theme: "light" | "dark";
+  runtimeStatus: RuntimeStatus;
+  pendingPreviewCount: number;
+  onClose: () => void;
+  onPreviewHiddenChange?: (hidden: boolean) => void;
+}) {
+  const [reloadSignal, setReloadSignal] = useState(0);
+  const [hideSignal, setHideSignal] = useState(0);
+  return (
+    <div className="flex h-full flex-col bg-[var(--color-bg-sidebar)]">
+      <div className="flex items-center justify-between border-b border-[var(--color-border-subtle)] px-3 pb-2 pt-6">
+        <div className="flex min-w-0 items-center gap-2">
+          <button className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-accent)]/10 px-2.5 py-1.5 text-[13px] font-medium text-[var(--color-accent)]">
+            <Gamepad2 className="h-3.5 w-3.5" />
+            游戏预览
+          </button>
+          {pendingPreviewCount > 0 ? (
+            <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-medium text-amber-500">
+              {pendingPreviewCount} 个动作待确认
+            </span>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setReloadSignal((value) => value + 1)}
+            className="rounded-lg p-1.5 text-[var(--color-text-tertiary)] transition-smooth hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text-primary)]"
+            title="重新加载游戏预览"
+            aria-label="重新加载游戏预览"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setHideSignal((value) => value + 1)}
+            className="rounded-lg p-1.5 text-[var(--color-text-tertiary)] transition-smooth hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text-primary)]"
+            title="隐藏游戏预览"
+            aria-label="隐藏游戏预览"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[var(--color-text-tertiary)] transition-smooth hover:bg-[var(--color-bg-tertiary)] hover:text-[var(--color-text-primary)]"
+            title="关闭右侧面板"
+            aria-label="关闭右侧面板"
+          >
+            <XIcon className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-hidden bg-[var(--color-bg-chat)]">
+        <GamePreviewSurface
+          projectName={projectName}
+          projectId={projectId}
+          makerProjectId={makerProjectId}
+          projectRoot={projectRoot}
+          theme={theme}
+          runtimeStatus={runtimeStatus}
+          reloadSignal={reloadSignal}
+          hideSignal={hideSignal}
+          pendingPreviewCount={pendingPreviewCount}
+          onReloadPreview={() => setReloadSignal((value) => value + 1)}
+          onHidePreview={() => setHideSignal((value) => value + 1)}
+          onPreviewHiddenChange={onPreviewHiddenChange}
+        />
+      </div>
+    </div>
+  );
+}
+
+function GamePreviewSurface({
+  projectName,
+  projectId,
+  makerProjectId,
+  projectRoot,
+  theme,
+  runtimeStatus,
+  reloadSignal,
+  hideSignal,
+  pendingPreviewCount,
+  onReloadPreview,
+  onHidePreview,
+  onPreviewHiddenChange,
+}: {
+  projectName?: string;
+  projectId?: string;
+  makerProjectId?: string;
+  projectRoot?: string;
+  theme: "light" | "dark";
+  runtimeStatus: RuntimeStatus;
+  reloadSignal: number;
+  hideSignal: number;
+  pendingPreviewCount: number;
+  onReloadPreview: () => void;
+  onHidePreview: () => void;
+  onPreviewHiddenChange?: (hidden: boolean) => void;
+}) {
+  const ready = runtimeStatus === "ready";
+  const previewMode: MakerPreviewMode = "cloud";
+
+  return (
+    <div
+      className="agent-preview-background relative flex min-h-0 flex-1 flex-col overflow-hidden"
+    >
+      <RemoteMakerPreviewFrame
+        projectId={projectId}
+        makerProjectId={makerProjectId}
+        projectRoot={projectRoot}
+        projectName={projectName}
+        theme={theme}
+        previewMode={previewMode}
+        reloadSignal={reloadSignal}
+        hideSignal={hideSignal}
+        runtimeReady={ready}
+        pendingPreviewCount={pendingPreviewCount}
+        onPreviewHiddenChange={onPreviewHiddenChange}
+      />
+    </div>
+  );
+}
+
+function GamepadSvgAnimation({ className, glowColor }: { className?: string; glowColor?: string }) {
+  return (
+    <motion.svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      initial="hidden"
+      animate="visible"
+    >
+      {glowColor && (
+        <defs>
+          <filter id="svg-glow">
+            <feGaussianBlur stdDeviation="1.5" result="coloredBlur" />
+            <feMerge>
+              <feMergeNode in="coloredBlur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+      )}
+      <motion.path
+        d="M21 15a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+        variants={{
+          hidden: { pathLength: 0, opacity: 0 },
+          visible: {
+            pathLength: 1,
+            opacity: 1,
+            transition: { duration: 1.5, ease: "easeInOut", repeat: Infinity, repeatType: "loop", repeatDelay: 1 }
+          }
+        }}
+        filter={glowColor ? "url(#svg-glow)" : undefined}
+      />
+      <motion.line
+        x1="6" y1="12" x2="10" y2="12"
+        variants={{
+          hidden: { pathLength: 0, opacity: 0 },
+          visible: { pathLength: 1, opacity: 1, transition: { duration: 1, delay: 0.5, repeat: Infinity, repeatDelay: 1.5 } }
+        }}
+      />
+      <motion.line
+        x1="8" y1="10" x2="8" y2="14"
+        variants={{
+          hidden: { pathLength: 0, opacity: 0 },
+          visible: { pathLength: 1, opacity: 1, transition: { duration: 1, delay: 0.5, repeat: Infinity, repeatDelay: 1.5 } }
+        }}
+      />
+      <motion.circle cx="15" cy="11" r="1" fill="currentColor" variants={{ hidden: { scale: 0, opacity: 0 }, visible: { scale: 1, opacity: 1, transition: { duration: 0.5, delay: 0.8, repeat: Infinity, repeatType: "reverse" } } }} />
+      <motion.circle cx="17" cy="13" r="1" fill="currentColor" variants={{ hidden: { scale: 0, opacity: 0 }, visible: { scale: 1, opacity: 1, transition: { duration: 0.5, delay: 1, repeat: Infinity, repeatType: "reverse" } } }} />
+    </motion.svg>
+  );
+}
+
+function RemoteMakerPreviewFrame({
+  projectId,
+  makerProjectId,
+  projectRoot,
+  projectName,
+  theme,
+  previewMode,
+  reloadSignal,
+  hideSignal,
+  runtimeReady,
+  pendingPreviewCount,
+  onPreviewHiddenChange,
+}: {
+  projectId?: string;
+  makerProjectId?: string;
+  projectRoot?: string;
+  projectName?: string;
+  theme: "light" | "dark";
+  previewMode: MakerPreviewMode;
+  reloadSignal: number;
+  hideSignal: number;
+  runtimeReady: boolean;
+  pendingPreviewCount: number;
+  onPreviewHiddenChange?: (hidden: boolean) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const nativeViewportRef = useRef<HTMLDivElement | null>(null);
+  const activePreviewProjectId = previewMode === "cloud" ? makerProjectId : projectId;
+  const [previewError, setPreviewError] = useState("");
+  const [nativePreviewStarted, setNativePreviewStarted] = useState(false);
+  const [previewManuallyHidden, setPreviewManuallyHidden] = useState(() => readStoredMakerPreviewHidden(activePreviewProjectId));
+  const [gameIframeSrc, setGameIframeSrc] = useState(() => readStoredMakerPreviewGameIframeSrc(makerProjectId));
+  const [previewMaskVisible, setPreviewMaskVisible] = useState(false);
+  const nativePreviewOpenedRef = useRef(false);
+  const nativePreviewReadyRef = useRef(false);
+  const previewManuallyHiddenRef = useRef(previewManuallyHidden);
+  const previewMaskVisibleRef = useRef(previewMaskVisible);
+  const previewMaskTimerRef = useRef<number | undefined>(undefined);
+  const syncPulseTimerRef = useRef<number | undefined>(undefined);
+  const lastSyncedBoundsRef = useRef<MakerPreviewBounds | undefined>(undefined);
+  const lastReloadSignalRef = useRef(reloadSignal);
+  const lastHideSignalRef = useRef(hideSignal);
+  const nativePreviewHiddenForDialogRef = useRef(false);
+  const nativePreviewAvailable = isMakerPreviewWebViewAvailable();
+  const remoteUrl = makerProjectId ? makerPreviewUrl(makerProjectId) : "";
+  const openRemotePreview = useCallback(() => {
+    if (!remoteUrl) return;
+    void openExternalUrl(remoteUrl);
+  }, [remoteUrl]);
+  const syncBounds = useCallback((options?: unknown) => {
+    if (!nativePreviewAvailable) return;
+    if (!nativePreviewOpenedRef.current) return;
+    const element = nativeViewportRef.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return;
+    if (hasBlockingAppDialog()) {
+      nativePreviewHiddenForDialogRef.current = true;
+      void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+      return;
+    }
+    if (previewManuallyHiddenRef.current) {
+      void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+      return;
+    }
+    if (nativePreviewHiddenForDialogRef.current) {
+      nativePreviewHiddenForDialogRef.current = false;
+      void (previewMode === "cloud" ? showMakerPreview() : showLocalMakerPreview()).catch(() => undefined);
+    }
+    const bounds = {
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
+      scaleFactor: window.devicePixelRatio || 1,
+    };
+    const previousBounds = lastSyncedBoundsRef.current;
+    const physicalBounds = {
+      x: Math.round(bounds.x * bounds.scaleFactor),
+      y: Math.round(bounds.y * bounds.scaleFactor),
+      width: Math.max(1, Math.round(bounds.width * bounds.scaleFactor)),
+      height: Math.max(1, Math.round(bounds.height * bounds.scaleFactor)),
+    };
+    const force = typeof options === "object" && options !== null && "force" in options && Boolean((options as { force?: boolean }).force);
+    if (previousBounds && !force) {
+      const previousPhysicalBounds = {
+        x: Math.round(previousBounds.x * previousBounds.scaleFactor),
+        y: Math.round(previousBounds.y * previousBounds.scaleFactor),
+        width: Math.max(1, Math.round(previousBounds.width * previousBounds.scaleFactor)),
+        height: Math.max(1, Math.round(previousBounds.height * previousBounds.scaleFactor)),
+      };
+      if (
+        previousPhysicalBounds.x === physicalBounds.x &&
+        previousPhysicalBounds.y === physicalBounds.y &&
+        previousPhysicalBounds.width === physicalBounds.width &&
+        previousPhysicalBounds.height === physicalBounds.height
+      ) {
+        return;
+      }
+    }
+    lastSyncedBoundsRef.current = bounds;
+    const applyBounds = previewMode === "cloud" ? setMakerPreviewBounds : setLocalMakerPreviewBounds;
+    void applyBounds(bounds).catch((error) => {
+      setPreviewError(formatPreviewError(error));
+    });
+  }, [nativePreviewAvailable, previewMode]);
+  const stopSyncPulse = useCallback(() => {
+    if (syncPulseTimerRef.current) {
+      window.clearInterval(syncPulseTimerRef.current);
+      syncPulseTimerRef.current = undefined;
+    }
+  }, []);
+  const startSyncPulse = useCallback(() => {
+    stopSyncPulse();
+    let remainingTicks = 20;
+    syncPulseTimerRef.current = window.setInterval(() => {
+      syncBounds();
+      remainingTicks -= 1;
+      if (remainingTicks <= 0) {
+        stopSyncPulse();
+      }
+    }, 120);
+  }, [stopSyncPulse, syncBounds]);
+  const syncBoundsBurst = useCallback((options?: { force?: boolean }) => {
+    syncBounds(options);
+    window.requestAnimationFrame(() => syncBounds(options));
+    window.setTimeout(() => syncBounds(options), 50);
+    window.setTimeout(() => syncBounds(options), 120);
+    window.setTimeout(() => syncBounds(options), 250);
+    window.setTimeout(() => syncBounds(options), 500);
+  }, [syncBounds]);
+  const startPreview = useCallback(() => {
+    const previewProjectId = previewMode === "cloud" ? makerProjectId : projectId;
+    if (!previewProjectId) return;
+    if (previewMode === "local" && !projectRoot) return;
+    writeStoredMakerPreviewHidden(previewProjectId, false);
+    setPreviewManuallyHidden(false);
+    onPreviewHiddenChange?.(false);
+    setPreviewError("");
+    setNativePreviewStarted(true);
+  }, [makerProjectId, onPreviewHiddenChange, previewMode, projectId, projectRoot]);
+  const showPreviewMask = useCallback(() => {
+    if (previewMaskTimerRef.current) {
+      window.clearTimeout(previewMaskTimerRef.current);
+      previewMaskTimerRef.current = undefined;
+    }
+    setPreviewMaskVisible(true);
+  }, []);
+  const clearPreviewMask = useCallback(() => {
+    if (previewMaskTimerRef.current) {
+      window.clearTimeout(previewMaskTimerRef.current);
+      previewMaskTimerRef.current = undefined;
+    }
+    setPreviewMaskVisible(false);
+  }, []);
+
+  useEffect(() => {
+    previewManuallyHiddenRef.current = previewManuallyHidden;
+  }, [previewManuallyHidden]);
+
+  useEffect(() => {
+    previewMaskVisibleRef.current = previewMaskVisible;
+    if (previewMaskVisible) return;
+    window.requestAnimationFrame(syncBounds);
+  }, [previewMaskVisible, syncBounds]);
+
+  useEffect(() => {
+    const active = Boolean(nativePreviewAvailable && (previewMode === "cloud" ? makerProjectId : projectId && projectRoot));
+    const manuallyHidden = readStoredMakerPreviewHidden(activePreviewProjectId);
+    setPreviewManuallyHidden(manuallyHidden);
+    setGameIframeSrc(readStoredMakerPreviewGameIframeSrc(makerProjectId));
+    onPreviewHiddenChange?.(manuallyHidden);
+    setNativePreviewStarted(active && !manuallyHidden);
+    dispatchMakerPreviewInstanceState({ active: active && !manuallyHidden, projectId: activePreviewProjectId, muted: false });
+    if (!active) {
+      nativePreviewOpenedRef.current = false;
+      nativePreviewReadyRef.current = false;
+      stopSyncPulse();
+      void hideMakerPreview().catch(() => undefined);
+      void hideLocalMakerPreview().catch(() => undefined);
+    }
+    return () => {
+      nativePreviewOpenedRef.current = false;
+      nativePreviewReadyRef.current = false;
+      clearPreviewMask();
+      stopSyncPulse();
+      if (!shouldCloseMakerPreviewOnBackground() && shouldKeepMakerPreviewInBackground()) {
+        void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+        return;
+      }
+      dispatchMakerPreviewInstanceState({ active: false, projectId: activePreviewProjectId, muted: false });
+      void (previewMode === "cloud" ? closeMakerPreview() : closeLocalMakerPreview()).catch(() => undefined);
+    };
+  }, [activePreviewProjectId, clearPreviewMask, makerProjectId, nativePreviewAvailable, onPreviewHiddenChange, previewMode, projectId, projectRoot, stopSyncPulse]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted) return;
+    if (previewMode === "cloud" && !makerProjectId) {
+      void hideMakerPreview().catch(() => undefined);
+      return;
+    }
+    if (previewMode === "local" && (!projectId || !projectRoot)) {
+      void hideLocalMakerPreview().catch(() => undefined);
+      return;
+    }
+
+    let disposed = false;
+    nativePreviewOpenedRef.current = false;
+    nativePreviewReadyRef.current = false;
+    lastSyncedBoundsRef.current = undefined;
+    setPreviewError("");
+    showPreviewMask();
+    if (previewMode === "cloud") {
+      void closeLocalMakerPreview().catch(() => undefined);
+    } else {
+      void closeMakerPreview().catch(() => undefined);
+    }
+    const openPreview =
+      previewMode === "cloud"
+        ? openMakerPreview(makerProjectId!)
+        : openLocalMakerPreview(projectId!, projectRoot!);
+    void openPreview
+      .then(() => {
+        nativePreviewOpenedRef.current = true;
+        dispatchMakerPreviewInstanceState({ active: true, projectId: activePreviewProjectId, muted: false });
+        if (!disposed) {
+          if (previewMode === "cloud") void setMakerPreviewTheme(theme).catch(() => undefined);
+          syncBoundsBurst({ force: true });
+          startSyncPulse();
+        }
+      })
+      .catch((error) => {
+        if (!disposed) {
+          clearPreviewMask();
+          setPreviewError(formatPreviewError(error));
+        }
+      });
+
+    return () => {
+      disposed = true;
+      nativePreviewOpenedRef.current = false;
+      nativePreviewReadyRef.current = false;
+      stopSyncPulse();
+      if (!shouldCloseMakerPreviewOnBackground() && shouldKeepMakerPreviewInBackground()) {
+        void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+        return;
+      }
+      dispatchMakerPreviewInstanceState({ active: false, projectId: activePreviewProjectId, muted: false });
+      void (previewMode === "cloud" ? closeMakerPreview() : closeLocalMakerPreview()).catch(() => undefined);
+    };
+  }, [activePreviewProjectId, clearPreviewMask, makerProjectId, nativePreviewAvailable, nativePreviewStarted, previewMode, projectId, projectRoot, showPreviewMask, startSyncPulse, stopSyncPulse, syncBoundsBurst, theme]);
+
+  useEffect(() => {
+    if (reloadSignal === lastReloadSignalRef.current) return;
+    lastReloadSignalRef.current = reloadSignal;
+    const previewProjectId = previewMode === "cloud" ? makerProjectId : projectId;
+    if (!nativePreviewAvailable || !previewProjectId) return;
+    if (previewMode === "local" && !projectRoot) return;
+    writeStoredMakerPreviewHidden(previewProjectId, false);
+    setPreviewManuallyHidden(false);
+    onPreviewHiddenChange?.(false);
+    if (!nativePreviewStarted) {
+      setPreviewError("");
+      setNativePreviewStarted(true);
+      return;
+    }
+    showPreviewMask();
+    nativePreviewReadyRef.current = false;
+    void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+    const reloadPreview = previewMode === "cloud" ? reloadMakerPreview : reloadLocalMakerPreview;
+    void reloadPreview()
+      .then(() => {
+        nativePreviewOpenedRef.current = true;
+        syncBoundsBurst({ force: true });
+        startSyncPulse();
+      })
+      .catch((error) => setPreviewError(formatPreviewError(error)));
+  }, [clearPreviewMask, makerProjectId, nativePreviewAvailable, nativePreviewStarted, onPreviewHiddenChange, previewMode, projectId, projectRoot, reloadSignal, showPreviewMask, startSyncPulse, syncBoundsBurst]);
+
+  useEffect(() => {
+    if (hideSignal === lastHideSignalRef.current) return;
+    lastHideSignalRef.current = hideSignal;
+    setNativePreviewStarted(false);
+    setPreviewManuallyHidden(true);
+    onPreviewHiddenChange?.(true);
+    writeStoredMakerPreviewHidden(activePreviewProjectId, true);
+    nativePreviewOpenedRef.current = false;
+    nativePreviewReadyRef.current = false;
+    clearPreviewMask();
+    stopSyncPulse();
+    dispatchMakerPreviewInstanceState({ active: false, projectId: activePreviewProjectId, muted: false });
+    void (previewMode === "cloud" ? closeMakerPreview() : closeLocalMakerPreview()).catch((error) => setPreviewError(formatPreviewError(error)));
+  }, [activePreviewProjectId, clearPreviewMask, hideSignal, onPreviewHiddenChange, previewMode, stopSyncPulse]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable) return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<void>(MAKER_PREVIEW_HIDE_REQUESTED_EVENT, () => {
+          if (disposed) return;
+          setNativePreviewStarted(false);
+          setPreviewManuallyHidden(true);
+          onPreviewHiddenChange?.(true);
+          writeStoredMakerPreviewHidden(activePreviewProjectId, true);
+          nativePreviewOpenedRef.current = false;
+          nativePreviewReadyRef.current = false;
+          clearPreviewMask();
+          stopSyncPulse();
+          dispatchMakerPreviewInstanceState({ active: false, projectId: activePreviewProjectId, muted: false });
+        }),
+      )
+      .then((handler) => {
+        unlisten = handler;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [activePreviewProjectId, clearPreviewMask, nativePreviewAvailable, onPreviewHiddenChange, stopSyncPulse]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted || previewMode !== "cloud") return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<MakerPreviewLoadPayload>(MAKER_PREVIEW_LOAD_EVENT, (event) => {
+          if (disposed) return;
+          if (event.payload?.gameIframeSrc) {
+            setGameIframeSrc(event.payload.gameIframeSrc);
+            writeStoredMakerPreviewGameIframeSrc(makerProjectId, event.payload.gameIframeSrc);
+          }
+          if (event.payload?.event === "ready") {
+            nativePreviewOpenedRef.current = true;
+            nativePreviewReadyRef.current = true;
+            void setMakerPreviewTheme(theme).catch(() => undefined);
+            clearPreviewMask();
+            syncBoundsBurst({ force: true });
+            return;
+          }
+          if (event.payload?.event === "timeout" || event.payload?.probeError) {
+            setPreviewError(event.payload.probeError ?? "云端 iframe 预览加载超时。");
+            clearPreviewMask();
+          }
+        }),
+      )
+      .then((handler) => {
+        unlisten = handler;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [clearPreviewMask, makerProjectId, nativePreviewAvailable, nativePreviewStarted, previewMode, syncBoundsBurst, theme]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted || previewMode !== "local") return;
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void import("@tauri-apps/api/event")
+      .then(({ listen }) =>
+        listen<MakerPreviewLoadPayload>(LOCAL_MAKER_PREVIEW_EVENT, (event) => {
+          if (disposed) return;
+          if (event.payload?.event === "ready") {
+            nativePreviewOpenedRef.current = true;
+            nativePreviewReadyRef.current = true;
+            window.requestAnimationFrame(() => {
+              if (disposed) return;
+              syncBoundsBurst();
+              clearPreviewMask();
+            });
+            return;
+          }
+          if (event.payload?.event === "error") {
+            nativePreviewOpenedRef.current = false;
+            nativePreviewReadyRef.current = false;
+            stopSyncPulse();
+            setPreviewError(event.payload.payload?.error ?? "本地 UrhoXRuntime 启动失败。");
+            setNativePreviewStarted(false);
+            dispatchMakerPreviewInstanceState({ active: false, projectId, muted: false });
+            void closeLocalMakerPreview().catch(() => undefined);
+            clearPreviewMask();
+          }
+        }),
+      )
+      .then((handler) => {
+        unlisten = handler;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [clearPreviewMask, nativePreviewAvailable, nativePreviewStarted, projectId, startSyncPulse, stopSyncPulse, syncBounds]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted) return;
+    function handlePreviewResync() {
+      syncBounds();
+    }
+    window.addEventListener(MAKER_PREVIEW_RESYNC_EVENT, handlePreviewResync);
+    return () => {
+      window.removeEventListener(MAKER_PREVIEW_RESYNC_EVENT, handlePreviewResync);
+    };
+  }, [nativePreviewAvailable, nativePreviewStarted, syncBounds]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted) return;
+    const observer = new MutationObserver(() => {
+      syncBounds();
+      window.setTimeout(syncBounds, 80);
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-state", "aria-hidden", "style", "class", "role"],
+    });
+    syncBounds();
+    return () => {
+      observer.disconnect();
+    };
+  }, [nativePreviewAvailable, nativePreviewStarted, syncBounds]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted) return;
+    const element = nativeViewportRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(syncBounds);
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    void import("@tauri-apps/api/window")
+      .then(async ({ getCurrentWindow }) => {
+        if (disposed) return;
+        const currentWindow = getCurrentWindow();
+        const [unlistenMoved, unlistenResized, unlistenScaleChanged] = await Promise.all([
+          currentWindow.onMoved(syncBounds),
+          currentWindow.onResized(syncBounds),
+          currentWindow.onScaleChanged(syncBounds),
+        ]);
+        if (disposed) {
+          unlistenMoved();
+          unlistenResized();
+          unlistenScaleChanged();
+          return;
+        }
+        unlisteners.push(unlistenMoved, unlistenResized, unlistenScaleChanged);
+      })
+      .catch(() => undefined);
+    observer.observe(element);
+    window.addEventListener("resize", syncBounds);
+    window.addEventListener("scroll", syncBounds, true);
+    syncBounds();
+    const animationFrameId = window.requestAnimationFrame(syncBounds);
+    return () => {
+      disposed = true;
+      for (const unlisten of unlisteners) unlisten();
+      window.cancelAnimationFrame(animationFrameId);
+      observer.disconnect();
+      window.removeEventListener("resize", syncBounds);
+      window.removeEventListener("scroll", syncBounds, true);
+    };
+  }, [nativePreviewAvailable, nativePreviewStarted, syncBounds]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || !nativePreviewStarted) return;
+    function hideWhenPageLeavesFocus() {
+      if (document.visibilityState === "hidden") {
+        void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+      }
+    }
+    document.addEventListener("visibilitychange", hideWhenPageLeavesFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", hideWhenPageLeavesFocus);
+    };
+  }, [nativePreviewAvailable, nativePreviewStarted, previewMode]);
+
+  useEffect(() => {
+    if (!nativePreviewAvailable || previewMode !== "cloud") return;
+    void setMakerPreviewTheme(theme).catch(() => undefined);
+  }, [nativePreviewAvailable, previewMode, theme]);
+
+  const canStartPreview = previewMode === "cloud" ? Boolean(makerProjectId) : Boolean(projectId && projectRoot);
+  const previewTitle = previewMode === "cloud" ? "云端 iframe 预览" : "本地 UrhoXRuntime 预览";
+  const previewUnavailableTitle = previewMode === "cloud" ? "云端预览未连接" : "本地预览未连接";
+  const previewUnavailableMessage =
+    previewMode === "cloud"
+      ? previewError || "当前项目缺少 makerProjectId，无法打开 maker.taptap.cn 预览。"
+      : !projectId || !projectRoot
+        ? "当前项目缺少本地项目目录，无法启动 UrhoXRuntime。"
+        : previewError || "没有连接到本地 UrhoXRuntime。";
+
+  return (
+    <div
+      ref={containerRef}
+      className={cn(
+        "relative flex min-h-0 w-full flex-1 self-stretch flex-col overflow-hidden bg-[#f7f7f8] transition-shadow duration-300",
+      )}
+    >
+      <div
+        ref={nativeViewportRef}
+        className="pointer-events-none absolute inset-0 bg-[#f7f7f8]"
+        aria-hidden="true"
+      />
+      {!nativePreviewAvailable && activePreviewProjectId ? (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-[#050608] px-8 text-center text-white pointer-events-auto"
+        >
+          <motion.div
+            animate={{ y: [-8, 8, -8] }}
+            transition={{ repeat: Infinity, duration: 6, ease: "easeInOut" }}
+            className="mb-12 relative flex items-center justify-center"
+          >
+            <div className="absolute inset-0 scale-150 bg-white/5 blur-[80px] rounded-full" />
+            <GamepadSvgAnimation className="h-32 w-32 text-white/50 relative z-10 drop-shadow-2xl" glowColor="rgba(255,255,255,0.2)" />
+          </motion.div>
+          <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/90">桌面原生预览未启用</h2>
+          <p className="m-0 mt-4 max-w-[420px] text-[15px] leading-relaxed text-white/40">
+            当前页面没有连接到桌面端原生命令，无法嵌入{previewTitle}。
+          </p>
+          <button
+            type="button"
+            onClick={previewMode === "cloud" ? openRemotePreview : startPreview}
+            className="mt-10 inline-flex h-11 items-center gap-2.5 rounded-full border border-white/10 bg-white/5 px-8 text-[14px] font-medium text-white transition-all hover:bg-white/10 hover:scale-105 active:scale-95"
+          >
+            <Folder className="h-4.5 w-4.5" />
+            {previewMode === "cloud" ? "打开网页预览" : "启动本地预览"}
+          </button>
+        </motion.div>
+      ) : previewManuallyHidden ? (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-[#050608] px-8 text-center text-white pointer-events-auto"
+        >
+          <motion.div
+            animate={{ y: [-6, 6, -6] }}
+            transition={{ repeat: Infinity, duration: 5, ease: "easeInOut" }}
+            className="mb-12 relative flex items-center justify-center"
+          >
+            <div className="absolute inset-0 scale-150 bg-white/5 blur-[80px] rounded-full" />
+            <EyeOff className="h-32 w-32 text-white/30 relative z-10 drop-shadow-2xl" strokeWidth={1} />
+          </motion.div>
+          <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/70">已关闭游戏预览</h2>
+          <button
+            type="button"
+            className="mt-10 inline-flex h-11 items-center gap-2.5 rounded-full bg-[var(--color-accent)] px-8 text-[14px] font-medium text-[var(--color-text-inverse)] transition-all hover:bg-[var(--color-accent-hover)] hover:scale-105 active:scale-95 shadow-[var(--shadow-glow)]"
+            onClick={startPreview}
+          >
+            <RefreshCw className="h-4.5 w-4.5" />
+            重新加载游戏预览
+          </button>
+        </motion.div>
+      ) : !canStartPreview || previewError ? (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="absolute inset-0 z-[100] flex flex-col items-center overflow-y-auto bg-[#050608] px-8 py-8 text-center text-white pointer-events-auto"
+        >
+          <motion.div
+            animate={{ y: [-8, 8, -8] }}
+            transition={{ repeat: Infinity, duration: 6, ease: "easeInOut" }}
+            className="mb-12 relative flex items-center justify-center"
+          >
+            <div className="absolute inset-0 scale-150 bg-rose-500/10 blur-[80px] rounded-full" />
+            <Wrench className="h-32 w-32 text-rose-400/60 relative z-10 drop-shadow-2xl" strokeWidth={1} />
+          </motion.div>
+          <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/90">
+            {!canStartPreview ? (previewMode === "cloud" ? "未绑定云端项目" : "未绑定本地项目") : previewUnavailableTitle}
+          </h2>
+          <p className="m-0 mt-4 max-w-[560px] text-[15px] leading-relaxed text-white/42">
+            {previewUnavailableMessage}
+          </p>
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+            <button
+              type="button"
+              className="inline-flex h-11 items-center gap-2.5 rounded-full border border-white/10 bg-white/5 px-8 text-[14px] font-medium text-white transition-all hover:bg-white/10 hover:scale-105 active:scale-95"
+              onClick={canStartPreview ? startPreview : undefined}
+            >
+              <Folder className="h-4.5 w-4.5" />
+              {canStartPreview ? `启动${previewMode === "cloud" ? "云端" : "本地"}预览` : "暂无项目"}
+            </button>
+            {canStartPreview ? (
+              <button
+                type="button"
+                className="inline-flex h-11 items-center gap-2.5 rounded-full bg-[var(--color-accent)] px-8 text-[14px] font-medium text-[var(--color-text-inverse)] transition-all hover:bg-[var(--color-accent-hover)] hover:scale-105 active:scale-95 shadow-[var(--shadow-glow)]"
+                onClick={startPreview}
+              >
+                <RefreshCw className="h-4.5 w-4.5" />
+                重新运行预览
+              </button>
+            ) : null}
+          </div>
+        </motion.div>
+      ) : nativePreviewStarted ? (
+        previewMaskVisible ? (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-[#050608] px-8 text-center text-white pointer-events-auto"
+          >
+            <motion.div
+              animate={{ opacity: [0.6, 1, 0.6], scale: [0.95, 1, 0.95] }}
+              transition={{ repeat: Infinity, duration: 2.5, ease: "easeInOut" }}
+              className="mb-12 relative flex items-center justify-center"
+            >
+              <div className="absolute inset-0 scale-150 bg-[var(--color-accent)]/20 blur-[80px] rounded-full" />
+              <GamepadSvgAnimation className="h-32 w-32 text-[var(--color-accent)] relative z-10 drop-shadow-[0_0_20px_rgba(0,209,191,0.6)]" glowColor="rgba(0,0,0,0.20)" />
+            </motion.div>
+            <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/90">正在刷新预览</h2>
+            <p className="m-0 mt-4 max-w-[360px] text-[15px] leading-relaxed text-white/40">
+              正在与{previewMode === "cloud" ? "云端 iframe" : "游戏引擎"}建立连接，获取预览画面。
+            </p>
+          </motion.div>
+        ) : null
+      ) : (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-[#050608] px-8 text-center text-white pointer-events-auto"
+        >
+          <div className="pointer-events-none absolute left-4 top-4 rounded-full border border-white/5 bg-white/5 px-4 py-2 text-[12px] font-medium text-white/60 backdrop-blur">
+            {projectName ?? "本地预览"}
+            <span className="ml-2 text-white/30">{previewMode === "cloud" ? (gameIframeSrc ? "iframe" : "maker.taptap.cn") : runtimeReady ? "Running" : "UrhoXRuntime"}</span>
+          </div>
+          <motion.div
+            animate={{ y: [-8, 8, -8] }}
+            transition={{ repeat: Infinity, duration: 6, ease: "easeInOut" }}
+            className="mb-12 relative flex items-center justify-center"
+          >
+            <div className="absolute inset-0 scale-150 bg-[var(--color-accent)]/10 blur-[80px] rounded-full" />
+            <GamepadSvgAnimation className="h-32 w-32 text-[var(--color-accent)]/60 relative z-10 drop-shadow-2xl" glowColor="rgba(0,209,191,0.2)" />
+          </motion.div>
+          <h2 className="m-0 text-[26px] font-semibold tracking-tight text-white/90">游戏预览</h2>
+          <p className="m-0 mt-4 max-w-[420px] text-[15px] leading-relaxed text-white/40">
+            {previewMode === "cloud" ? "使用 maker.taptap.cn iframe 预览当前项目。" : "使用本地 UrhoXRuntime 运行当前项目。"}
+          </p>
+          <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={startPreview}
+              className="inline-flex h-11 items-center gap-2.5 rounded-full border border-white/10 bg-white/5 px-8 text-[14px] font-medium text-white transition-all hover:bg-white/10 hover:scale-105 active:scale-95"
+            >
+              <Folder className="h-4.5 w-4.5" />
+              启动{previewMode === "cloud" ? "云端" : "本地"}预览
+            </button>
+            <button
+              type="button"
+              onClick={startPreview}
+              className="inline-flex h-9 items-center gap-2 rounded-full bg-[var(--color-accent)] px-5 text-[13px] font-medium text-[var(--color-text-inverse)] transition-colors hover:bg-[var(--color-accent-hover)]"
+            >
+              <RefreshCw className="h-4 w-4" />
+              重新运行
+            </button>
+          </div>
+        </motion.div>
+      )}
+
+      {pendingPreviewCount > 0 ? (
+        <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full border border-amber-300/30 bg-amber-300/12 px-3 py-1.5 text-[12px] font-medium text-amber-100 backdrop-blur">
+          {pendingPreviewCount} 个操作需要确认
+        </div>
+      ) : null}
+
+    </div>
+  );
+}
+
+function formatPreviewError(error: unknown) {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  return "无法连接桌面端远程预览 WebView。";
+}
+
+
+

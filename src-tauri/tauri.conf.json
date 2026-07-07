@@ -4,9 +4,9 @@
   "version": "0.14.1",
   "identifier": "com.taptap.makerplus",
   "build": {
-    "frontendDist": "../apps/web/dist",
+    "frontendDist": "../apps/desktop/dist",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeDevCommand": "node scripts/ensure-dev-web.mjs",
+    "beforeDevCommand": "node scripts/ensure-dev-desktop-ui.mjs",
     "beforeBuildCommand": "npm run build:desktop"
   },
   "app": {

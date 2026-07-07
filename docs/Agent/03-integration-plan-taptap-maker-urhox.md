@@ -43,15 +43,15 @@ G:\TapTap_Maker\MCP\apps\server\src\agent\actionExecutor.ts
 ### 前端
 
 ```text
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\contracts.ts
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\api.ts
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\hooks\useAgentWorkspace.ts
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\components\AssistantUiChatSurface.tsx
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\assistant-ui\Thread.tsx
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\components\AgentChatPanel.tsx
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\shell\AgentShellLayout.tsx
-G:\TapTap_Maker\MCP\apps\web\src\features\settings\sections\AgentRuntimeSettingsCard.tsx
-G:\TapTap_Maker\MCP\apps\web\src\features\agent\remoteMakerPreview.ts
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\contracts.ts
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\api.ts
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\hooks\useAgentWorkspace.ts
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\components\AssistantUiChatSurface.tsx
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\assistant-ui\Thread.tsx
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\components\AgentChatPanel.tsx
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\shell\AgentShellLayout.tsx
+G:\TapTap_Maker\MCP\apps\desktop\src\features\settings\sections\AgentRuntimeSettingsCard.tsx
+G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\remoteMakerPreview.ts
 ```
 
 ---

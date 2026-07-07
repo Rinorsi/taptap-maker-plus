@@ -13,9 +13,11 @@ const sourceDir = path.join(projectRoot, "src");
 const imageDir = path.join(projectRoot, "assets", "image");
 const buildLogDir = path.join(projectRoot, ".maker", "logs", "build");
 const runtimeLogDir = path.join(projectRoot, ".maker", "logs", "runtime");
+const knowledgeRoot = path.join(tempRoot, "urhox-distilled-docs");
 
 process.env.TAPTAP_WORKSPACE_ROOT = workspaceRoot;
 process.env.TAPTAP_DATA_DIR = tempDataDir;
+process.env.TAPTAP_URHOX_DISTILLED_DOCS_DIR = knowledgeRoot;
 
 type JsonRecord = Record<string, any>;
 
@@ -52,7 +54,13 @@ try {
   fs.mkdirSync(imageDir, { recursive: true });
   fs.mkdirSync(buildLogDir, { recursive: true });
   fs.mkdirSync(runtimeLogDir, { recursive: true });
+  fs.mkdirSync(path.join(knowledgeRoot, "05-ui-and-interaction"), { recursive: true });
   fs.writeFileSync(path.join(sourceDir, "main.lua"), "return 'before'\n", "utf8");
+  fs.writeFileSync(path.join(knowledgeRoot, "05-ui-and-interaction", "verify-yoga.md"), [
+    "# Verify Yoga UI",
+    "",
+    "> **这是什么**：P0 路由级验证使用的 reference-only 知识库文档。"
+  ].join("\n"), "utf8");
   fs.writeFileSync(path.join(buildLogDir, "build-success.txt"), [
     "Build result:",
     "- stage: package",
@@ -119,10 +127,31 @@ try {
     payload: {
       content: "先只读看一下当前项目状态。",
       projectId: project.id,
+      references: [
+        {
+          id: "knowledge:urhox:05-ui-and-interaction/verify-yoga.md",
+          kind: "knowledge",
+          label: "Verify Yoga UI",
+          detail: "05-ui-and-interaction/verify-yoga.md",
+          insertText: "@知识库:Verify Yoga UI",
+          payload: {
+            kind: "knowledge",
+            docId: "knowledge:urhox:05-ui-and-interaction/verify-yoga.md",
+            title: "Verify Yoga UI",
+            relativePath: "05-ui-and-interaction/verify-yoga.md",
+            category: "05-ui-and-interaction",
+            summary: "P0 路由级验证使用的 reference-only 知识库文档。",
+            referenceOnly: true
+          }
+        }
+      ],
       page: { activeTab: "gameLogs", preview: { active: true, hidden: false, muted: false, projectId: project.id } }
     }
   }), "readonly turn");
   const readonlyAssistant = latestAssistant(readonlyTurn.messages as JsonRecord[]);
+  const readonlyUser = (readonlyTurn.messages as JsonRecord[]).find((message) => message.role === "user" && message.content === "先只读看一下当前项目状态。");
+  assert.equal(readonlyUser?.metadata?.references?.[0]?.payload?.kind, "knowledge", "HTTP message route should accept and persist knowledge references");
+  assert.equal(readonlyUser?.metadata?.references?.[0]?.payload?.referenceOnly, true, "knowledge references should stay reference-only through HTTP route");
   assert.match(readonlyAssistant.content, /只读回答/, "readonly chat should return model text");
   assert.equal((await listActionPreviews(sessionId)).length, 0, "readonly chat should not create action previews");
   assert.ok(timeline(readonlyAssistant).some((event) => event.type === "final_report" && event.status === "success"), "readonly chat should include successful final_report timeline");
@@ -166,7 +195,8 @@ try {
   }), "execute file preview");
   assert.equal(fs.readFileSync(path.join(sourceDir, "main.lua"), "utf8"), "return 'after api loop'\n", "file action should modify project file");
   const fileAssistant = latestAssistant(executedFile.messages as JsonRecord[]);
-  assert.match(fileAssistant.content, /未验证项/, "file execution report should keep unverified items explicit");
+  assert.doesNotMatch(fileAssistant.content, /未验证项/, "file execution visible report should not include internal unverified items");
+  assert.ok(Array.isArray((fileAssistant.metadata.evidenceBundle as { unverified?: unknown[] } | undefined)?.unverified), "file execution metadata should keep unverified items explicit");
 
   process.env.TAPTAP_MAKER_TOOL_FIXTURE_JSON = JSON.stringify({
     maker_build_current_directory: {
@@ -206,7 +236,10 @@ try {
   const generationPreview = (await listActionPreviews(sessionId)).find((preview) => preview.actionKind === "maker_tool_call" && preview.toolName === "generate_image");
   assert.ok(generationPreview, "generation request should create maker_tool_call preview");
   assert.match(String(generationPreview.expectedCostText ?? ""), /额度/, "generation preview should warn about quota before execution");
-  assert.ok(latestAssistant(generationTurn.messages as JsonRecord[]).content.includes("未验证项"), "generation preview report should not claim completion");
+  const generationPreviewAssistant = latestAssistant(generationTurn.messages as JsonRecord[]);
+  assert.match(generationPreviewAssistant.content, /尚未执行/, "generation preview visible reply should make pending execution explicit");
+  assert.doesNotMatch(generationPreviewAssistant.content, /未验证项/, "generation preview visible reply should not expose internal unverified items");
+  assert.ok((generationPreviewAssistant.metadata?.evidenceBundle?.unverified ?? []).some((item) => String(item).includes(generationPreview.id)), "generation preview metadata should keep unverified preview evidence");
 
   fs.writeFileSync(path.join(imageDir, "coin.png"), "fixture image bytes", "utf8");
   process.env.TAPTAP_MAKER_TOOL_FIXTURE_JSON = JSON.stringify({
@@ -236,6 +269,7 @@ try {
 } finally {
   delete process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY;
   delete process.env.TAPTAP_MAKER_TOOL_FIXTURE_JSON;
+  delete process.env.TAPTAP_URHOX_DISTILLED_DOCS_DIR;
   await app.close().catch(() => undefined);
   closeDatabase?.();
   fs.rmSync(tempRoot, { recursive: true, force: true });

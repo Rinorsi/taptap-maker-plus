@@ -2,12 +2,12 @@
 
 ## 1. Observation
 
-During our investigation of `G:\TapTap_Maker\MCP\apps\web\src\features\agent\`, we observed the following:
+During our investigation of `G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\`, we observed the following:
 
 ### Existing Component Definitions
 
 1. **UserBubble**
-   * Defined locally in `apps/web/src/features/agent/components/AgentDebugConversationGallery.tsx` (lines 543-553):
+   * Defined locally in `apps/desktop/src/features/agent/components/AgentDebugConversationGallery.tsx` (lines 543-553):
      ```tsx
      function UserBubble({ children }: { children: ReactNode }) {
        return (
@@ -21,7 +21,7 @@ During our investigation of `G:\TapTap_Maker\MCP\apps\web\src\features\agent\`, 
        );
      }
      ```
-   * An inline equivalent (representing the user message bubble wrapper) exists in `apps/web/src/features/agent/assistant-ui/Thread.tsx` (lines 746-750):
+   * An inline equivalent (representing the user message bubble wrapper) exists in `apps/desktop/src/features/agent/assistant-ui/Thread.tsx` (lines 746-750):
      ```tsx
      <div className="peer relative inline-block max-w-full whitespace-pre-wrap break-words rounded-[18px] rounded-tr-sm border border-black/10 bg-[#eef1f5] px-4 py-2.5 text-left text-[15px] leading-relaxed text-[#1f2328] shadow-sm empty:hidden dark:border-white/10 dark:bg-[#2b2d33] dark:text-[#f4f6fb] dark:shadow-[0_10px_28px_rgba(0,0,0,0.22)]">
        <div className="max-w-full whitespace-pre-wrap break-words">
@@ -31,7 +31,7 @@ During our investigation of `G:\TapTap_Maker\MCP\apps\web\src\features\agent\`, 
      ```
 
 2. **AssistantMessage**
-   * Defined locally in `apps/web/src/features/agent/components/AgentDebugConversationGallery.tsx` (lines 555-567):
+   * Defined locally in `apps/desktop/src/features/agent/components/AgentDebugConversationGallery.tsx` (lines 555-567):
      ```tsx
      function AssistantMessage({ children }: { children: ReactNode }) {
        return (
@@ -48,17 +48,17 @@ During our investigation of `G:\TapTap_Maker\MCP\apps\web\src\features\agent\`, 
        );
      }
      ```
-   * An inline equivalent (representing the assistant message body wrapper) exists in `apps/web/src/features/agent/assistant-ui/Thread.tsx` (lines 704-707):
+   * An inline equivalent (representing the assistant message body wrapper) exists in `apps/desktop/src/features/agent/assistant-ui/Thread.tsx` (lines 704-707):
      ```tsx
      <div className="min-w-0 max-w-[760px] break-words text-[15px] leading-relaxed text-[#1f2328] dark:text-[#e4e7ee]">
        <RawMarkdownText>{visibleContent}</RawMarkdownText>
        {isTyping ? <span className="ml-1 inline-block h-4 w-1 animate-pulse rounded-sm bg-[#00a99a] align-[-2px] dark:bg-[#00c5b5]" /> : null}
      </div>
      ```
-   * A static fallback primitive component named `AssistantMessage` also exists in `apps/web/src/features/agent/assistant-ui/Thread.tsx` (lines 1534-1560) for static rendering.
+   * A static fallback primitive component named `AssistantMessage` also exists in `apps/desktop/src/features/agent/assistant-ui/Thread.tsx` (lines 1534-1560) for static rendering.
 
 3. **PendingAssistantMessage**
-   * Defined locally in `apps/web/src/features/agent/components/AgentDebugConversationGallery.tsx` (lines 570-585):
+   * Defined locally in `apps/desktop/src/features/agent/components/AgentDebugConversationGallery.tsx` (lines 570-585):
      ```tsx
      function PendingAssistantMessage() {
        return (
@@ -77,7 +77,7 @@ During our investigation of `G:\TapTap_Maker\MCP\apps\web\src\features\agent\`, 
        );
      }
      ```
-   * An inline equivalent exists in `apps/web/src/features/agent/assistant-ui/Thread.tsx` (lines 582-592):
+   * An inline equivalent exists in `apps/desktop/src/features/agent/assistant-ui/Thread.tsx` (lines 582-592):
      ```tsx
      <div className="flex w-full flex-col gap-1.5 py-1">
        <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#656d76] dark:text-[#8a94a6]">
@@ -94,7 +94,7 @@ During our investigation of `G:\TapTap_Maker\MCP\apps\web\src\features\agent\`, 
 
 4. **RuntimeErrorCard**
    * Not yet defined as a standalone component, but two nearly identical cards exist for representing Agent/Tool execution failures:
-     * In `apps/web/src/features/agent/components/AgentDebugConversationGallery.tsx` as `ErrorBlock` (lines 968-998):
+     * In `apps/desktop/src/features/agent/components/AgentDebugConversationGallery.tsx` as `ErrorBlock` (lines 968-998):
        ```tsx
        function ErrorBlock({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
          return (
@@ -104,7 +104,7 @@ During our investigation of `G:\TapTap_Maker\MCP\apps\web\src\features\agent\`, 
          );
        }
        ```
-     * In `apps/web/src/features/agent/assistant-ui/Thread.tsx` as the inner card wrapper in `VirtualRuntimeErrorMessage` (lines 629-655):
+     * In `apps/desktop/src/features/agent/assistant-ui/Thread.tsx` as the inner card wrapper in `VirtualRuntimeErrorMessage` (lines 629-655):
        ```tsx
        <div className="my-2 w-full max-w-[760px] overflow-hidden rounded-xl border border-rose-200 bg-[#fff5f5] dark:border-rose-900/50 dark:bg-[#2c1518]">
          ...
@@ -116,7 +116,7 @@ During our investigation of `G:\TapTap_Maker\MCP\apps\web\src\features\agent\`, 
 ## 2. Logic Chain
 
 1. The components `UserBubble`, `AssistantMessage`, `PendingAssistantMessage`, and the layout/styling of runtime error cards are shared in visual intent but duplicated across `Thread.tsx` and `AgentDebugConversationGallery.tsx`.
-2. Extracting these into a single shared file `apps/web/src/features/agent/components/AgentChatUiComponents.tsx` satisfies the M2 milestone requirement to eliminate duplication and unify the base UI components.
+2. Extracting these into a single shared file `apps/desktop/src/features/agent/components/AgentChatUiComponents.tsx` satisfies the M2 milestone requirement to eliminate duplication and unify the base UI components.
 3. The new components must support parameterization (such as custom actions, model names, controlled/uncontrolled expanded states, and optional CSS class names via `cn`) so that they seamlessly drop into both virtualized main chat (`Thread.tsx`) and mock gallery environments (`AgentDebugConversationGallery.tsx`).
 
 ---
@@ -132,7 +132,7 @@ During our investigation of `G:\TapTap_Maker\MCP\apps\web\src\features\agent\`, 
 
 We propose the following refactoring strategy:
 
-### Step 1: Create `apps/web/src/features/agent/components/AgentChatUiComponents.tsx`
+### Step 1: Create `apps/desktop/src/features/agent/components/AgentChatUiComponents.tsx`
 
 The proposed contents of the new file are as follows:
 

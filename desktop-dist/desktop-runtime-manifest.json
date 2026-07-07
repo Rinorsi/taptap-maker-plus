@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-07-03T15:16:30.686Z",
+  "generatedAt": "2026-07-06T04:16:44.816Z",
   "nodeRuntime": {
     "node": "node-runtime/node.exe",
     "npm": "node-runtime/npm.cmd",
@@ -10,7 +10,7 @@
   },
   "makerPackage": {
     "name": "@taptap/maker",
-    "version": "0.0.22",
+    "version": "0.0.23",
     "packageJson": "data/npm-cache/_npx/b65342bb843ad6a2/node_modules/@taptap/maker/package.json"
   },
   "codexPackage": {
@@ -20,5 +20,5 @@
     "command": "node-runtime/npm.cmd exec --offline --yes --package @openai/codex -- codex"
   },
   "npmCache": "data/npm-cache",
-  "productionDependencyCount": 397
+  "productionDependencyCount": 265
 }

@@ -875,7 +875,7 @@ export async function registerApiRoutes(app: FastifyInstance) {
       dataDir: config.dataDir,
       databasePath: config.databasePath,
       workspaceRoot: config.workspaceRoot,
-      webDistDir: config.webDistDir,
+      desktopUiDistDir: config.desktopUiDistDir,
       makerNpmCacheDir: config.makerNpmCacheDir,
       mcpLogDir: config.mcpLogDir,
       makerProjectsRoot: config.makerProjectsRoot
@@ -883,7 +883,7 @@ export async function registerApiRoutes(app: FastifyInstance) {
     env: {
       TAPTAP_DATA_DIR: process.env.TAPTAP_DATA_DIR,
       TAPTAP_WORKSPACE_ROOT: process.env.TAPTAP_WORKSPACE_ROOT,
-      TAPTAP_WEB_DIST_DIR: process.env.TAPTAP_WEB_DIST_DIR,
+      TAPTAP_DESKTOP_UI_DIST_DIR: process.env.TAPTAP_DESKTOP_UI_DIST_DIR,
       TAPTAP_MAKER_PROJECTS_ROOT: process.env.TAPTAP_MAKER_PROJECTS_ROOT,
       TAPTAP_DESKTOP_PARENT_PID: process.env.TAPTAP_DESKTOP_PARENT_PID,
       TAPTAP_MAKER_NPM_CACHE_DIR: process.env.TAPTAP_MAKER_NPM_CACHE_DIR,

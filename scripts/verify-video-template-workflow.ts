@@ -1,5 +1,5 @@
-import { createVideoReferenceTemplate } from "../apps/web/src/features/canvas-core/templates";
-import { createSharedCanvasModel } from "../apps/web/src/features/canvas-core/model";
+import { createVideoReferenceTemplate } from "../apps/desktop/src/features/canvas-core/templates";
+import { createSharedCanvasModel } from "../apps/desktop/src/features/canvas-core/model";
 
 const template = createVideoReferenceTemplate(123456789);
 

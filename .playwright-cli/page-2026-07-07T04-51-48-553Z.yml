@@ -1,0 +1,37 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - generic [ref=e3]:
+      - banner [ref=e12]:
+        - generic [ref=e13]:
+          - img "TapTap Maker Plus" [ref=e408]
+          - generic [ref=e32]:
+            - button "切换到资源生成" [ref=e409]:
+              - img [ref=e410]
+              - text: 生成
+            - generic [ref=e420]:
+              - img [ref=e421]
+              - generic [ref=e423]: 开发
+        - generic [ref=e46]:
+          - button "启动 MCP" [ref=e424]:
+            - img [ref=e425]
+            - text: 启动 MCP
+          - button "未启动" [ref=e427] [cursor=pointer]:
+            - generic [ref=e429]: 未启动
+        - generic [ref=e52]:
+          - button "切换主题" [ref=e430]:
+            - img [ref=e431]
+          - button "设置" [ref=e438]:
+            - img [ref=e439]
+          - generic [ref=e442]:
+            - button "最小化" [ref=e443]:
+              - img [ref=e444]
+            - button "最大化" [ref=e445]:
+              - img [ref=e446]
+            - button "关闭" [ref=e448]:
+              - img [ref=e449]
+      - main [ref=e119]:
+        - generic [ref=e459]: 正在加载模块...
+    - region "Notifications alt+T"
+  - generic [ref=e407]:
+    - alert
+    - alert

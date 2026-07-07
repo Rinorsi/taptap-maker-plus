@@ -1,0 +1,249 @@
+- generic [active] [ref=f3e1]:
+  - generic [ref=f3e2]:
+    - generic [ref=f3e3]:
+      - banner [ref=f3e12]:
+        - generic [ref=f3e13]:
+          - generic [ref=f3e14]:
+            - img "TapTap Maker Plus" [ref=f3e15]
+            - generic [ref=f3e16]:
+              - generic [ref=f3e17]:
+                - img [ref=f3e18]
+                - text: 生成
+              - button "打开游戏开发" [ref=f3e28]:
+                - img [ref=f3e29]
+                - generic [ref=f3e31]: 开发
+          - navigation [ref=f3e33]:
+            - button "文件" [ref=f3e35]:
+              - text: 文件
+              - img [ref=f3e36]
+            - button "视图" [ref=f3e39]:
+              - text: 视图
+              - img [ref=f3e40]
+            - button "项目" [ref=f3e249]:
+              - text: 项目
+              - img [ref=f3e250]
+            - button "开发者" [ref=f3e43]:
+              - text: 开发者
+              - img [ref=f3e44]
+        - generic "命令搜索" [ref=f3e47]:
+          - img [ref=f3e48]
+          - textbox "命令搜索" [ref=f3e51]:
+            - /placeholder: 搜索项目、工具、资产、任务
+        - generic [ref=f3e52]:
+          - generic [ref=f3e53]:
+            - button "启动 MCP" [ref=f3e54]:
+              - img [ref=f3e55]
+              - text: 启动 MCP
+            - button "未启动" [ref=f3e57] [cursor=pointer]:
+              - generic [ref=f3e59]: 未启动
+          - button "切换主题" [ref=f3e60]:
+            - img [ref=f3e61]
+          - button "设置" [ref=f3e68]:
+            - img [ref=f3e69]
+          - generic [ref=f3e72]:
+            - button "最小化" [ref=f3e73]:
+              - img [ref=f3e74]
+            - button "最大化" [ref=f3e75]:
+              - img [ref=f3e76]
+            - button "关闭" [ref=f3e78]:
+              - img [ref=f3e79]
+      - generic [ref=f3e82]:
+        - generic [ref=f3e83]:
+          - complementary [ref=f3e84]:
+            - generic [ref=f3e85]:
+              - generic [ref=f3e86]:
+                - button "收起侧栏" [ref=f3e87] [cursor=pointer]:
+                  - img [ref=f3e88]
+                - generic [ref=f3e89]:
+                  - img [ref=f3e253]
+                  - generic [ref=f3e258]: <game title, required>
+                  - button "退出当前项目" [ref=f3e259] [cursor=pointer]:
+                    - img [ref=f3e260]
+              - button "发布" [ref=f3e267] [cursor=pointer]:
+                - img [ref=f3e268]
+                - generic [ref=f3e270]: 发布
+            - list [ref=f3e93]:
+              - listitem [ref=f3e94]:
+                - button "首页" [ref=f3e95] [cursor=pointer]:
+                  - img [ref=f3e96]
+                  - generic [ref=f3e99]: 首页
+              - listitem [ref=f3e271]:
+                - button "资产库" [ref=f3e272] [cursor=pointer]:
+                  - img [ref=f3e273]
+                  - generic [ref=f3e278]: 资产库
+              - listitem [ref=f3e279]:
+                - button "图像工作室" [ref=f3e280] [cursor=pointer]:
+                  - img [ref=f3e281]
+                  - generic [ref=f3e285]: 图像工作室
+              - listitem [ref=f3e286]:
+                - button "视频工作室" [ref=f3e287] [cursor=pointer]:
+                  - img [ref=f3e288]
+                  - generic [ref=f3e291]: 视频工作室
+              - listitem [ref=f3e292]:
+                - button "音频工作室" [ref=f3e293] [cursor=pointer]:
+                  - img [ref=f3e294]
+                  - generic [ref=f3e298]: 音频工作室
+              - listitem [ref=f3e299]:
+                - button "3D 工作室" [ref=f3e300] [cursor=pointer]:
+                  - img [ref=f3e301]
+                  - generic [ref=f3e304]: 3D 工作室
+              - listitem [ref=f3e100]:
+                - button "关于" [ref=f3e101] [cursor=pointer]:
+                  - img [ref=f3e102]
+                  - generic [ref=f3e104]: 关于
+              - listitem [ref=f3e305]:
+                - button "游戏开发" [ref=f3e306] [cursor=pointer]:
+                  - img [ref=f3e307]
+                  - generic [ref=f3e310]: 游戏开发
+            - generic [ref=f3e106]:
+              - button "设置" [ref=f3e107] [cursor=pointer]:
+                - img [ref=f3e108]
+                - generic [ref=f3e111]: 设置
+              - button "公告" [ref=f3e112] [cursor=pointer]:
+                - img [ref=f3e113]
+          - separator "调整项目侧栏宽度" [ref=f3e117]
+        - main [ref=f3e119]:
+          - generic [ref=f3e311]:
+            - generic [ref=f3e313]:
+              - heading "基础资产库" [level=1] [ref=f3e314]:
+                - img [ref=f3e315]
+                - text: 基础资产库
+              - paragraph [ref=f3e317]: G:\TapTap_Maker\BlockyCars
+            - generic [ref=f3e319]:
+              - generic [ref=f3e320]:
+                - generic [ref=f3e321]:
+                  - generic [ref=f3e323]:
+                    - img [ref=f3e324]
+                    - textbox "搜索文件..." [ref=f3e327]
+                  - generic [ref=f3e328]:
+                    - generic [ref=f3e329]:
+                      - button "网格视图" [ref=f3e330]:
+                        - img [ref=f3e331]
+                      - button "列表视图" [ref=f3e336]:
+                        - img [ref=f3e337]
+                    - button "刷新资产" [ref=f3e338]:
+                      - img [ref=f3e339]
+                    - button "新建文件夹" [ref=f3e344]:
+                      - img [ref=f3e345]
+                    - button "导入到当前目录" [ref=f3e347]:
+                      - img [ref=f3e348]
+                - generic [ref=f3e352]:
+                  - generic [ref=f3e353]:
+                    - button "目录 12" [ref=f3e355]:
+                      - img [ref=f3e356]
+                      - text: 目录
+                      - generic [ref=f3e358]: "12"
+                    - button "assets" [ref=f3e363]
+                    - generic [ref=f3e364]:
+                      - button "全部 12" [ref=f3e365]:
+                        - generic [ref=f3e366]: 全部
+                        - generic [ref=f3e367]: "12"
+                      - button "图片 0" [ref=f3e368]:
+                        - generic [ref=f3e369]: 图片
+                        - generic [ref=f3e370]: "0"
+                      - button "视频 0" [ref=f3e371]:
+                        - generic [ref=f3e372]: 视频
+                        - generic [ref=f3e373]: "0"
+                      - button "音频 0" [ref=f3e374]:
+                        - generic [ref=f3e375]: 音频
+                        - generic [ref=f3e376]: "0"
+                      - button "模型 0" [ref=f3e377]:
+                        - generic [ref=f3e378]: 模型
+                        - generic [ref=f3e379]: "0"
+                      - button "其他 12" [ref=f3e380]:
+                        - generic [ref=f3e381]: 其他
+                        - generic [ref=f3e382]: "12"
+                  - generic [ref=f3e383]:
+                    - generic "包含子目录" [ref=f3e384] [cursor=pointer]:
+                      - checkbox "包含 子目录" [ref=f3e385]
+                      - generic [ref=f3e386]: 包含
+                      - text: 子目录
+                    - generic [ref=f3e387]: 共12项
+              - button "Fonts" [ref=f3e396] [cursor=pointer]:
+                - generic [ref=f3e397]:
+                  - img
+                - generic "Fonts" [ref=f3e399]
+            - status [ref=f3e400]
+        - generic [ref=f3e128]:
+          - separator "调整 Inspector 面板宽度" [ref=f3e129]
+          - generic [ref=f3e130]:
+            - generic [ref=f3e131]:
+              - button "MCP 状态" [ref=f3e132] [cursor=pointer]:
+                - img [ref=f3e133]
+              - button "MCP 工具箱 (MCP Tools)" [ref=f3e135] [cursor=pointer]:
+                - img [ref=f3e136]
+              - button "任务记录" [ref=f3e139] [cursor=pointer]:
+                - img [ref=f3e140]
+              - button "错误详情" [ref=f3e143] [cursor=pointer]:
+                - img [ref=f3e144]
+              - button "游戏运行日志" [ref=f3e146] [cursor=pointer]:
+                - img [ref=f3e147]
+            - generic [ref=f3e149]:
+              - generic [ref=f3e150]:
+                - generic [ref=f3e153]:
+                  - generic [ref=f3e154]: STATUS PANEL
+                  - heading "MCP 状态 / 上下文" [level=2] [ref=f3e155]
+                - button "收起面板" [ref=f3e156]:
+                  - img [ref=f3e157]
+              - generic [ref=f3e162]:
+                - generic [ref=f3e163]:
+                  - generic [ref=f3e164]:
+                    - generic [ref=f3e165]:
+                      - img [ref=f3e168]
+                      - generic [ref=f3e173]:
+                        - generic "<game title, required>" [ref=f3e401]
+                        - generic [ref=f3e177]: 未启动
+                    - generic [ref=f3e178]:
+                      - button "启动 MCP" [ref=f3e402]:
+                        - img [ref=f3e403]
+                        - text: 启动 MCP
+                      - button "状态检查" [ref=f3e182]:
+                        - img [ref=f3e183]
+                  - generic [ref=f3e185]:
+                    - generic [ref=f3e186]:
+                      - generic [ref=f3e187]: 当前动作
+                      - generic "发现 6 个项目" [ref=f3e405]
+                    - generic [ref=f3e189]:
+                      - generic [ref=f3e190]: 可用工具箱
+                      - generic [ref=f3e191]:
+                        - img [ref=f3e192]
+                        - generic [ref=f3e195]: "10"
+                        - button "刷新工具" [ref=f3e197]:
+                          - img [ref=f3e198]
+                - generic [ref=f3e205]:
+                  - generic [ref=f3e206]:
+                    - generic [ref=f3e207]: MCP 运行时
+                    - generic [ref=f3e208]:
+                      - generic [ref=f3e209]:
+                        - generic [ref=f3e210]:
+                          - generic [ref=f3e211]: 本地版本
+                          - generic "0.0.20" [ref=f3e432]: v0.0.20
+                        - generic [ref=f3e213]:
+                          - generic [ref=f3e214]: 云端版本
+                          - generic "0.0.23" [ref=f3e433]: v0.0.23
+                      - generic "@taptap/maker" [ref=f3e434]
+                      - img
+                  - generic [ref=f3e217]:
+                    - generic [ref=f3e218]: 版本控制
+                    - generic [ref=f3e219]:
+                      - button "选择版本" [ref=f3e222]:
+                        - generic [ref=f3e223]: 0.0.23（最新版）
+                        - img [ref=f3e224]
+                      - generic [ref=f3e226]:
+                        - button "检查云端更新" [ref=f3e227]:
+                          - img [ref=f3e228]
+                        - button "安装选定版本" [ref=f3e233]:
+                          - img [ref=f3e234]
+                  - generic [ref=f3e237]: 检测到云端新版本
+                  - group [ref=f3e238]:
+                    - generic "高级选项与更新日志" [ref=f3e239] [cursor=pointer]:
+                      - generic [ref=f3e240]: 高级选项与更新日志
+                      - img [ref=f3e241]
+                - group [ref=f3e243]:
+                  - generic "高级诊断选项卡 (Developer)" [ref=f3e244] [cursor=pointer]:
+                    - generic [ref=f3e245]: 高级诊断选项卡 (Developer)
+                    - img [ref=f3e246]
+    - region "Notifications alt+T"
+  - generic [ref=f3e406]:
+    - alert
+    - alert

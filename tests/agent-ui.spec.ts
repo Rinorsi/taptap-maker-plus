@@ -215,12 +215,12 @@ test.describe('Feature 4: Agent Process Timeline Events', () => {
   });
 
   test('F4-T1-3: File operation path is visible', async ({ page }) => {
-    const fileOp = page.locator('text=读取 apps/web/src/features/agent/assistant-ui/Thread.tsx').first();
+    const fileOp = page.locator('text=读取 apps/desktop/src/features/agent/assistant-ui/Thread.tsx').first();
     await expect(fileOp).toBeVisible();
   });
 
   test('F4-T1-4: Command execution event is visible', async ({ page }) => {
-    const cmd = page.locator('text=npm run typecheck --workspace @taptap/web').first();
+    const cmd = page.locator('text=npm run typecheck --workspace @taptap/desktop').first();
     await expect(cmd).toBeVisible();
   });
 
@@ -392,7 +392,7 @@ test.describe('Tier 4: Real-World Workloads', () => {
   test('T4-2: File modification summary tiles showing file operations metadata', async ({ page }) => {
     const summaryCard = page.locator('text=修改了 4 个文件').first();
     await expect(summaryCard).toBeVisible();
-    const file1 = page.locator('text=apps/web/src/features/agent/api.ts').first();
+    const file1 = page.locator('text=apps/desktop/src/features/agent/api.ts').first();
     await expect(file1).toBeVisible();
   });
 

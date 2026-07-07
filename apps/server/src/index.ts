@@ -6,9 +6,10 @@ import { config, setMakerProjectsRoot } from "./lib/config.js";
 import { getAppSetting } from "./lib/db.js";
 import { scanMakerProjects } from "./services/projectDiscovery.js";
 import { registerApiRoutes } from "./routes/api.js";
-import { registerStaticWeb } from "./services/staticWeb.js";
+import { registerStaticDesktopUi } from "./services/staticDesktopUi.js";
 import { runtimeManager } from "./services/mcpRuntime.js";
 import { loadStoredMakerPackage } from "./services/mcpPackageManager.js";
+import { startAgentRuntimeIpc } from "./agent/agentRuntimeIpc.js";
 
 const app = Fastify({ logger: true });
 let shuttingDown = false;
@@ -56,7 +57,7 @@ await app.register(cors, {
   methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 });
 await registerApiRoutes(app);
-await registerStaticWeb(app);
+await registerStaticDesktopUi(app);
 
 const storedMakerProjectsRoot = getAppSetting("maker_projects_root");
 if (storedMakerProjectsRoot) setMakerProjectsRoot(storedMakerProjectsRoot);
@@ -86,6 +87,7 @@ process.on("unhandledRejection", (reason) => {
 });
 
 startDesktopParentMonitor();
+startAgentRuntimeIpc();
 
 app.addHook("onClose", async () => {
   await runtimeManager.stopAll();

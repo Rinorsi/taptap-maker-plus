@@ -59,7 +59,7 @@ maker_build_current_directory
 
 ```text
 用户输入 / 侧栏按钮
-  -> Web UI
+  -> Desktop UI
   -> 本地 Fastify Server
   -> 项目选择与权限检查
   -> 工具 registry / schema resolver
@@ -97,7 +97,7 @@ Asset Sidecar -> 不经确认直接消耗额度
   - `mcp_package_status`
   - `terminal_snapshot`
   - `browser_probe`
-- `G:\TapTap_Maker\MCP\apps\web\src\features\agent\contracts.ts` 当前 `AgentMode` 只有：
+- `G:\TapTap_Maker\MCP\apps\desktop\src\features\agent\contracts.ts` 当前 `AgentMode` 只有：
   - `observe`
   - `draft`
   - `execute`

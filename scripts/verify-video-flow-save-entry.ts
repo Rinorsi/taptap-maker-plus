@@ -1,22 +1,22 @@
 import { readFileSync } from "node:fs";
 
 const drawerSource = readFileSync(
-  "apps/web/src/features/generation/NodeLibraryDrawer.tsx",
+  "apps/desktop/src/features/generation/NodeLibraryDrawer.tsx",
   "utf8",
 );
-const appShellSource = readFileSync("apps/web/src/app/AppShell.tsx", "utf8");
+const appShellSource = readFileSync("apps/desktop/src/app/AppShell.tsx", "utf8");
 const contextMenuSource = readFileSync(
-  "apps/web/src/commands/AppContextMenu.tsx",
+  "apps/desktop/src/commands/AppContextMenu.tsx",
   "utf8",
 );
-const menuBarSource = readFileSync("apps/web/src/commands/AppMenuBar.tsx", "utf8");
-const apiSource = readFileSync("apps/web/src/api.ts", "utf8");
+const menuBarSource = readFileSync("apps/desktop/src/commands/AppMenuBar.tsx", "utf8");
+const apiSource = readFileSync("apps/desktop/src/api.ts", "utf8");
 const canvasSource = readFileSync(
-  "apps/web/src/features/generation/VideoFlowCanvas.tsx",
+  "apps/desktop/src/features/generation/VideoFlowCanvas.tsx",
   "utf8",
 );
 const templateSource = readFileSync(
-  "apps/web/src/features/canvas-core/templates.ts",
+  "apps/desktop/src/features/canvas-core/templates.ts",
   "utf8",
 );
 

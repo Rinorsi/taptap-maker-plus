@@ -149,6 +149,11 @@ function messageExists(sessionId: string, messageId: string) {
   return Boolean(row?.ok);
 }
 
+function getAgentMessageRowId(sessionId: string, messageId: string) {
+  const row = sqlite.prepare("SELECT rowid AS message_order FROM agent_messages WHERE session_id = ? AND id = ?").get(sessionId, messageId) as { message_order: number } | undefined;
+  return row?.message_order;
+}
+
 function normalizeAgentMessageContent(content: string) {
   if (!content.includes("TAPTAP_AGENT_MODEL_")) return content;
   return [
@@ -242,6 +247,11 @@ export function getAgentSession(sessionId: string): AgentSessionRecord | undefin
   return row ? toAgentSession(row) : undefined;
 }
 
+export function getAgentMessage(sessionId: string, messageId: string): AgentMessageRecord | undefined {
+  const row = sqlite.prepare("SELECT * FROM agent_messages WHERE session_id = ? AND id = ?").get(sessionId, messageId);
+  return row ? toAgentMessage(row) : undefined;
+}
+
 export function updateAgentSession(input: { id: string; title?: string; mode?: AgentMode; projectId?: string | null }): AgentSessionRecord | undefined {
   const existing = getAgentSession(input.id);
   if (!existing) return undefined;
@@ -296,16 +306,56 @@ export function addAgentMessage(input: {
   return record;
 }
 
+export function updateAgentMessage(input: {
+  sessionId: string;
+  messageId: string;
+  content?: string;
+  metadata?: Record<string, unknown>;
+}): AgentMessageRecord | undefined {
+  const existing = getAgentMessage(input.sessionId, input.messageId);
+  if (!existing) return undefined;
+  const nextContent = input.content ?? existing.content;
+  const nextMetadata = input.metadata ?? existing.metadata;
+  const now = new Date().toISOString();
+  sqlite.prepare(`
+    UPDATE agent_messages
+    SET content = @content, metadata_json = @metadataJson
+    WHERE session_id = @sessionId AND id = @messageId
+  `).run({
+    sessionId: input.sessionId,
+    messageId: input.messageId,
+    content: nextContent,
+    metadataJson: JSON.stringify(nextMetadata, null, 2)
+  });
+  sqlite.prepare("UPDATE agent_sessions SET updated_at = ? WHERE id = ?").run(now, input.sessionId);
+  return getAgentMessage(input.sessionId, input.messageId);
+}
+
+export function truncateAgentMessagesFrom(sessionId: string, messageId: string): string[] {
+  const target = sqlite.prepare("SELECT rowid AS message_order, created_at FROM agent_messages WHERE session_id = ? AND id = ?").get(sessionId, messageId) as { message_order: number; created_at: string } | undefined;
+  if (!target) return [];
+  const rows = sqlite.prepare("SELECT id FROM agent_messages WHERE session_id = ? AND rowid >= ? ORDER BY rowid ASC").all(sessionId, target.message_order) as Array<{ id: string }>;
+  const ids = rows.map((row) => row.id);
+  const now = new Date().toISOString();
+  const tx = sqlite.transaction(() => {
+    sqlite.prepare("DELETE FROM agent_action_previews WHERE session_id = ? AND created_at >= ?").run(sessionId, target.created_at);
+    sqlite.prepare("DELETE FROM agent_messages WHERE session_id = ? AND rowid >= ?").run(sessionId, target.message_order);
+    sqlite.prepare("UPDATE agent_sessions SET updated_at = ? WHERE id = ?").run(now, sessionId);
+  });
+  tx();
+  return ids;
+}
+
 export function listAgentMessages(sessionId: string, limit = 200): AgentMessageRecord[] {
   const messageLimit = clampMessageLimit(limit);
   return sqlite.prepare(`
     SELECT * FROM (
-      SELECT * FROM agent_messages
+      SELECT rowid AS message_order, * FROM agent_messages
       WHERE session_id = ?
-      ORDER BY created_at DESC, id DESC
+      ORDER BY rowid DESC
       LIMIT ?
     )
-    ORDER BY created_at ASC, id ASC
+    ORDER BY message_order ASC
   `).all(sessionId, messageLimit).map(toAgentMessage);
 }
 
@@ -330,34 +380,36 @@ export function listAgentMessagesPage(input: {
     rows = listAgentMessagesAroundTurnIndex(input.sessionId, Math.floor(input.turnIndex), limit);
   } else if (input.before) {
     direction = "before";
+    const beforeRowId = getAgentMessageRowId(input.sessionId, input.before.id);
     rows = sqlite.prepare(`
       SELECT * FROM (
-        SELECT * FROM agent_messages
+        SELECT rowid AS message_order, * FROM agent_messages
         WHERE session_id = @sessionId
-          AND (created_at < @createdAt OR (created_at = @createdAt AND id < @id))
-        ORDER BY created_at DESC, id DESC
+          AND rowid < @rowid
+        ORDER BY rowid DESC
         LIMIT @limit
       )
-      ORDER BY created_at ASC, id ASC
-    `).all({ sessionId: input.sessionId, createdAt: input.before.createdAt, id: input.before.id, limit });
+      ORDER BY message_order ASC
+    `).all({ sessionId: input.sessionId, rowid: beforeRowId ?? 0, limit });
   } else if (input.after) {
     direction = "after";
+    const afterRowId = getAgentMessageRowId(input.sessionId, input.after.id);
     rows = sqlite.prepare(`
       SELECT * FROM agent_messages
       WHERE session_id = @sessionId
-        AND (created_at > @createdAt OR (created_at = @createdAt AND id > @id))
-      ORDER BY created_at ASC, id ASC
+        AND rowid > @rowid
+      ORDER BY rowid ASC
       LIMIT @limit
-    `).all({ sessionId: input.sessionId, createdAt: input.after.createdAt, id: input.after.id, limit });
+    `).all({ sessionId: input.sessionId, rowid: afterRowId ?? Number.MAX_SAFE_INTEGER, limit });
   } else {
     rows = sqlite.prepare(`
       SELECT * FROM (
-        SELECT * FROM agent_messages
+        SELECT rowid AS message_order, * FROM agent_messages
         WHERE session_id = ?
-        ORDER BY created_at DESC, id DESC
+        ORDER BY rowid DESC
         LIMIT ?
       )
-      ORDER BY created_at ASC, id ASC
+      ORDER BY message_order ASC
     `).all(input.sessionId, limit);
   }
 
@@ -381,27 +433,27 @@ export function listAgentMessagesPage(input: {
 }
 
 function listAgentMessagesAroundAnchor(sessionId: string, messageId: string, limit: number) {
-  const target = sqlite.prepare("SELECT * FROM agent_messages WHERE session_id = ? AND id = ?").get(sessionId, messageId) as any;
+  const target = sqlite.prepare("SELECT rowid AS message_order, * FROM agent_messages WHERE session_id = ? AND id = ?").get(sessionId, messageId) as any;
   if (!target) return [];
   const beforeCount = Math.floor((limit - 1) / 2);
   const afterCount = limit - beforeCount - 1;
   const before = sqlite.prepare(`
     SELECT * FROM (
-      SELECT * FROM agent_messages
+      SELECT rowid AS message_order, * FROM agent_messages
       WHERE session_id = @sessionId
-        AND (created_at < @createdAt OR (created_at = @createdAt AND id < @id))
-      ORDER BY created_at DESC, id DESC
+        AND rowid < @rowid
+      ORDER BY rowid DESC
       LIMIT @limit
     )
-    ORDER BY created_at ASC, id ASC
-  `).all({ sessionId, createdAt: target.created_at, id: target.id, limit: beforeCount });
+    ORDER BY message_order ASC
+  `).all({ sessionId, rowid: target.message_order, limit: beforeCount });
   const after = sqlite.prepare(`
     SELECT * FROM agent_messages
     WHERE session_id = @sessionId
-      AND (created_at > @createdAt OR (created_at = @createdAt AND id > @id))
-    ORDER BY created_at ASC, id ASC
+      AND rowid > @rowid
+    ORDER BY rowid ASC
     LIMIT @limit
-  `).all({ sessionId, createdAt: target.created_at, id: target.id, limit: afterCount });
+  `).all({ sessionId, rowid: target.message_order, limit: afterCount });
   return [...before, target, ...after];
 }
 
@@ -413,7 +465,7 @@ function listAgentMessagesAroundTurnIndex(sessionId: string, turnIndex: number, 
     SELECT id, created_at
     FROM agent_messages
     WHERE session_id = ? AND role = 'user' AND trim(content) <> ''
-    ORDER BY created_at ASC, id ASC
+    ORDER BY rowid ASC
     LIMIT 1 OFFSET ?
   `).get(sessionId, normalizedTurnIndex - 1) as { id: string; created_at: string } | undefined;
   if (!target) return [];
@@ -430,22 +482,24 @@ function countAgentUserTurns(sessionId: string) {
 }
 
 function hasAgentMessageBefore(sessionId: string, message: AgentMessageRecord) {
+  const rowid = getAgentMessageRowId(sessionId, message.id);
   const row = sqlite.prepare(`
     SELECT 1 AS ok FROM agent_messages
     WHERE session_id = @sessionId
-      AND (created_at < @createdAt OR (created_at = @createdAt AND id < @id))
+      AND rowid < @rowid
     LIMIT 1
-  `).get({ sessionId, createdAt: message.createdAt, id: message.id }) as { ok: number } | undefined;
+  `).get({ sessionId, rowid: rowid ?? 0 }) as { ok: number } | undefined;
   return Boolean(row?.ok);
 }
 
 function hasAgentMessageAfter(sessionId: string, message: AgentMessageRecord) {
+  const rowid = getAgentMessageRowId(sessionId, message.id);
   const row = sqlite.prepare(`
     SELECT 1 AS ok FROM agent_messages
     WHERE session_id = @sessionId
-      AND (created_at > @createdAt OR (created_at = @createdAt AND id > @id))
+      AND rowid > @rowid
     LIMIT 1
-  `).get({ sessionId, createdAt: message.createdAt, id: message.id }) as { ok: number } | undefined;
+  `).get({ sessionId, rowid: rowid ?? Number.MAX_SAFE_INTEGER }) as { ok: number } | undefined;
   return Boolean(row?.ok);
 }
 
@@ -454,7 +508,7 @@ export function listAgentMessageIndex(sessionId: string, maxEntries = DEFAULT_AG
     SELECT id, role, content, created_at
     FROM agent_messages
     WHERE session_id = ?
-    ORDER BY created_at ASC, id ASC
+    ORDER BY rowid ASC
   `).all(sessionId) as Array<{ id: string; role: AgentMessageRole; content: string; created_at: string }>;
   ensureAgentConversationSummaries(sessionId, rows);
   const indexRows = rows.filter((row) => row.role === "user" && normalizeAgentMessageContent(row.content));
@@ -514,7 +568,7 @@ export function ensureAgentConversationSummaries(
     SELECT id, role, content, created_at
     FROM agent_messages
     WHERE session_id = ?
-    ORDER BY created_at ASC, id ASC
+    ORDER BY rowid ASC
   `).all(sessionId) as Array<{ id: string; role: AgentMessageRole; content: string; created_at: string }>;
   const summarizableCount = Math.max(0, orderedRows.length - CONVERSATION_SUMMARY_RECENT_MESSAGE_EXEMPT);
   const now = new Date().toISOString();

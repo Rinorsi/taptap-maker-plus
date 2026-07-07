@@ -79,3 +79,14 @@ export type AgentRuntimeReply = {
   content: string;
   metadata: Record<string, unknown>;
 };
+
+export type AgentRuntimeEvent =
+  | { type: "status"; state: "thinking" | "streaming" | "tool_executing" | "permission_pending" | "idle"; verb?: string }
+  | { type: "content_delta"; text?: string; toolInput?: string }
+  | { type: "thinking"; text: string }
+  | { type: "tool_use_complete"; toolName: string; toolUseId: string; input: unknown; parentToolUseId?: string }
+  | { type: "tool_result"; toolUseId: string; content: string; isError?: boolean; parentToolUseId?: string }
+  | { type: "permission_request"; requestId: string; toolName: string; toolUseId?: string; input: unknown; description?: string }
+  | { type: "metadata"; metadata: Record<string, unknown> };
+
+export type AgentRuntimeEventSink = (event: AgentRuntimeEvent) => void | Promise<void>;

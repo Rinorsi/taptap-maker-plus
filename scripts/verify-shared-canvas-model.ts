@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Edge, Node } from "@xyflow/react";
-import { createSharedCanvasModel } from "../apps/web/src/features/canvas-core/model";
+import { createSharedCanvasModel } from "../apps/desktop/src/features/canvas-core/model";
 
 const promptNode: Node = {
   id: "prompt-1",

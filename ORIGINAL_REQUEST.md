@@ -43,6 +43,6 @@ In `Thread.tsx`, render timeline events directly from `message.metadata.timeline
 - [ ] User bubbles cleanly resize based on content (not artificially constrained or overly wide for short text).
 
 ### Verification
-- [ ] `npm run typecheck --workspace @taptap/web` passes with no new errors.
-- [ ] `npm run build --workspace @taptap/web` compiles successfully.
+- [ ] `npm run typecheck --workspace @taptap/desktop` passes with no new errors.
+- [ ] `npm run build --workspace @taptap/desktop` compiles successfully.
 - [ ] `git diff --check` shows no whitespace errors.

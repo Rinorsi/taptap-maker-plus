@@ -1,7 +1,7 @@
 import type { AgentContextSnapshot, AgentMessageRecord } from "../types.js";
 import { loadAgentProjectInstruction } from "./agentInstructionLoader.js";
 import { getAgentRuntimeSettings } from "./agentRuntimeSettings.js";
-import type { AgentRuntimeReply } from "./agentRuntimeTypes.js";
+import type { AgentRuntimeEventSink, AgentRuntimeReply } from "./agentRuntimeTypes.js";
 import { runAnthropicChat } from "./anthropicProvider.js";
 import { runCodexCliChat } from "./codexRuntimeBridge.js";
 import { runOpenAiCompatibleChat } from "./openaiCompatibleProvider.js";
@@ -14,6 +14,7 @@ export async function runAgentRuntime(input: {
   conversationSummaries?: AgentMessageSegmentSummary[];
   projectId?: string;
   signal?: AbortSignal;
+  onEvent?: AgentRuntimeEventSink;
 }): Promise<AgentRuntimeReply> {
   const fixtureReply = process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY;
   if (fixtureReply !== undefined) {
@@ -35,7 +36,8 @@ export async function runAgentRuntime(input: {
     messages: input.messages,
     conversationSummaries: input.conversationSummaries ?? [],
     instruction,
-    signal: input.signal
+    signal: input.signal,
+    onEvent: input.onEvent
   };
   if (settings.provider === "codex-cli") {
     return runCodexCliChat(payload);

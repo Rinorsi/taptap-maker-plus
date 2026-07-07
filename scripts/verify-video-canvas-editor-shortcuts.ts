@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 
 const editorSource = readFileSync(
-  "apps/web/src/features/generation/MentionPromptEditor.tsx",
+  "apps/desktop/src/features/generation/MentionPromptEditor.tsx",
   "utf8",
 );
 const canvasSource = readFileSync(
-  "apps/web/src/features/generation/VideoFlowCanvas.tsx",
+  "apps/desktop/src/features/generation/VideoFlowCanvas.tsx",
   "utf8",
 );
 

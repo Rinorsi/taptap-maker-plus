@@ -19,7 +19,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'node scripts/ensure-dev-web.mjs',
+    command: 'node scripts/ensure-dev-desktop-ui.mjs',
     url: 'http://127.0.0.1:5173',
     reuseExistingServer: !process.env.CI,
     timeout: 120000,

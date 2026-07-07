@@ -1,0 +1,587 @@
+- generic [active] [ref=f1e1]:
+  - generic [ref=f1e2]:
+    - generic [ref=f1e3]:
+      - banner [ref=f1e12]:
+        - generic [ref=f1e13]:
+          - img "TapTap Maker Plus" [ref=f1e461]
+          - generic [ref=f1e32]:
+            - button "切换到资源生成" [ref=f1e462]:
+              - img [ref=f1e463]
+              - text: 生成
+            - generic [ref=f1e473]:
+              - img [ref=f1e474]
+              - generic [ref=f1e476]: 开发
+        - generic [ref=f1e46]:
+          - button "启动 MCP" [ref=f1e477]:
+            - img [ref=f1e478]
+            - text: 启动 MCP
+          - button "未启动" [ref=f1e480] [cursor=pointer]:
+            - generic [ref=f1e482]: 未启动
+        - generic [ref=f1e52]:
+          - button "切换主题" [ref=f1e483]:
+            - img [ref=f1e484]
+          - button "设置" [ref=f1e491]:
+            - img [ref=f1e492]
+          - generic [ref=f1e495]:
+            - button "最小化" [ref=f1e496]:
+              - img [ref=f1e497]
+            - button "最大化" [ref=f1e498]:
+              - img [ref=f1e499]
+            - button "关闭" [ref=f1e501]:
+              - img [ref=f1e502]
+      - main [ref=f1e119]:
+        - generic [ref=f1e507]:
+          - complementary [ref=f1e508]:
+            - complementary [ref=f1e510]:
+              - generic [ref=f1e511]:
+                - generic [ref=f1e512]:
+                  - generic [ref=f1e513]:
+                    - generic [ref=f1e514]: TM
+                    - generic [ref=f1e515]:
+                      - generic [ref=f1e516]: TapTap Maker
+                      - generic [ref=f1e517]: Agent
+                  - button "收起侧边栏" [ref=f1e518]:
+                    - img [ref=f1e519]
+                - button "新建对话" [ref=f1e521]:
+                  - img [ref=f1e522]
+                  - generic [ref=f1e524]: 新建对话
+                - generic [ref=f1e525]:
+                  - img [ref=f1e526]
+                  - textbox "搜索对话或项目" [ref=f1e529]
+              - generic [ref=f1e531]:
+                - button "Azure Mirage 4" [ref=f1e532]:
+                  - img [ref=f1e533]
+                  - generic [ref=f1e535]: Azure Mirage
+                  - generic [ref=f1e536]: "4"
+                - generic [ref=f1e537]:
+                  - generic [ref=f1e538]:
+                    - img [ref=f1e539]
+                    - button "幻海航迹 Agent 会话 Azure Mirage" [ref=f1e541]:
+                      - generic [ref=f1e542]: 幻海航迹 Agent 会话
+                      - generic [ref=f1e544]: Azure Mirage
+                    - generic [ref=f1e545]: 07/06 18:49
+                  - generic [ref=f1e546]:
+                    - img [ref=f1e547]
+                    - button "幻海航迹 Agent 会话 Azure Mirage" [ref=f1e549]:
+                      - generic [ref=f1e550]: 幻海航迹 Agent 会话
+                      - generic [ref=f1e552]: Azure Mirage
+                    - generic [ref=f1e553]: 07/06 16:51
+                  - generic [ref=f1e554]:
+                    - img [ref=f1e555]
+                    - button "qwq Azure Mirage" [ref=f1e557]:
+                      - generic [ref=f1e558]: qwq
+                      - generic [ref=f1e560]: Azure Mirage
+                    - generic [ref=f1e561]: 07/06 16:26
+                  - generic [ref=f1e562]:
+                    - img [ref=f1e563]
+                    - button "幻海航迹 Agent 会话 Azure Mirage" [ref=f1e565]:
+                      - generic [ref=f1e566]: 幻海航迹 Agent 会话
+                      - generic [ref=f1e568]: Azure Mirage
+                    - generic [ref=f1e569]: 07/06 14:03
+              - generic [ref=f1e570]:
+                - button "UI 调试样本" [ref=f1e571]:
+                  - img [ref=f1e572]
+                  - generic [ref=f1e581]: UI 调试样本
+                - button "收起侧边栏" [ref=f1e582]:
+                  - img [ref=f1e583]
+                  - generic [ref=f1e585]: 收起侧边栏
+          - generic [ref=f1e587]:
+            - generic [ref=f1e588]:
+              - generic [ref=f1e590]:
+                - button "打开侧栏" [ref=f1e591]:
+                  - img [ref=f1e592]
+                - generic [ref=f1e594]: Azure Mirage
+              - generic [ref=f1e595]:
+                - button "重新加载" [ref=f1e597]:
+                  - img [ref=f1e598]
+                - generic "幻海航迹 Agent 会话" [ref=f1e603]
+                - button "新建对话" [ref=f1e604]:
+                  - img [ref=f1e605]
+              - complementary [ref=f1e608]:
+                - generic [ref=f1e610]:
+                  - generic [ref=f1e611]:
+                    - generic [ref=f1e612]:
+                      - generic [ref=f1e613]: A
+                      - generic [ref=f1e614]:
+                        - generic [ref=f1e615]: 幻海航迹 Agent 会话
+                        - generic [ref=f1e616]: Azure Mirage · Tokenicode layout
+                    - generic [ref=f1e617]:
+                      - generic [ref=f1e620]: 就绪
+                      - button "14" [ref=f1e622]:
+                        - img [ref=f1e623]
+                        - text: "14"
+                        - img [ref=f1e626]
+                  - generic [ref=f1e628]:
+                    - generic [ref=f1e629]:
+                      - generic [ref=f1e630]:
+                        - generic [ref=f1e631]: A
+                        - generic [ref=f1e632]:
+                          - generic [ref=f1e634]: Project Game Agent
+                          - paragraph [ref=f1e636]: Agent 控制面已创建。当前阶段为 Phase 6 Stage 1：只读上下文、会话记录和动作预览，不自动执行。
+                          - generic [ref=f1e637]:
+                            - button "重新生成" [ref=f1e638]
+                            - button "继续生成" [ref=f1e639]
+                            - button "复制" [ref=f1e640]:
+                              - img [ref=f1e641]
+                              - text: 复制
+                      - generic [ref=f1e644]:
+                        - generic [ref=f1e645]:
+                          - generic [ref=f1e647]: "UI smoke test 2: 请简短回复 ok"
+                          - generic [ref=f1e648]:
+                            - button "重发" [ref=f1e649]
+                            - button "复制" [ref=f1e650]:
+                              - img [ref=f1e651]
+                              - text: 复制
+                        - generic [ref=f1e654]: 你
+                      - generic [ref=f1e655]:
+                        - generic [ref=f1e656]: A
+                        - generic [ref=f1e657]:
+                          - generic [ref=f1e659]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e661]:
+                            - img [ref=f1e662]
+                            - generic [ref=f1e665]:
+                              - generic [ref=f1e666]: 执行过程
+                              - generic [ref=f1e667]: 7 个事件
+                            - img [ref=f1e668]
+                          - paragraph [ref=f1e671]: ok
+                          - generic [ref=f1e672]:
+                            - button "重新生成" [ref=f1e673]
+                            - button "继续生成" [ref=f1e674]
+                            - button "复制" [ref=f1e675]:
+                              - img [ref=f1e676]
+                              - text: 复制
+                      - generic [ref=f1e679]:
+                        - generic [ref=f1e680]:
+                          - generic [ref=f1e682]: 测试
+                          - generic [ref=f1e683]:
+                            - button "重发" [ref=f1e684]
+                            - button "复制" [ref=f1e685]:
+                              - img [ref=f1e686]
+                              - text: 复制
+                        - generic [ref=f1e689]: 你
+                      - generic [ref=f1e690]:
+                        - generic [ref=f1e691]: A
+                        - generic [ref=f1e692]:
+                          - generic [ref=f1e694]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e696]:
+                            - img [ref=f1e697]
+                            - generic [ref=f1e700]:
+                              - generic [ref=f1e701]: 执行过程
+                              - generic [ref=f1e702]: 7 个事件
+                            - img [ref=f1e703]
+                          - paragraph [ref=f1e706]: 测试收到。
+                          - generic [ref=f1e707]:
+                            - button "重新生成" [ref=f1e708]
+                            - button "继续生成" [ref=f1e709]
+                            - button "复制" [ref=f1e710]:
+                              - img [ref=f1e711]
+                              - text: 复制
+                      - generic [ref=f1e714]:
+                        - generic [ref=f1e715]:
+                          - generic [ref=f1e717]: 测试2
+                          - generic [ref=f1e718]:
+                            - button "重发" [ref=f1e719]
+                            - button "复制" [ref=f1e720]:
+                              - img [ref=f1e721]
+                              - text: 复制
+                        - generic [ref=f1e724]: 你
+                      - generic [ref=f1e725]:
+                        - generic [ref=f1e726]: A
+                        - generic [ref=f1e727]:
+                          - generic [ref=f1e729]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e731]:
+                            - img [ref=f1e732]
+                            - generic [ref=f1e735]:
+                              - generic [ref=f1e736]: 执行过程
+                              - generic [ref=f1e737]: 7 个事件
+                            - img [ref=f1e738]
+                          - paragraph [ref=f1e741]: 测试2 收到。
+                          - generic [ref=f1e742]:
+                            - button "重新生成" [ref=f1e743]
+                            - button "继续生成" [ref=f1e744]
+                            - button "复制" [ref=f1e745]:
+                              - img [ref=f1e746]
+                              - text: 复制
+                      - generic [ref=f1e749]:
+                        - generic [ref=f1e750]:
+                          - generic [ref=f1e752]: 测试3
+                          - generic [ref=f1e753]:
+                            - button "重发" [ref=f1e754]
+                            - button "复制" [ref=f1e755]:
+                              - img [ref=f1e756]
+                              - text: 复制
+                        - generic [ref=f1e759]: 你
+                      - generic [ref=f1e760]:
+                        - generic [ref=f1e761]: A
+                        - generic [ref=f1e762]:
+                          - generic [ref=f1e764]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e766]:
+                            - img [ref=f1e767]
+                            - generic [ref=f1e770]:
+                              - generic [ref=f1e771]: 执行过程
+                              - generic [ref=f1e772]: 7 个事件
+                            - img [ref=f1e773]
+                          - paragraph [ref=f1e776]: 测试3 收到。
+                          - generic [ref=f1e777]:
+                            - button "重新生成" [ref=f1e778]
+                            - button "继续生成" [ref=f1e779]
+                            - button "复制" [ref=f1e780]:
+                              - img [ref=f1e781]
+                              - text: 复制
+                      - generic [ref=f1e784]:
+                        - generic [ref=f1e785]:
+                          - generic [ref=f1e787]: 测试4
+                          - generic [ref=f1e788]:
+                            - button "重发" [ref=f1e789]
+                            - button "复制" [ref=f1e790]:
+                              - img [ref=f1e791]
+                              - text: 复制
+                        - generic [ref=f1e794]: 你
+                      - generic [ref=f1e795]:
+                        - generic [ref=f1e796]: A
+                        - generic [ref=f1e797]:
+                          - generic [ref=f1e799]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e801]:
+                            - img [ref=f1e802]
+                            - generic [ref=f1e805]:
+                              - generic [ref=f1e806]: 执行过程
+                              - generic [ref=f1e807]: 7 个事件
+                            - img [ref=f1e808]
+                          - paragraph [ref=f1e811]: 测试4 收到。
+                          - generic [ref=f1e812]:
+                            - button "重新生成" [ref=f1e813]
+                            - button "继续生成" [ref=f1e814]
+                            - button "复制" [ref=f1e815]:
+                              - img [ref=f1e816]
+                              - text: 复制
+                      - generic [ref=f1e819]:
+                        - generic [ref=f1e820]:
+                          - generic [ref=f1e822]: 测试5
+                          - generic [ref=f1e823]:
+                            - button "重发" [ref=f1e824]
+                            - button "复制" [ref=f1e825]:
+                              - img [ref=f1e826]
+                              - text: 复制
+                        - generic [ref=f1e829]: 你
+                      - generic [ref=f1e830]:
+                        - generic [ref=f1e831]: A
+                        - generic [ref=f1e832]:
+                          - generic [ref=f1e834]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e836]:
+                            - img [ref=f1e837]
+                            - generic [ref=f1e840]:
+                              - generic [ref=f1e841]: 执行过程
+                              - generic [ref=f1e842]: 7 个事件
+                            - img [ref=f1e843]
+                          - paragraph [ref=f1e846]: 测试5 收到。
+                          - generic [ref=f1e847]:
+                            - button "重新生成" [ref=f1e848]
+                            - button "继续生成" [ref=f1e849]
+                            - button "复制" [ref=f1e850]:
+                              - img [ref=f1e851]
+                              - text: 复制
+                      - generic [ref=f1e854]:
+                        - generic [ref=f1e855]:
+                          - generic [ref=f1e857]: 测试6，多说点
+                          - generic [ref=f1e858]:
+                            - button "重发" [ref=f1e859]
+                            - button "复制" [ref=f1e860]:
+                              - img [ref=f1e861]
+                              - text: 复制
+                        - generic [ref=f1e864]: 你
+                      - generic [ref=f1e865]:
+                        - generic [ref=f1e866]: A
+                        - generic [ref=f1e867]:
+                          - generic [ref=f1e869]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e871]:
+                            - img [ref=f1e872]
+                            - generic [ref=f1e875]:
+                              - generic [ref=f1e876]: 执行过程
+                              - generic [ref=f1e877]: 7 个事件
+                            - img [ref=f1e878]
+                          - generic [ref=f1e880]:
+                            - paragraph [ref=f1e881]:
+                              - text: 测试6 收到，我多说一点：当前会话已经绑定到 TapTap Maker 项目
+                              - code [ref=f1e882]: Azure Mirage
+                              - text: ，项目 root 是
+                              - code [ref=f1e883]: G:\TapTap_Maker\Azure Mirage
+                              - text: 。我能看到当前上下文里有 1 个项目、10 个 Maker 工具、80 个资源、4 份构建日志，以及最近的运行日志摘要。
+                            - paragraph [ref=f1e884]: 目前只是聊天测试，我没有读取、修改任何项目文件，也没有触发构建或 Maker 工具调用；所以不会产生副作用。如果你接下来要我做实际开发，我会按最小闭环执行：先确认项目/文件上下文，再读取必要证据，给出动作预览，然后通过文件操作或 Maker MCP 工具执行，最后基于构建/日志证据报告结果。
+                            - paragraph [ref=f1e885]: 我也注意到项目已有不少资源，例如：
+                            - list [ref=f1e886]:
+                              - listitem [ref=f1e887]:
+                                - text: 图片资源：
+                                - code [ref=f1e888]: assets/image/...
+                              - listitem [ref=f1e889]:
+                                - text: 3D 模型：
+                                - code [ref=f1e890]: assets/model/maker_plus/converted/...
+                              - listitem [ref=f1e891]:
+                                - text: 视频资源：
+                                - code [ref=f1e892]: assets/video/...
+                              - listitem [ref=f1e893]:
+                                - text: 最近运行日志里出现了
+                                - code [ref=f1e894]: 幻海航迹 Ready
+                                - text: 、
+                                - code [ref=f1e895]: "SaveSystem SaveToFile: OK"
+                                - text: 、
+                                - code [ref=f1e896]: PERF fps=...
+                                - text: 等信息
+                            - paragraph [ref=f1e897]: 如果你只是继续测试消息，我会继续简单确认；如果你说“构建/预览/看看效果”，我会走 Maker 构建流程；如果你让我改代码，我会先读取相关文件再改，不会凭空猜路径或项目字段。
+                          - generic [ref=f1e898]:
+                            - button "重新生成" [ref=f1e899]
+                            - button "继续生成" [ref=f1e900]
+                            - button "复制" [ref=f1e901]:
+                              - img [ref=f1e902]
+                              - text: 复制
+                      - generic [ref=f1e905]:
+                        - generic [ref=f1e906]:
+                          - generic [ref=f1e908]: "123"
+                          - generic [ref=f1e909]:
+                            - button "重发" [ref=f1e910]
+                            - button "复制" [ref=f1e911]:
+                              - img [ref=f1e912]
+                              - text: 复制
+                        - generic [ref=f1e915]: 你
+                      - generic [ref=f1e916]:
+                        - generic [ref=f1e917]: A
+                        - generic [ref=f1e918]:
+                          - generic [ref=f1e920]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e922]:
+                            - img [ref=f1e923]
+                            - generic [ref=f1e926]:
+                              - generic [ref=f1e927]: 执行过程
+                              - generic [ref=f1e928]: 7 个事件
+                            - img [ref=f1e929]
+                          - generic [ref=f1e931]:
+                            - paragraph [ref=f1e932]: 123 收到。
+                            - paragraph [ref=f1e933]: 当前仍处于聊天测试状态：我没有读取或修改文件，也没有触发构建、预览或 Maker 工具调用。
+                          - generic [ref=f1e934]:
+                            - button "重新生成" [ref=f1e935]
+                            - button "继续生成" [ref=f1e936]
+                            - button "复制" [ref=f1e937]:
+                              - img [ref=f1e938]
+                              - text: 复制
+                      - generic [ref=f1e941]:
+                        - generic [ref=f1e942]:
+                          - generic [ref=f1e944]: 继续呢
+                          - generic [ref=f1e945]:
+                            - button "重发" [ref=f1e946]
+                            - button "复制" [ref=f1e947]:
+                              - img [ref=f1e948]
+                              - text: 复制
+                        - generic [ref=f1e951]: 你
+                      - generic [ref=f1e952]:
+                        - generic [ref=f1e953]: A
+                        - generic [ref=f1e954]:
+                          - generic [ref=f1e956]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e958]:
+                            - img [ref=f1e959]
+                            - generic [ref=f1e962]:
+                              - generic [ref=f1e963]: 执行过程
+                              - generic [ref=f1e964]: 7 个事件
+                            - img [ref=f1e965]
+                          - generic [ref=f1e967]:
+                            - paragraph [ref=f1e968]: 继续收到。
+                            - paragraph [ref=f1e969]:
+                              - text: 目前我会把它理解为继续聊天/链路测试：会话仍绑定在
+                              - code [ref=f1e970]: Azure Mirage
+                              - text: ，但我还没有执行任何文件读取、修改、Maker 工具调用或构建动作。
+                              - text: 如果你接下来要继续测试，可以直接发任意文本；如果要进入实际项目工作，可以说例如：
+                            - list [ref=f1e971]:
+                              - listitem [ref=f1e972]: “帮我看看项目结构”
+                              - listitem [ref=f1e973]:
+                                - text: “读取
+                                - code [ref=f1e974]: scripts
+                                - text: 目录”
+                              - listitem [ref=f1e975]: “构建/预览一下”
+                              - listitem [ref=f1e976]: “帮我改某个功能”
+                              - listitem [ref=f1e977]: “生成一张 UI 图标/背景图/角色图”
+                            - paragraph [ref=f1e978]: 涉及读取、修改、生成资源或构建时，我会先给动作预览，再由后端执行，不会假装已经完成。
+                          - generic [ref=f1e979]:
+                            - button "重新生成" [ref=f1e980]
+                            - button "继续生成" [ref=f1e981]
+                            - button "复制" [ref=f1e982]:
+                              - img [ref=f1e983]
+                              - text: 复制
+                      - generic [ref=f1e986]:
+                        - generic [ref=f1e987]:
+                          - generic [ref=f1e989]: 测试
+                          - generic [ref=f1e990]:
+                            - button "重发" [ref=f1e991]
+                            - button "复制" [ref=f1e992]:
+                              - img [ref=f1e993]
+                              - text: 复制
+                        - generic [ref=f1e996]: 你
+                      - generic [ref=f1e997]:
+                        - generic [ref=f1e998]: A
+                        - generic [ref=f1e999]:
+                          - generic [ref=f1e1001]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e1003]:
+                            - img [ref=f1e1004]
+                            - generic [ref=f1e1007]:
+                              - generic [ref=f1e1008]: 执行过程
+                              - generic [ref=f1e1009]: 7 个事件
+                            - img [ref=f1e1010]
+                          - paragraph [ref=f1e1013]: 测试收到。当前仍是聊天/链路测试状态，我没有执行文件读取、修改、Maker 工具调用或构建。
+                          - generic [ref=f1e1014]:
+                            - button "重新生成" [ref=f1e1015]
+                            - button "继续生成" [ref=f1e1016]
+                            - button "复制" [ref=f1e1017]:
+                              - img [ref=f1e1018]
+                              - text: 复制
+                      - generic [ref=f1e1021]:
+                        - generic [ref=f1e1022]:
+                          - generic [ref=f1e1024]: 测试
+                          - generic [ref=f1e1025]:
+                            - button "重发" [ref=f1e1026]
+                            - button "复制" [ref=f1e1027]:
+                              - img [ref=f1e1028]
+                              - text: 复制
+                        - generic [ref=f1e1031]: 你
+                      - generic [ref=f1e1032]:
+                        - generic [ref=f1e1033]: A
+                        - generic [ref=f1e1034]:
+                          - generic [ref=f1e1036]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e1038]:
+                            - img [ref=f1e1039]
+                            - generic [ref=f1e1042]:
+                              - generic [ref=f1e1043]: 执行过程
+                              - generic [ref=f1e1044]: 7 个事件
+                            - img [ref=f1e1045]
+                          - paragraph [ref=f1e1048]: 测试收到。当前仍是聊天/链路测试状态，我没有执行文件读取、修改、Maker 工具调用或构建。
+                          - generic [ref=f1e1049]:
+                            - button "重新生成" [ref=f1e1050]
+                            - button "继续生成" [ref=f1e1051]
+                            - button "复制" [ref=f1e1052]:
+                              - img [ref=f1e1053]
+                              - text: 复制
+                      - generic [ref=f1e1056]:
+                        - generic [ref=f1e1057]:
+                          - generic [ref=f1e1059]: 测试
+                          - generic [ref=f1e1060]:
+                            - button "重发" [ref=f1e1061]
+                            - button "复制" [ref=f1e1062]:
+                              - img [ref=f1e1063]
+                              - text: 复制
+                        - generic [ref=f1e1066]: 你
+                      - generic [ref=f1e1067]:
+                        - generic [ref=f1e1068]: A
+                        - generic [ref=f1e1069]:
+                          - generic [ref=f1e1071]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e1073]:
+                            - img [ref=f1e1074]
+                            - generic [ref=f1e1077]:
+                              - generic [ref=f1e1078]: 执行过程
+                              - generic [ref=f1e1079]: 7 个事件
+                            - img [ref=f1e1080]
+                          - paragraph [ref=f1e1083]: 测试收到。当前仍是聊天/链路测试状态，我没有执行文件读取、修改、Maker 工具调用或构建。
+                          - generic [ref=f1e1084]:
+                            - button "重新生成" [ref=f1e1085]
+                            - button "继续生成" [ref=f1e1086]
+                            - button "复制" [ref=f1e1087]:
+                              - img [ref=f1e1088]
+                              - text: 复制
+                      - generic [ref=f1e1091]:
+                        - generic [ref=f1e1092]:
+                          - generic [ref=f1e1094]: 随便说点
+                          - generic [ref=f1e1095]:
+                            - button "重发" [ref=f1e1096]
+                            - button "复制" [ref=f1e1097]:
+                              - img [ref=f1e1098]
+                              - text: 复制
+                        - generic [ref=f1e1101]: 你
+                      - generic [ref=f1e1102]:
+                        - generic [ref=f1e1103]: A
+                        - generic [ref=f1e1104]:
+                          - generic [ref=f1e1106]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e1108]:
+                            - img [ref=f1e1109]
+                            - generic [ref=f1e1112]:
+                              - generic [ref=f1e1113]: 执行过程
+                              - generic [ref=f1e1114]: 7 个事件
+                            - img [ref=f1e1115]
+                          - generic [ref=f1e1117]:
+                            - paragraph [ref=f1e1118]:
+                              - text: 那我随便说点：现在这个会话像是在做“Agent 在线状态测试”。我这边能确认当前项目上下文还在，项目是
+                              - code [ref=f1e1119]: Azure Mirage
+                              - text: ，但没有对项目做任何实际操作。
+                            - paragraph [ref=f1e1120]: 如果把开发流程比作航海：
+                            - list [ref=f1e1121]:
+                              - listitem [ref=f1e1122]: 现在只是甲板上喊了一声“喂，能听见吗”；
+                              - listitem [ref=f1e1123]: 真要出航时，我会先看海图，也就是读取相关文件和日志；
+                              - listitem [ref=f1e1124]: 再告诉你准备怎么改，也就是动作预览；
+                              - listitem [ref=f1e1125]: 最后才真正改文件、生成资源或构建验证。
+                            - paragraph [ref=f1e1126]: 所以目前一切安全，没有副作用。
+                          - generic [ref=f1e1127]:
+                            - button "重新生成" [ref=f1e1128]
+                            - button "继续生成" [ref=f1e1129]
+                            - button "复制" [ref=f1e1130]:
+                              - img [ref=f1e1131]
+                              - text: 复制
+                      - generic [ref=f1e1134]:
+                        - generic [ref=f1e1135]:
+                          - generic [ref=f1e1137]: 随便说点
+                          - generic [ref=f1e1138]:
+                            - button "重发" [ref=f1e1139]
+                            - button "复制" [ref=f1e1140]:
+                              - img [ref=f1e1141]
+                              - text: 复制
+                        - generic [ref=f1e1144]: 你
+                      - generic [ref=f1e1145]:
+                        - generic [ref=f1e1146]: A
+                        - generic [ref=f1e1147]:
+                          - generic [ref=f1e1149]: Project Game Agent
+                          - button "执行过程 7 个事件" [ref=f1e1151]:
+                            - img [ref=f1e1152]
+                            - generic [ref=f1e1155]:
+                              - generic [ref=f1e1156]: 执行过程
+                              - generic [ref=f1e1157]: 7 个事件
+                            - img [ref=f1e1158]
+                          - generic [ref=f1e1160]:
+                            - paragraph [ref=f1e1161]:
+                              - text: 继续随便说点：
+                              - code [ref=f1e1162]: Azure Mirage
+                              - text: 这个名字很适合做“海面、幻影、蓝色遗迹、漂流冒险”一类的游戏氛围。
+                            - paragraph [ref=f1e1163]: 我脑子里会浮现一个画面：玩家驾驶一艘小船，在浅蓝色的迷雾海域里寻找散落的信标。远处有半沉船、浮木、贝壳和蓝色羽翼状遗物；每点亮一个信标，海雾就退开一点，地图露出新的航道。白天是清澈的海，夜晚则像星空倒映在水面上，既宁静又有一点神秘。
+                            - paragraph [ref=f1e1164]: 目前只是闲聊想象，没有读取项目文件，也没有改动任何内容。
+                          - generic [ref=f1e1165]:
+                            - button "重新生成" [ref=f1e1166]
+                            - button "继续生成" [ref=f1e1167]
+                            - button "复制" [ref=f1e1168]:
+                              - img [ref=f1e1169]
+                              - text: 复制
+                    - button "回到底部" [ref=f1e1172]:
+                      - img [ref=f1e1173]
+                      - text: 回到底部
+                  - generic [ref=f1e1178]:
+                    - textbox "Agent Message Input" [ref=f1e1179]:
+                      - /placeholder: 输入消息，使用 / 打开快捷命令，使用 @ 引用项目、工具、资源、日志或当前预览…
+                    - generic [ref=f1e1180]:
+                      - generic [ref=f1e1181]:
+                        - button "添加附件" [ref=f1e1183]:
+                          - img [ref=f1e1184]
+                        - button "完全访问权限" [ref=f1e1186]:
+                          - img [ref=f1e1187]
+                          - text: 完全访问权限
+                        - button "工作状态" [ref=f1e1190]:
+                          - img [ref=f1e1191]
+                          - text: 工作状态
+                      - generic [ref=f1e1194]:
+                        - generic [ref=f1e1195]: Enter 发送 · Shift+Enter 换行
+                        - button "发送消息" [disabled] [ref=f1e1196]:
+                          - img [ref=f1e1197]
+              - separator "调整对话区宽度" [ref=f1e1199]
+            - generic [ref=f1e1201]:
+              - generic:
+                - generic:
+                  - generic:
+                    - img [ref=f1e1204]
+                    - heading "桌面原生预览未启用" [level=2] [ref=f1e1206]
+                    - paragraph [ref=f1e1207]: 当前页面没有连接到桌面端原生命令，无法嵌入云端 iframe 预览。
+                    - button "打开网页预览" [ref=f1e1208]:
+                      - img [ref=f1e1209]
+                      - text: 打开网页预览
+    - region "Notifications alt+T"
+  - generic [ref=f1e460]:
+    - alert
+    - alert

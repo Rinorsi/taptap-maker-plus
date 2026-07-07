@@ -9,16 +9,16 @@ const tauriCliPackagePath = path.join(workspaceRoot, "node_modules", "@tauri-app
 const tauriConfigPath = path.join(workspaceRoot, "src-tauri", "tauri.conf.json");
 const tauriCargoPath = path.join(workspaceRoot, "src-tauri", "Cargo.toml");
 const tauriSrcDir = path.join(workspaceRoot, "src-tauri", "src");
-const webViteConfigPath = path.join(workspaceRoot, "apps", "web", "vite.config.ts");
-const webSourceIndex = path.join(workspaceRoot, "apps", "web", "index.html");
-const webDistIndex = path.join(workspaceRoot, "apps", "web", "dist", "index.html");
-const webDistDesktopLoading = path.join(workspaceRoot, "apps", "web", "dist", "desktop-loading.html");
+const desktopUiViteConfigPath = path.join(workspaceRoot, "apps", "desktop", "vite.config.ts");
+const desktopUiSourceIndex = path.join(workspaceRoot, "apps", "desktop", "index.html");
+const desktopUiDistIndex = path.join(workspaceRoot, "apps", "desktop", "dist", "index.html");
+const desktopUiDistDesktopLoading = path.join(workspaceRoot, "apps", "desktop", "dist", "desktop-loading.html");
 const serverDistIndex = path.join(workspaceRoot, "apps", "server", "dist", "index.js");
 const desktopDistDir = path.join(workspaceRoot, "desktop-dist");
 const desktopSeededNpmCacheDir = path.join(desktopDistDir, "data", "npm-cache");
 const desktopRuntimeManifestPath = path.join(desktopDistDir, "desktop-runtime-manifest.json");
-const webIdentityName = 'name="taptap-maker-plus"';
-const webIdentityContent = 'content="web"';
+const desktopUiIdentityName = 'name="taptap-maker-plus"';
+const desktopUiIdentityContent = 'content="desktop-ui"';
 const optionalBundledReadOnlyPaths = [
   "docs/help",
   "docs/templates",
@@ -120,41 +120,41 @@ function requirePackageScript(packageJson: JsonObject, scriptName: string, expec
   requireExactString(scripts[scriptName], expectedCommand, `package.json scripts.${scriptName}`);
 }
 
-function requireWebAssets() {
-  requireFile(webSourceIndex);
-  requireFile(webDistIndex);
-  requireFile(webDistDesktopLoading);
-  const desktopLoadingHtml = fs.readFileSync(webDistDesktopLoading, "utf8");
+function requireDesktopUiAssets() {
+  requireFile(desktopUiSourceIndex);
+  requireFile(desktopUiDistIndex);
+  requireFile(desktopUiDistDesktopLoading);
+  const desktopLoadingHtml = fs.readFileSync(desktopUiDistDesktopLoading, "utf8");
   for (const forbiddenText of ["等待本地端口映射 (5173)", "window.location.replace(\"http://localhost:5173\")", "window.location.replace(\"index.html\")"]) {
     if (desktopLoadingHtml.includes(forbiddenText)) {
-      throw new Error(`${relative(webDistDesktopLoading)} includes forbidden release loading behavior: ${forbiddenText}`);
+      throw new Error(`${relative(desktopUiDistDesktopLoading)} includes forbidden release loading behavior: ${forbiddenText}`);
     }
   }
-  const sourceHtml = fs.readFileSync(webSourceIndex, "utf8");
-  if (!sourceHtml.includes(webIdentityName) || !sourceHtml.includes(webIdentityContent)) {
-    throw new Error(`${relative(webSourceIndex)} does not include the desktop web identity meta`);
+  const sourceHtml = fs.readFileSync(desktopUiSourceIndex, "utf8");
+  if (!sourceHtml.includes(desktopUiIdentityName) || !sourceHtml.includes(desktopUiIdentityContent)) {
+    throw new Error(`${relative(desktopUiSourceIndex)} does not include the desktop UI identity meta`);
   }
-  const html = fs.readFileSync(webDistIndex, "utf8");
-  if (!html.includes(webIdentityName) || !html.includes(webIdentityContent)) {
-    throw new Error(`${relative(webDistIndex)} does not include the desktop web identity meta`);
+  const html = fs.readFileSync(desktopUiDistIndex, "utf8");
+  if (!html.includes(desktopUiIdentityName) || !html.includes(desktopUiIdentityContent)) {
+    throw new Error(`${relative(desktopUiDistIndex)} does not include the desktop UI identity meta`);
   }
   const assetPaths = Array.from(html.matchAll(/(?:src|href)="([^"]+)"/g), (match) => match[1])
     .filter((assetPath) => assetPath.startsWith("/assets/"));
   if (assetPaths.length === 0) {
-    throw new Error(`No built assets referenced by ${relative(webDistIndex)}`);
+    throw new Error(`No built assets referenced by ${relative(desktopUiDistIndex)}`);
   }
   for (const assetPath of assetPaths) {
-    requireFile(path.join(workspaceRoot, "apps", "web", "dist", assetPath));
+    requireFile(path.join(workspaceRoot, "apps", "desktop", "dist", assetPath));
   }
   return assetPaths;
 }
 
 function requireViteDevServerConfig() {
-  requireFile(webViteConfigPath);
-  const viteConfig = fs.readFileSync(webViteConfigPath, "utf8");
+  requireFile(desktopUiViteConfigPath);
+  const viteConfig = fs.readFileSync(desktopUiViteConfigPath, "utf8");
   for (const requiredText of ['host: "127.0.0.1"', "port: 5173", "strictPort: true"]) {
     if (!viteConfig.includes(requiredText)) {
-      throw new Error(`${relative(webViteConfigPath)} does not include ${requiredText}`);
+      throw new Error(`${relative(desktopUiViteConfigPath)} does not include ${requiredText}`);
     }
   }
 }
@@ -165,24 +165,24 @@ function requireServerArtifact() {
   requireFile(path.join(workspaceRoot, "apps", "server", "dist", "lib", "config.js"));
   requireFile(path.join(workspaceRoot, "apps", "server", "dist", "routes", "api.js"));
   requireFile(path.join(workspaceRoot, "apps", "server", "dist", "services", "mcpRuntime.js"));
-  requireFile(path.join(workspaceRoot, "apps", "server", "dist", "services", "staticWeb.js"));
+  requireFile(path.join(workspaceRoot, "apps", "server", "dist", "services", "staticDesktopUi.js"));
   const serverEntry = fs.readFileSync(serverDistIndex, "utf8");
-  for (const requiredImport of ["./routes/api.js", "./services/staticWeb.js", "./services/mcpRuntime.js"]) {
+  for (const requiredImport of ["./routes/api.js", "./services/staticDesktopUi.js", "./services/mcpRuntime.js"]) {
     if (!serverEntry.includes(requiredImport)) {
       throw new Error(`${relative(serverDistIndex)} does not reference ${requiredImport}`);
     }
   }
   const serverConfigPath = path.join(workspaceRoot, "apps", "server", "dist", "lib", "config.js");
   const serverConfig = fs.readFileSync(serverConfigPath, "utf8");
-  for (const requiredEnv of ["TAPTAP_DATA_DIR", "TAPTAP_WORKSPACE_ROOT", "TAPTAP_WEB_DIST_DIR", "TAPTAP_MAKER_NPM_CACHE_DIR", "TAPTAP_MCP_LOG_DIR", "TAPTAP_DESKTOP_INSTANCE_TOKEN"]) {
+  for (const requiredEnv of ["TAPTAP_DATA_DIR", "TAPTAP_WORKSPACE_ROOT", "TAPTAP_DESKTOP_UI_DIST_DIR", "TAPTAP_MAKER_NPM_CACHE_DIR", "TAPTAP_MCP_LOG_DIR", "TAPTAP_DESKTOP_INSTANCE_TOKEN"]) {
     if (!serverConfig.includes(requiredEnv)) {
       throw new Error(`${relative(serverConfigPath)} does not reference ${requiredEnv}`);
     }
   }
-  const staticWebPath = path.join(workspaceRoot, "apps", "server", "dist", "services", "staticWeb.js");
-  const staticWeb = fs.readFileSync(staticWebPath, "utf8");
-  if (!staticWeb.includes("webDistDir")) {
-    throw new Error(`${relative(staticWebPath)} does not reference config.webDistDir`);
+  const staticDesktopUiPath = path.join(workspaceRoot, "apps", "server", "dist", "services", "staticDesktopUi.js");
+  const staticDesktopUi = fs.readFileSync(staticDesktopUiPath, "utf8");
+  if (!staticDesktopUi.includes("desktopUiDistDir")) {
+    throw new Error(`${relative(staticDesktopUiPath)} does not reference config.desktopUiDistDir`);
   }
   const apiPath = path.join(workspaceRoot, "apps", "server", "dist", "routes", "api.js");
   const api = fs.readFileSync(apiPath, "utf8");
@@ -271,14 +271,14 @@ function requireTauriConfig(rootPackage: JsonObject, tauriCliPackage: JsonObject
   requireString(tauriConfig.identifier, "tauri.conf.json identifier");
 
   const build = requireObject(tauriConfig.build, "tauri.conf.json build");
-  const frontendDist = requireExactString(build.frontendDist, "../apps/web/dist", "tauri.conf.json build.frontendDist");
+  const frontendDist = requireExactString(build.frontendDist, "../apps/desktop/dist", "tauri.conf.json build.frontendDist");
   const devUrl = requireExactString(build.devUrl, "http://127.0.0.1:5173", "tauri.conf.json build.devUrl");
-  const beforeDevCommand = requireExactString(build.beforeDevCommand, "node scripts/ensure-dev-web.mjs", "tauri.conf.json build.beforeDevCommand");
+  const beforeDevCommand = requireExactString(build.beforeDevCommand, "node scripts/ensure-dev-desktop-ui.mjs", "tauri.conf.json build.beforeDevCommand");
   const beforeBuildCommand = requireExactString(build.beforeBuildCommand, "npm run build:desktop", "tauri.conf.json build.beforeBuildCommand");
-  requirePackageScript(rootPackage, "dev:web", "npm run dev --workspace @taptap/web");
+  requirePackageScript(rootPackage, "dev:desktop-ui", "npm run dev --workspace @taptap/desktop");
   requirePackageScript(rootPackage, "dev:server", "npm run dev --workspace @taptap/server");
   requirePackageScript(rootPackage, "sync:version", "node scripts/sync-app-version.mjs");
-  requirePackageScript(rootPackage, "build", "npm run sync:version && npm run build --workspace @taptap/server && npm run build --workspace @taptap/web");
+  requirePackageScript(rootPackage, "build", "npm run sync:version && npm run build --workspace @taptap/server && npm run build --workspace @taptap/desktop");
   requirePackageScript(rootPackage, "prepare:desktop", "node scripts/prepare-desktop-resources.mjs");
   requirePackageScript(rootPackage, "build:desktop", "npm run build && npm run sync:version && npm run prepare:desktop && npm run verify:desktop");
   requireDirectory(resolveFromDir(tauriConfigPath, frontendDist));
@@ -299,7 +299,7 @@ function requireTauriConfig(rootPackage: JsonObject, tauriCliPackage: JsonObject
   requireDirectory(desktopDistDir);
   requireFile(path.join(desktopDistDir, "apps", "server", "dist", "index.js"));
   requireFile(path.join(desktopDistDir, "apps", "server", "package.json"));
-  requireFile(path.join(desktopDistDir, "apps", "web", "dist", "index.html"));
+  requireFile(path.join(desktopDistDir, "apps", "desktop", "dist", "index.html"));
   requireFile(desktopRuntimeManifestPath);
   requireFile(path.join(desktopDistDir, "node-runtime", "node.exe"));
   requireFile(path.join(desktopDistDir, "node-runtime", "npm.cmd"));
@@ -339,7 +339,7 @@ function requireTauriConfig(rootPackage: JsonObject, tauriCliPackage: JsonObject
   const tauriLibPath = path.join(tauriSrcDir, "lib.rs");
   requireFile(tauriLibPath);
   const tauriLib = fs.readFileSync(tauriLibPath, "utf8");
-  for (const requiredText of ["DesktopServer", "resource_dir", "find_available_local_port", "make_desktop_instance_token", "wait_for_desktop_server_identity", "wait_for_dev_desktop_identity", "TAPTAP_WORKSPACE_ROOT", "TAPTAP_WEB_DIST_DIR", "TAPTAP_NODE_RUNTIME_DIR", "TAPTAP_MAKER_PROJECTS_ROOT", "TAPTAP_DESKTOP_PARENT_PID", "TAPTAP_DATA_DIR", "TAPTAP_MAKER_NPM_CACHE_DIR", "TAPTAP_MCP_LOG_DIR", "TAPTAP_SERVER_PORT", "TAPTAP_DESKTOP_INSTANCE_TOKEN", "RunEvent::Exit", "RunEvent::ExitRequested"]) {
+  for (const requiredText of ["DesktopServer", "resource_dir", "find_available_local_port", "make_desktop_instance_token", "wait_for_desktop_server_identity", "wait_for_dev_desktop_identity", "TAPTAP_WORKSPACE_ROOT", "TAPTAP_DESKTOP_UI_DIST_DIR", "TAPTAP_NODE_RUNTIME_DIR", "TAPTAP_MAKER_PROJECTS_ROOT", "TAPTAP_DESKTOP_PARENT_PID", "TAPTAP_DATA_DIR", "TAPTAP_MAKER_NPM_CACHE_DIR", "TAPTAP_MCP_LOG_DIR", "TAPTAP_SERVER_PORT", "TAPTAP_DESKTOP_INSTANCE_TOKEN", "RunEvent::Exit", "RunEvent::ExitRequested"]) {
     if (!tauriLib.includes(requiredText)) {
       throw new Error(`${relative(tauriLibPath)} does not reference ${requiredText}`);
     }
@@ -391,7 +391,7 @@ requirePackageScript(rootPackage, "verify:desktop", "tsx scripts/verify-desktop-
 const tauri = requireTauriConfig(rootPackage, tauriCliPackage);
 requireViteDevServerConfig();
 requireServerArtifact();
-const webAssets = requireWebAssets();
+const desktopUiAssets = requireDesktopUiAssets();
 requireNpmCache(desktopSeededNpmCacheDir);
 const bundledMakerCache = findMakerPackageCache(desktopSeededNpmCacheDir);
 if (!bundledMakerCache) {
@@ -416,12 +416,12 @@ console.log(JSON.stringify({
     supportsMcpLogDirEnv: "TAPTAP_MCP_LOG_DIR",
     defaultDataDir: relative(path.join(workspaceRoot, "data")),
     serverDist: relative(serverDistIndex),
-    webDist: relative(webDistIndex),
-    desktopLoading: relative(webDistDesktopLoading),
+    desktopUiDist: relative(desktopUiDistIndex),
+    desktopLoading: relative(desktopUiDistDesktopLoading),
     desktopDist: relative(desktopDistDir),
     nodeRuntime: relative(path.join(desktopDistDir, "node-runtime", "node.exe")),
     nativeRuntime: relative(path.join(desktopDistDir, "node_modules", "better-sqlite3", "build", "Release", "better_sqlite3.node")),
-    webAssets
+    desktopUiAssets
   },
   maker: {
     bundledNpmCacheDir: relative(desktopSeededNpmCacheDir),

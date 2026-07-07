@@ -5,7 +5,7 @@ import { compressAgentContext, serializeCompressedAgentContext } from "./context
 import type { AgentProjectInstruction } from "./agentInstructionLoader.js";
 import { getMissingOpenAiCompatibleFields, getOpenAiCompatibleConfig } from "./agentRuntimeSettings.js";
 import type { AgentContextSnapshot } from "../types.js";
-import type { AgentFirstByteTestResult, AgentModelListResult, AgentRuntimeApiProtocol, AgentRuntimeReply } from "./agentRuntimeTypes.js";
+import type { AgentFirstByteTestResult, AgentModelListResult, AgentRuntimeApiProtocol, AgentRuntimeEventSink, AgentRuntimeReply } from "./agentRuntimeTypes.js";
 import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -40,6 +40,14 @@ type ResponsesApiResponse = {
       text?: unknown;
     }>;
   }>;
+  error?: { message?: unknown };
+};
+
+type OpenAiStreamChunk = {
+  type?: unknown;
+  delta?: unknown;
+  output_text?: unknown;
+  choices?: ChatCompletionChoice[];
   error?: { message?: unknown };
 };
 
@@ -254,7 +262,9 @@ export function buildAgentRuntimeMessages(input: {
 
 function formatAgentRuntimeMessageContent(message: AgentMessageRecord) {
   const attachments = Array.isArray(message.metadata.attachments) ? message.metadata.attachments : [];
-  if (!attachments.length) return message.content;
+  const references = Array.isArray(message.metadata.references) ? message.metadata.references : [];
+  const continueSection = formatContinueSourceSection(message.metadata);
+  if (!attachments.length && !references.length && !continueSection) return message.content;
   const attachmentLines = attachments.map((attachment, index) => {
     if (!attachment || typeof attachment !== "object") return undefined;
     const item = attachment as Record<string, unknown>;
@@ -268,8 +278,41 @@ function formatAgentRuntimeMessageContent(message: AgentMessageRecord) {
     const textTruncated = item.textTruncated === true;
     return `${index + 1}. ${fileName || "未命名附件"} · id=${id || "-"} · ${kind} · ${mimeType || "application/octet-stream"} · ${sizeBytes} bytes${url ? ` · ${url}` : ""}${kind === "image" && id ? ` · Maker MCP 引用写法：agent-attachment://${id}` : ""}${textPreview ? `\n   文本预览${textTruncated ? "（已截断）" : ""}：\n${textPreview}` : ""}`;
   }).filter((line): line is string => Boolean(line));
-  if (!attachmentLines.length) return message.content;
-  return `${message.content}\n\n[用户随消息附加了文件]\n${attachmentLines.join("\n")}`;
+  const referenceLines = references.map((reference, index) => {
+    if (!reference || typeof reference !== "object") return undefined;
+    const item = reference as Record<string, unknown>;
+    const id = typeof item.id === "string" ? item.id : "";
+    const kind = typeof item.kind === "string" ? item.kind : "";
+    const label = typeof item.label === "string" ? item.label : "";
+    const detail = typeof item.detail === "string" ? item.detail : "";
+    const insertText = typeof item.insertText === "string" ? item.insertText : "";
+    const payload = item.payload && typeof item.payload === "object" ? JSON.stringify(item.payload).slice(0, 2000) : "";
+    return `${index + 1}. ${label || insertText || id || "未命名引用"} · id=${id || "-"} · kind=${kind || "-"}${detail ? ` · ${detail}` : ""}${payload ? `\n   payload: ${payload}` : ""}`;
+  }).filter((line): line is string => Boolean(line));
+  const sections = [
+    continueSection,
+    attachmentLines.length ? `[用户随消息附加了文件]\n${attachmentLines.join("\n")}` : "",
+    referenceLines.length ? `[用户随消息引用了上下文]\n${referenceLines.join("\n")}` : ""
+  ].filter(Boolean);
+  if (!sections.length) return message.content;
+  return `${message.content}\n\n${sections.join("\n\n")}`;
+}
+
+function formatContinueSourceSection(metadata: Record<string, unknown>) {
+  const sourceMessageId = typeof metadata.continueSourceMessageId === "string" ? metadata.continueSourceMessageId : "";
+  if (!sourceMessageId) return "";
+  const sourceCreatedAt = typeof metadata.continueSourceCreatedAt === "string" ? metadata.continueSourceCreatedAt : "";
+  const sourceContent = typeof metadata.continueSourceContent === "string" ? metadata.continueSourceContent.trim() : "";
+  const truncated = metadata.continueSourceContentTruncated === true;
+  const canceled = metadata.continueSourceRuntimeCanceled === true;
+  return [
+    "[继续生成请求]",
+    `来源 assistant message id: ${sourceMessageId}`,
+    sourceCreatedAt ? `来源时间: ${sourceCreatedAt}` : "",
+    canceled ? "来源状态: 用户停止生成或运行被取消" : "",
+    "要求：直接从来源内容末尾继续，不要重复已经生成的内容；如果来源内容不足以继续，请说明需要用户补充。",
+    sourceContent ? `来源已生成内容${truncated ? "（已截断）" : ""}：\n${sourceContent}` : "来源已生成内容为空。"
+  ].filter(Boolean).join("\n");
 }
 
 function buildResponsesInput(input: {
@@ -327,6 +370,7 @@ export async function runOpenAiCompatibleChat(input: {
   conversationSummaries: AgentMessageSegmentSummary[];
   instruction: AgentProjectInstruction;
   signal?: AbortSignal;
+  onEvent?: AgentRuntimeEventSink;
 }): Promise<AgentRuntimeReply> {
   const cfg = getOpenAiCompatibleConfig();
   const missing = getMissingOpenAiCompatibleFields();
@@ -341,38 +385,118 @@ export async function runOpenAiCompatibleChat(input: {
     };
   }
   const url = protocolUrl(cfg.baseUrl, cfg.apiProtocol);
+  input.onEvent?.({ type: "status", state: "thinking", verb: "Thinking" });
+  const body = cfg.apiProtocol === "responses" ? {
+    model: cfg.modelId,
+    stream: Boolean(input.onEvent),
+    input: buildResponsesInput(input)
+  } : {
+    model: cfg.modelId,
+    stream: Boolean(input.onEvent),
+    messages: buildAgentRuntimeMessages(input),
+    temperature: 0.2
+  };
   const response = await fetchWithTimeout(url, {
     method: "POST",
     headers: authHeaders(cfg.apiKey),
-    body: JSON.stringify(cfg.apiProtocol === "responses" ? {
-      model: cfg.modelId,
-      stream: false,
-      input: buildResponsesInput(input)
-    } : {
-      model: cfg.modelId,
-      stream: false,
-      messages: buildAgentRuntimeMessages(input),
-      temperature: 0.2
-    })
+    body: JSON.stringify(body)
   }, REQUEST_TIMEOUT_MS, input.signal);
-  const text = await response.text();
   if (!response.ok) {
+    const text = await response.text();
     throw new Error(responseErrorText(response.status, response.statusText, text));
   }
+  if (input.onEvent && response.body && !isHtmlResponse("", response.headers.get("content-type"))) {
+    const content = await readOpenAiCompatibleStream(response.body, input.onEvent);
+    if (content.trim()) {
+      return {
+        content: content.trim(),
+        metadata: openAiCompatibleRuntimeMetadata(input, cfg)
+      };
+    }
+    throw new Error("模型 stream 没有返回文本 delta。");
+  }
+  const text = await response.text();
   const parsed = parseJsonResponse<ChatCompletionResponse | ResponsesApiResponse>(text, response.status, response.statusText, url, response.headers.get("content-type"));
   const content = cfg.apiProtocol === "responses" ? extractResponsesContent(parsed as ResponsesApiResponse) : extractChatCompletionsContent(parsed as ChatCompletionResponse);
   if (!content) throw new Error(cfg.apiProtocol === "responses" ? "模型响应中没有 output_text 或 output[].content[].text" : "模型响应中没有 choices[0].message.content");
   return {
     content,
-    metadata: {
-      runtime: "openai-compatible",
-      sessionId: input.sessionId,
-      apiProtocol: cfg.apiProtocol,
-      modelId: cfg.modelId,
-      baseUrl: normalizeBaseUrl(cfg.baseUrl),
-      reasoningEffort: cfg.reasoningEffort,
-      projectRoot: input.instruction.rootPath,
-      agentsMdDetected: input.instruction.agentsMdDetected
+    metadata: openAiCompatibleRuntimeMetadata(input, cfg)
+  };
+}
+
+async function readOpenAiCompatibleStream(body: ReadableStream<Uint8Array>, onEvent: AgentRuntimeEventSink) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+  await onEvent({ type: "status", state: "streaming" });
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split(/\r?\n\r?\n/);
+    buffer = parts.pop() ?? "";
+    for (const part of parts) {
+      for (const data of readSseDataLines(part)) {
+        if (data === "[DONE]") continue;
+        const delta = parseOpenAiCompatibleStreamDelta(data);
+        if (!delta) continue;
+        content += delta;
+        await onEvent({ type: "content_delta", text: delta });
+      }
     }
+  }
+  if (buffer.trim()) {
+    for (const data of readSseDataLines(buffer)) {
+      if (data === "[DONE]") continue;
+      const delta = parseOpenAiCompatibleStreamDelta(data);
+      if (!delta) continue;
+      content += delta;
+      await onEvent({ type: "content_delta", text: delta });
+    }
+  }
+  await onEvent({ type: "status", state: "idle" });
+  return content;
+}
+
+function readSseDataLines(chunk: string) {
+  return chunk
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice("data:".length).trim())
+    .filter(Boolean);
+}
+
+function parseOpenAiCompatibleStreamDelta(data: string) {
+  let parsed: OpenAiStreamChunk;
+  try {
+    parsed = JSON.parse(data) as OpenAiStreamChunk;
+  } catch {
+    return "";
+  }
+  const errorMessage = parsed.error?.message;
+  if (typeof errorMessage === "string" && errorMessage.trim()) throw new Error(errorMessage.trim());
+  if (typeof parsed.delta === "string") return parsed.delta;
+  if (typeof parsed.output_text === "string") return parsed.output_text;
+  const eventType = typeof parsed.type === "string" ? parsed.type : "";
+  if (eventType.endsWith(".delta") && typeof parsed.delta === "string") return parsed.delta;
+  const choiceDelta = parsed.choices?.map((choice) => choice.delta?.content).find((value): value is string => typeof value === "string");
+  return choiceDelta ?? "";
+}
+
+function openAiCompatibleRuntimeMetadata(input: {
+  sessionId: string;
+  instruction: AgentProjectInstruction;
+}, cfg: ReturnType<typeof getOpenAiCompatibleConfig>) {
+  return {
+    runtime: "openai-compatible",
+    sessionId: input.sessionId,
+    apiProtocol: cfg.apiProtocol,
+    modelId: cfg.modelId,
+    baseUrl: normalizeBaseUrl(cfg.baseUrl),
+    reasoningEffort: cfg.reasoningEffort,
+    projectRoot: input.instruction.rootPath,
+    agentsMdDetected: input.instruction.agentsMdDetected
   };
 }

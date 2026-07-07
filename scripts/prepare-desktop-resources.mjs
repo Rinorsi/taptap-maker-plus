@@ -9,7 +9,7 @@ const runtimeManifestFileName = "desktop-runtime-manifest.json";
 const requiredRuntimePaths = [
   "apps/server/dist",
   "apps/server/package.json",
-  "apps/web/dist"
+  "apps/desktop/dist"
 ];
 
 const bundledNodeRuntimePaths = [

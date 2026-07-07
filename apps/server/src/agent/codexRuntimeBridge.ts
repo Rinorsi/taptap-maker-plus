@@ -6,7 +6,7 @@ import { config, buildManagedRuntimeEnv } from "../lib/config.js";
 import type { AgentMessageRecord, AgentContextSnapshot } from "../types.js";
 import { serializeCompressedAgentContext, compressAgentContext } from "./contextCompressor.js";
 import type { AgentProjectInstruction } from "./agentInstructionLoader.js";
-import type { AgentReasoningEffort, AgentRuntimeReply, CodexRuntimeStatus } from "./agentRuntimeTypes.js";
+import type { AgentReasoningEffort, AgentRuntimeEventSink, AgentRuntimeReply, CodexRuntimeStatus } from "./agentRuntimeTypes.js";
 import { getAgentRuntimeSettings } from "./agentRuntimeSettings.js";
 import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 
@@ -218,7 +218,9 @@ function buildCodexPrompt(input: {
 
 function formatCodexPromptMessageContent(message: AgentMessageRecord) {
   const attachments = Array.isArray(message.metadata.attachments) ? message.metadata.attachments : [];
-  if (!attachments.length) return message.content;
+  const references = Array.isArray(message.metadata.references) ? message.metadata.references : [];
+  const continueSection = formatCodexContinueSourceSection(message.metadata);
+  if (!attachments.length && !references.length && !continueSection) return message.content;
   const attachmentLines = attachments.map((attachment, index) => {
     if (!attachment || typeof attachment !== "object") return undefined;
     const item = attachment as Record<string, unknown>;
@@ -232,8 +234,41 @@ function formatCodexPromptMessageContent(message: AgentMessageRecord) {
     const textTruncated = item.textTruncated === true;
     return `${index + 1}. ${fileName || "未命名附件"} · id=${id || "-"} · ${kind} · ${mimeType || "application/octet-stream"} · ${sizeBytes} bytes${url ? ` · ${url}` : ""}${kind === "image" && id ? ` · Maker MCP 引用写法：agent-attachment://${id}` : ""}${textPreview ? `\n   文本预览${textTruncated ? "（已截断）" : ""}：\n${textPreview}` : ""}`;
   }).filter((line): line is string => Boolean(line));
-  if (!attachmentLines.length) return message.content;
-  return `${message.content}\n\n[用户随消息附加了文件]\n${attachmentLines.join("\n")}`;
+  const referenceLines = references.map((reference, index) => {
+    if (!reference || typeof reference !== "object") return undefined;
+    const item = reference as Record<string, unknown>;
+    const id = typeof item.id === "string" ? item.id : "";
+    const kind = typeof item.kind === "string" ? item.kind : "";
+    const label = typeof item.label === "string" ? item.label : "";
+    const detail = typeof item.detail === "string" ? item.detail : "";
+    const insertText = typeof item.insertText === "string" ? item.insertText : "";
+    const payload = item.payload && typeof item.payload === "object" ? JSON.stringify(item.payload).slice(0, 2000) : "";
+    return `${index + 1}. ${label || insertText || id || "未命名引用"} · id=${id || "-"} · kind=${kind || "-"}${detail ? ` · ${detail}` : ""}${payload ? `\n   payload: ${payload}` : ""}`;
+  }).filter((line): line is string => Boolean(line));
+  const sections = [
+    continueSection,
+    attachmentLines.length ? `[用户随消息附加了文件]\n${attachmentLines.join("\n")}` : "",
+    referenceLines.length ? `[用户随消息引用了上下文]\n${referenceLines.join("\n")}` : ""
+  ].filter(Boolean);
+  if (!sections.length) return message.content;
+  return `${message.content}\n\n${sections.join("\n\n")}`;
+}
+
+function formatCodexContinueSourceSection(metadata: Record<string, unknown>) {
+  const sourceMessageId = typeof metadata.continueSourceMessageId === "string" ? metadata.continueSourceMessageId : "";
+  if (!sourceMessageId) return "";
+  const sourceCreatedAt = typeof metadata.continueSourceCreatedAt === "string" ? metadata.continueSourceCreatedAt : "";
+  const sourceContent = typeof metadata.continueSourceContent === "string" ? metadata.continueSourceContent.trim() : "";
+  const truncated = metadata.continueSourceContentTruncated === true;
+  const canceled = metadata.continueSourceRuntimeCanceled === true;
+  return [
+    "[继续生成请求]",
+    `来源 assistant message id: ${sourceMessageId}`,
+    sourceCreatedAt ? `来源时间: ${sourceCreatedAt}` : "",
+    canceled ? "来源状态: 用户停止生成或运行被取消" : "",
+    "要求：直接从来源内容末尾继续，不要重复已经生成的内容；如果来源内容不足以继续，请说明需要用户补充。",
+    sourceContent ? `来源已生成内容${truncated ? "（已截断）" : ""}：\n${sourceContent}` : "来源已生成内容为空。"
+  ].filter(Boolean).join("\n");
 }
 
 function buildCodexRunArgs(input: {
@@ -263,7 +298,9 @@ export async function runCodexCliChat(input: {
   conversationSummaries: AgentMessageSegmentSummary[];
   instruction: AgentProjectInstruction;
   signal?: AbortSignal;
+  onEvent?: AgentRuntimeEventSink;
 }): Promise<AgentRuntimeReply> {
+  input.onEvent?.({ type: "status", state: "thinking", verb: "Codex CLI" });
   const resolved = await resolveCodexCommand();
   if (!resolved.command) {
     return {

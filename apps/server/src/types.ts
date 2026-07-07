@@ -337,6 +337,66 @@ export type AgentPageState = {
   };
 };
 
+export type AgentColor = "red" | "blue" | "green" | "yellow" | "purple" | "orange" | "pink" | "cyan";
+
+export type AgentTeamFileMember = {
+  agentId: string;
+  name: string;
+  agentType?: string;
+  model?: string;
+  prompt?: string;
+  color?: AgentColor;
+  joinedAt: number;
+  tmuxPaneId: string;
+  cwd: string;
+  worktreePath?: string;
+  sessionId?: string;
+  subscriptions: string[];
+  backendType?: "codex-cli" | "tmux" | "iterm2" | "in-process";
+  isActive?: boolean;
+  mode?: string;
+};
+
+export type AgentTeamFile = {
+  name: string;
+  description?: string;
+  createdAt: number;
+  leadAgentId: string;
+  leadSessionId?: string;
+  hiddenPaneIds?: string[];
+  teamAllowedPaths?: Array<{ path: string; toolName: string; addedBy: string; addedAt: number }>;
+  members: AgentTeamFileMember[];
+};
+
+export type AgentTeamMember = {
+  agentId: string;
+  name?: string;
+  role: string;
+  status: "running" | "idle" | "completed" | "error";
+  currentTask?: string;
+  color?: AgentColor;
+  sessionId?: string;
+  backendType?: AgentTeamFileMember["backendType"];
+  cwd?: string;
+  joinedAt?: string;
+};
+
+export type AgentTeamSummary = {
+  name: string;
+  description?: string;
+  memberCount: number;
+  createdAt?: string;
+};
+
+export type AgentTeamDetail = {
+  name: string;
+  description?: string;
+  leadAgentId?: string;
+  leadSessionId?: string;
+  members: AgentTeamMember[];
+  createdAt?: string;
+};
+
 export type AgentContextSnapshot = {
   generatedAt: string;
   selectedProjectId?: string;
@@ -344,6 +404,7 @@ export type AgentContextSnapshot = {
   project?: ProjectSummary;
   projects: ProjectSummary[];
   runtime?: RuntimeSummary;
+  knowledgeReferences?: AgentKnowledgeReference[];
   tools: ToolSummary[];
   toolsListSnapshot?: Pick<ToolsListSnapshot, "projectId" | "updatedAt">;
   tasks: TaskRecord[];
@@ -384,11 +445,41 @@ export type AgentMessageAttachmentRecord = {
   createdAt: string;
 };
 
+export type AgentKnowledgeReference = {
+  id: string;
+  title: string;
+  relativePath: string;
+  absolutePath: string;
+  category: string;
+  summary: string;
+  referenceOnly: true;
+};
+
 export type AgentMessageAttachmentInput = {
   fileName: string;
   mimeType: string;
   sizeBytes: number;
-  dataUrl: string;
+  dataUrl?: string;
+  path?: string;
+};
+
+export type AgentMessageReferencePayload =
+  | { kind: "project"; projectId: string; name: string; rootPath: string }
+  | { kind: "tool"; toolName: string; category: string; required: string[] }
+  | { kind: "asset"; assetId: string; projectId: string; relativePath: string; absolutePath: string; assetType: string }
+  | { kind: "task"; taskId: string; projectId: string; toolName: string; status: string }
+  | { kind: "build-log"; projectId: string; relativePath: string; name: string }
+  | { kind: "runtime-log"; projectId: string; relativePath: string; name: string }
+  | { kind: "preview"; projectId?: string; active: boolean; hidden: boolean; muted: boolean }
+  | { kind: "knowledge"; docId: string; title: string; relativePath: string; category: string; summary: string; referenceOnly: true };
+
+export type AgentMessageReferenceInput = {
+  id: string;
+  kind: AgentMessageReferencePayload["kind"];
+  label: string;
+  detail: string;
+  insertText: string;
+  payload: AgentMessageReferencePayload;
 };
 
 export type AgentSessionRecord = {

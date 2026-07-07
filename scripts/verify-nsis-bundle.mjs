@@ -6,7 +6,7 @@ const workspaceRoot = path.resolve(import.meta.dirname, "..");
 const nsisDir = path.join(workspaceRoot, "src-tauri", "target", "release", "bundle", "nsis");
 const requiredArchivePaths = [
   "apps\\server\\dist\\index.js",
-  "apps\\web\\dist\\index.html",
+  "apps\\desktop\\dist\\index.html",
   "desktop-runtime-manifest.json",
   "Export Diagnostics.cmd",
   "collect-desktop-diagnostics.mjs",

@@ -1,0 +1,150 @@
+- generic [ref=f1e2]:
+  - generic [ref=f1e3]:
+    - banner [ref=f1e12]:
+      - generic [ref=f1e13]:
+        - generic [ref=f1e14]:
+          - img "TapTap Maker Plus" [ref=f1e15]
+          - generic [ref=f1e16]:
+            - generic [ref=f1e17]:
+              - img [ref=f1e18]
+              - text: 生成
+            - button "打开游戏开发" [ref=f1e28]:
+              - img [ref=f1e29]
+              - generic [ref=f1e31]: 开发
+        - navigation [ref=f1e33]:
+          - button "文件" [ref=f1e35]:
+            - text: 文件
+            - img [ref=f1e36]
+          - button "视图" [ref=f1e39]:
+            - text: 视图
+            - img [ref=f1e40]
+          - button "开发者" [ref=f1e43]:
+            - text: 开发者
+            - img [ref=f1e44]
+      - generic "命令搜索" [ref=f1e47]:
+        - img [ref=f1e48]
+        - textbox "命令搜索" [ref=f1e51]:
+          - /placeholder: 搜索项目、工具、资产、任务
+      - generic [ref=f1e52]:
+        - generic [ref=f1e53]:
+          - button "启动 MCP" [ref=f1e54]:
+            - img [ref=f1e55]
+            - text: 启动 MCP
+          - button "未启动" [ref=f1e57] [cursor=pointer]:
+            - generic [ref=f1e59]: 未启动
+        - button "切换主题" [ref=f1e60]:
+          - img [ref=f1e61]
+        - button "设置" [ref=f1e68]:
+          - img [ref=f1e69]
+        - generic [ref=f1e72]:
+          - button "最小化" [ref=f1e73]:
+            - img [ref=f1e74]
+          - button "最大化" [ref=f1e75]:
+            - img [ref=f1e76]
+          - button "关闭" [ref=f1e78]:
+            - img [ref=f1e79]
+    - generic [ref=f1e82]:
+      - generic [ref=f1e83]:
+        - complementary [ref=f1e84]:
+          - generic [ref=f1e86]:
+            - button "收起侧栏" [ref=f1e87] [cursor=pointer]:
+              - img [ref=f1e88]
+            - generic [ref=f1e90]: TapTap MCP
+          - list [ref=f1e93]:
+            - listitem [ref=f1e94]:
+              - button "首页" [ref=f1e95] [cursor=pointer]:
+                - img [ref=f1e96]
+                - generic [ref=f1e99]: 首页
+            - listitem [ref=f1e100]:
+              - button "关于" [ref=f1e101] [cursor=pointer]:
+                - img [ref=f1e102]
+                - generic [ref=f1e104]: 关于
+          - generic [ref=f1e106]:
+            - button "设置" [ref=f1e107] [cursor=pointer]:
+              - img [ref=f1e108]
+              - generic [ref=f1e111]: 设置
+            - button "公告" [ref=f1e112] [cursor=pointer]:
+              - img [ref=f1e113]
+        - separator "调整项目侧栏宽度" [ref=f1e117]
+      - main [ref=f1e119]:
+        - generic [ref=f1e127]: 正在加载模块...
+      - generic [ref=f1e128]:
+        - separator "调整 Inspector 面板宽度" [ref=f1e129]
+        - generic [ref=f1e130]:
+          - generic [ref=f1e131]:
+            - button "MCP 状态" [ref=f1e132] [cursor=pointer]:
+              - img [ref=f1e133]
+            - button "MCP 工具箱 (MCP Tools)" [ref=f1e135] [cursor=pointer]:
+              - img [ref=f1e136]
+            - button "任务记录" [ref=f1e139] [cursor=pointer]:
+              - img [ref=f1e140]
+            - button "错误详情" [ref=f1e143] [cursor=pointer]:
+              - img [ref=f1e144]
+            - button "游戏运行日志" [ref=f1e146] [cursor=pointer]:
+              - img [ref=f1e147]
+          - generic [ref=f1e149]:
+            - generic [ref=f1e150]:
+              - generic [ref=f1e153]:
+                - generic [ref=f1e154]: STATUS PANEL
+                - heading "MCP 状态 / 上下文" [level=2] [ref=f1e155]
+              - button "收起面板" [ref=f1e156]:
+                - img [ref=f1e157]
+            - generic [ref=f1e162]:
+              - generic [ref=f1e163]:
+                - generic [ref=f1e164]:
+                  - generic [ref=f1e165]:
+                    - img [ref=f1e168]
+                    - generic [ref=f1e173]:
+                      - generic "未选择项目" [ref=f1e174]
+                      - generic [ref=f1e177]: 未启动
+                  - generic [ref=f1e178]:
+                    - button "执行中..." [disabled] [ref=f1e179]:
+                      - img [ref=f1e180]
+                      - text: 执行中...
+                    - button "状态检查" [disabled] [ref=f1e182]:
+                      - img [ref=f1e183]
+                - generic [ref=f1e185]:
+                  - generic [ref=f1e186]:
+                    - generic [ref=f1e187]: 当前动作
+                    - generic "准备就绪" [ref=f1e188]
+                  - generic [ref=f1e189]:
+                    - generic [ref=f1e190]: 可用工具箱
+                    - generic [ref=f1e191]:
+                      - img [ref=f1e192]
+                      - generic [ref=f1e195]: "0"
+                      - button "刷新工具" [disabled] [ref=f1e197]:
+                        - img [ref=f1e198]
+              - generic [ref=f1e205]:
+                - generic [ref=f1e206]:
+                  - generic [ref=f1e207]: MCP 运行时
+                  - generic [ref=f1e208]:
+                    - generic [ref=f1e209]:
+                      - generic [ref=f1e210]:
+                        - generic [ref=f1e211]: 本地版本
+                        - generic "未检查" [ref=f1e212]: v未检查
+                      - generic [ref=f1e213]:
+                        - generic [ref=f1e214]: 云端版本
+                        - generic "未检查" [ref=f1e215]: v未检查
+                    - generic "-" [ref=f1e216]: 等待检查...
+                    - img
+                - generic [ref=f1e217]:
+                  - generic [ref=f1e218]: 版本控制
+                  - generic [ref=f1e219]:
+                    - button "选择版本" [ref=f1e222]:
+                      - generic [ref=f1e223]: 请先检查
+                      - img [ref=f1e224]
+                    - generic [ref=f1e226]:
+                      - button "检查云端更新" [disabled] [ref=f1e227]:
+                        - img [ref=f1e228]
+                      - button "安装选定版本" [disabled] [ref=f1e233]:
+                        - img [ref=f1e234]
+                - generic [ref=f1e237]: 正在检查云端 MCP 包版本...
+                - group [ref=f1e238]:
+                  - generic "高级选项与更新日志" [ref=f1e239] [cursor=pointer]:
+                    - generic [ref=f1e240]: 高级选项与更新日志
+                    - img [ref=f1e241]
+              - group [ref=f1e243]:
+                - generic "高级诊断选项卡 (Developer)" [ref=f1e244] [cursor=pointer]:
+                  - generic [ref=f1e245]: 高级诊断选项卡 (Developer)
+                  - img [ref=f1e246]
+  - region "Notifications alt+T"

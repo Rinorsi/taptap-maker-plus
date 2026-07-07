@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { Node } from "@xyflow/react";
-import { createSharedCanvasModel } from "../apps/web/src/features/canvas-core/model";
+import { createSharedCanvasModel } from "../apps/desktop/src/features/canvas-core/model";
 
 const imageResultNode: Node = {
   id: "image-result-1",

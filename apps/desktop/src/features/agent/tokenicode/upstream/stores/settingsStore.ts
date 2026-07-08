@@ -6,7 +6,7 @@ import { settingsEvents } from '../lib/settingsEvents';
 
 export type Theme = 'light' | 'dark' | 'system';
 export type ColorTheme = 'black' | 'blue' | 'purple' | 'green';
-export type SecondaryPanelTab = 'files' | 'skills' | 'gamePreview';
+export type SecondaryPanelTab = 'gamePreview' | 'files' | 'diff' | 'skills';
 export type ModelId =
   | 'claude-fable-5'
   | 'claude-fable-5-1m'
@@ -60,6 +60,8 @@ interface SettingsState {
   settingsOpen: boolean;
   workingDirectory: string;
   selectedModel: string;
+  runtimeModelCache: string[];
+  runtimeModelCacheUpdatedAt: string;
   sessionMode: SessionMode;
   locale: Locale;
   /** Global UI font size in px (default 18) */
@@ -86,6 +88,16 @@ interface SettingsState {
   aiAvatarUrl: string;
   /** Custom user avatar image (data URL or empty string for default initials) */
   userAvatarUrl: string;
+  /** Whether assistant avatars are shown in chat */
+  showAiAvatar: boolean;
+  /** Whether user avatars are shown in chat */
+  showUserAvatar: boolean;
+  /** Whether assistant display name is shown in chat */
+  showAiName: boolean;
+  /** Whether user display name is shown in chat */
+  showUserName: boolean;
+  /** Assistant display name shown next to messages */
+  aiDisplayName: string;
   /** User display name shown next to messages */
   userDisplayName: string;
   /** Whether to show dotfiles (hidden files) in the file tree */
@@ -105,6 +117,7 @@ interface SettingsState {
   toggleSettings: () => void;
   setWorkingDirectory: (dir: string) => void;
   setSelectedModel: (model: string) => void;
+  setRuntimeModelCache: (models: string[], updatedAt?: string) => void;
   setSessionMode: (mode: SessionMode) => void;
   setLocale: (locale: Locale) => void;
   toggleLocale: () => void;
@@ -119,6 +132,11 @@ interface SettingsState {
   setLastSeenVersion: (version: string) => void;
   setAiAvatarUrl: (url: string) => void;
   setUserAvatarUrl: (url: string) => void;
+  setShowAiAvatar: (show: boolean) => void;
+  setShowUserAvatar: (show: boolean) => void;
+  setShowAiName: (show: boolean) => void;
+  setShowUserName: (show: boolean) => void;
+  setAiDisplayName: (name: string) => void;
   setUserDisplayName: (name: string) => void;
   toggleHiddenFiles: () => void;
 }
@@ -147,6 +165,8 @@ export const useSettingsStore = create<SettingsState>()(
       agentPanelOpen: false,
       workingDirectory: '',
       selectedModel: 'claude-sonnet-4-6',
+      runtimeModelCache: [],
+      runtimeModelCacheUpdatedAt: '',
       sessionMode: 'bypass',
       locale: 'zh',
       fontSize: 18,
@@ -161,7 +181,12 @@ export const useSettingsStore = create<SettingsState>()(
       lastSeenVersion: '',
       aiAvatarUrl: '',
       userAvatarUrl: '',
-      userDisplayName: '',
+      showAiAvatar: true,
+      showUserAvatar: false,
+      showAiName: true,
+      showUserName: false,
+      aiDisplayName: 'TapTap Maker Plus',
+      userDisplayName: '我',
       showHiddenFiles: false,
 
       toggleTheme: () =>
@@ -206,6 +231,12 @@ export const useSettingsStore = create<SettingsState>()(
         set(() => ({ selectedModel: model }));
         if (old !== model) settingsEvents.emit('model-changed', { old, next: model });
       },
+
+      setRuntimeModelCache: (models, updatedAt) =>
+        set(() => ({
+          runtimeModelCache: Array.from(new Set(models.map((model) => model.trim()).filter(Boolean))),
+          runtimeModelCacheUpdatedAt: updatedAt ?? new Date().toISOString(),
+        })),
 
       setSessionMode: (mode) => {
         const old = get().sessionMode;
@@ -259,6 +290,21 @@ export const useSettingsStore = create<SettingsState>()(
       setUserAvatarUrl: (url) =>
         set(() => ({ userAvatarUrl: url })),
 
+      setShowAiAvatar: (show) =>
+        set(() => ({ showAiAvatar: show })),
+
+      setShowUserAvatar: (show) =>
+        set(() => ({ showUserAvatar: show })),
+
+      setShowAiName: (show) =>
+        set(() => ({ showAiName: show })),
+
+      setShowUserName: (show) =>
+        set(() => ({ showUserName: show })),
+
+      setAiDisplayName: (name) =>
+        set(() => ({ aiDisplayName: name.slice(0, 24) })),
+
       setUserDisplayName: (name) =>
         set(() => ({ userDisplayName: name.slice(0, 20) })),
       toggleHiddenFiles: () =>
@@ -266,7 +312,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'tokenicode-settings',
-      version: 8,
+      version: 9,
       migrate: (persistedState: unknown, version: number) => {
         const persisted = persistedState as Record<string, unknown>;
         if (version === 0) {
@@ -309,6 +355,16 @@ export const useSettingsStore = create<SettingsState>()(
             persisted.selectedModel = 'claude-haiku-4-5-20251001';
           }
         }
+        if (version < 9) {
+          if (typeof persisted.showAiAvatar !== 'boolean') persisted.showAiAvatar = true;
+          if (typeof persisted.showUserAvatar !== 'boolean') persisted.showUserAvatar = false;
+          if (typeof persisted.showAiName !== 'boolean') persisted.showAiName = true;
+          if (typeof persisted.showUserName !== 'boolean') persisted.showUserName = false;
+          if (typeof persisted.aiDisplayName !== 'string') persisted.aiDisplayName = 'TapTap Maker Plus';
+          if (typeof persisted.userDisplayName !== 'string' || !persisted.userDisplayName) persisted.userDisplayName = '我';
+        }
+        if (!Array.isArray(persisted.runtimeModelCache)) persisted.runtimeModelCache = [];
+        if (typeof persisted.runtimeModelCacheUpdatedAt !== 'string') persisted.runtimeModelCacheUpdatedAt = '';
         // v7 migration removed (Phase 2 §2.5 / §5.1): users are free to pick
         // 4.6 / 4.6-1m / 4.7 / 4.7-1m. The earlier migration forcibly rewrote
         // 4.6 selections to 4.7, which silently broke old-CLI users.
@@ -335,6 +391,8 @@ export const useSettingsStore = create<SettingsState>()(
         secondaryPanelWidth: state.secondaryPanelWidth,
         // workingDirectory intentionally NOT persisted — app starts at WelcomeScreen
         selectedModel: state.selectedModel,
+        runtimeModelCache: state.runtimeModelCache,
+        runtimeModelCacheUpdatedAt: state.runtimeModelCacheUpdatedAt,
         sessionMode: state.sessionMode,
         locale: state.locale,
         fontSize: state.fontSize,
@@ -346,6 +404,11 @@ export const useSettingsStore = create<SettingsState>()(
         lastSeenVersion: state.lastSeenVersion,
         aiAvatarUrl: state.aiAvatarUrl,
         userAvatarUrl: state.userAvatarUrl,
+        showAiAvatar: state.showAiAvatar,
+        showUserAvatar: state.showUserAvatar,
+        showAiName: state.showAiName,
+        showUserName: state.showUserName,
+        aiDisplayName: state.aiDisplayName,
         userDisplayName: state.userDisplayName,
         showHiddenFiles: state.showHiddenFiles,
       }),

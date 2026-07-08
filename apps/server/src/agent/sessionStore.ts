@@ -70,6 +70,8 @@ function formatRuntimeFailureMessage(error: unknown) {
 function runtimeFailureMetadata(error: unknown) {
   return {
     runtimeError: true,
+    runtimeStatus: "failed",
+    runtimeStage: "Agent 运行失败",
     errorMessage: formatRuntimeFailureDetail(error),
     rawErrorMessage: runtimeErrorRawMessage(error),
     errorName: error instanceof Error ? error.name : undefined
@@ -95,7 +97,7 @@ function buildHarnessVisibleContent(input: {
   gateErrors: string[];
   actionPreviewIds: string[];
 }) {
-  const baseContent = stripHarnessActionBlock(input.runtimeContent).trim();
+  const baseContent = stripAssistantWrittenFileDiff(stripHarnessActionBlock(input.runtimeContent)).trim();
   if (input.gateErrors.length) {
     return [
       "我还不能生成动作预览。",
@@ -107,6 +109,65 @@ function buildHarnessVisibleContent(input: {
     return baseContent ? [baseContent, "", previewNotice].join("\n") : previewNotice;
   }
   return baseContent || "Agent 没有返回可显示内容。";
+}
+
+function looksLikeAssistantWrittenFileDiff(content: string) {
+  return /(^|\n)\s*预期\s*diff\s*[:：]?/i.test(content)
+    || /```diff[\s\S]*?```/i.test(content)
+    || /(^|\n)--- a\/[^\n]+\n\+\+\+ b\/[^\n]+/.test(content);
+}
+
+function looksLikePromisedFileActionWithoutAction(content: string) {
+  const text = stripHarnessActionBlock(content);
+  return /(实际|直接|现在|这次|马上|继续)?\s*(发|执行|调用|生成|创建)\s*(一个|一次|真正的)?[^。\n]{0,24}`?(file_edit|file_write|file_create)`?/i.test(text)
+    || /`?(file_edit|file_write|file_create)`?[^。\n]{0,24}(动作|修改|改写|覆盖|新增|追加|执行|调用)/i.test(text)
+    || /(直接|现在|这次|马上|继续).{0,30}(修改|改写|覆盖|新增|追加).{0,30}(文件|文档|test\.md|\.md|\.lua|\.ts|\.tsx)/i.test(text);
+}
+
+function isMissingFileActionReply(content: string, actionRequests: AgentHarnessAction[]) {
+  return actionRequests.length === 0
+    && (looksLikeAssistantWrittenFileDiff(content) || looksLikePromisedFileActionWithoutAction(content));
+}
+
+function buildMissingFileActionRepairMessage(input: {
+  sessionId: string;
+  userMessage: AgentMessageRecord;
+  rejectedContent: string;
+}): AgentMessageRecord {
+  const now = new Date().toISOString();
+  return {
+    id: `${input.userMessage.id}:file-action-repair`,
+    sessionId: input.sessionId,
+    role: "user",
+    content: [
+      "系统拦截了上一条回复：用户要求修改文件，但你只写了说明、承诺、预期 diff，或没有发送 MAKER_AGENT_ACTIONS 文件动作，所以没有任何文件被修改。",
+      "",
+      "现在必须重新回复最新用户请求，并且只返回可执行动作块；不要解释，不要写 markdown diff，不要说“我会执行”。",
+      "如果要修改文件，必须返回 MAKER_AGENT_ACTIONS JSON，actionKind 只能使用 file_edit、file_write 或 file_create 中合适的一种。",
+      "如果确实缺少精确 oldText 或目标文件内容，才可以返回 file_read 动作读取缺失文件；不要重复读取已经有证据的文件。",
+      "",
+      `最新用户请求：${input.userMessage.content}`,
+      "",
+      "被拦截的上一条回复：",
+      stripHarnessActionBlock(input.rejectedContent).slice(0, 2000)
+    ].join("\n"),
+    createdAt: now,
+    contextSnapshotId: input.userMessage.contextSnapshotId,
+    metadata: {
+      synthetic: true,
+      repairForMessageId: input.userMessage.id,
+      repairReason: "missing_file_action"
+    }
+  };
+}
+
+function stripAssistantWrittenFileDiff(content: string) {
+  return content
+    .replace(/(^|\n)\s*预期\s*diff\s*[:：]?\s*```diff[\s\S]*?```/gi, "\n")
+    .replace(/```diff[\s\S]*?```/gi, "")
+    .replace(/(^|\n)\s*预期\s*diff\s*[:：]?[\s\S]*?(?=\n\s*MAKER_AGENT_ACTIONS|\n{2,}\S|$)/gi, "\n")
+    .replace(/(^|\n)--- a\/[^\n]+\n\+\+\+ b\/[^\n]+[\s\S]*?(?=\n\s*MAKER_AGENT_ACTIONS|\n{2,}\S|$)/g, "\n")
+    .replace(/\n{3,}/g, "\n\n");
 }
 
 function runtimeCanceledMetadata() {
@@ -636,6 +697,8 @@ export async function appendUserAgentMessage(input: {
     metadata: {
       runtimeStatus: "running",
       runtimeStage: "Agent 正在思考",
+      runtimeTurnUserMessageId: userMessage.id,
+      runtimeTurnUserCreatedAt: userMessage.createdAt,
       projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
       timelineEvents: harnessTurn.timelineEvents,
       evidenceBundle: harnessTurn.evidenceBundle,
@@ -648,6 +711,7 @@ export async function appendUserAgentMessage(input: {
   let streamedContent = "";
   let streamedThinking = "";
   let runtimeToolEvents: AgentRuntimeEvent[] = [];
+  let suppressNextGenericThinkingStatus = false;
   const updatePendingAssistant = (input: { content?: string; metadata?: Record<string, unknown> }) => {
     const updated = updateAgentMessage({
       sessionId: session.id,
@@ -668,6 +732,10 @@ export async function appendUserAgentMessage(input: {
       return runtimeToolEvents;
     };
     if (event.type === "status") {
+      if (suppressNextGenericThinkingStatus && event.state === "thinking" && event.verb === "Thinking") {
+        suppressNextGenericThinkingStatus = false;
+        return;
+      }
       updatePendingAssistant({
         content: streamedContent,
         metadata: {
@@ -761,20 +829,73 @@ export async function appendUserAgentMessage(input: {
     }
   };
   try {
-    const runtimeReply = await runAgentRuntime({
+    let runtimeReply = await runAgentRuntimeWithReconnect({
+      run: () => runAgentRuntime({
+        sessionId: session.id,
+        context: snapshot,
+        messages: runtimeMessages,
+        conversationSummaries,
+        projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
+        signal: input.signal,
+        onEvent: onRuntimeEvent
+      }),
       sessionId: session.id,
-      context: snapshot,
-      messages: runtimeMessages,
-      conversationSummaries,
-      projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
+      assistantMessageId: assistantPendingMessage.id,
+      updatePendingAssistant,
       signal: input.signal,
-      onEvent: onRuntimeEvent
+      onBeforeRetry: () => {
+        suppressNextGenericThinkingStatus = true;
+      }
     });
-    const actionRequests = parseHarnessActions(runtimeReply.content);
+    let actionRequests = parseHarnessActions(runtimeReply.content);
+    let repairedMissingFileAction = false;
+    if (isMissingFileActionReply(runtimeReply.content, actionRequests)) {
+      repairedMissingFileAction = true;
+      streamedContent = "";
+      updatePendingAssistant({
+        content: "",
+        metadata: {
+          runtimeStatus: "running",
+          runtimeStage: "正在重新生成真实文件动作",
+          runtimeUpdatedAt: new Date().toISOString(),
+          runtimeRepairAttempt: 1,
+          runtimeRepairReason: "missing_file_action"
+        }
+      });
+      emitAgentSessionEvent({ type: "status", sessionId: session.id, state: "thinking", verb: "正在重新生成真实文件动作" });
+      const repairMessage = buildMissingFileActionRepairMessage({
+        sessionId: session.id,
+        userMessage,
+        rejectedContent: runtimeReply.content
+      });
+      runtimeReply = await runAgentRuntimeWithReconnect({
+        run: () => runAgentRuntime({
+          sessionId: session.id,
+          context: snapshot,
+          messages: [...runtimeMessages, repairMessage],
+          conversationSummaries,
+          projectId: snapshot.project?.id ?? input.projectId ?? session.projectId,
+          signal: input.signal,
+          onEvent: onRuntimeEvent
+        }),
+        sessionId: session.id,
+        assistantMessageId: assistantPendingMessage.id,
+        updatePendingAssistant,
+        signal: input.signal,
+        onBeforeRetry: () => {
+          suppressNextGenericThinkingStatus = true;
+        }
+      });
+      actionRequests = parseHarnessActions(runtimeReply.content);
+    }
     const actionPreviewIds: string[] = [];
     const timelineEvents: AgentTimelineEvent[] = [...harnessTurn.timelineEvents];
     const evidenceItems: AgentEvidenceItem[] = [...harnessTurn.evidenceBundle.items];
-    const gateErrors: string[] = [];
+    const missingFileAction = isMissingFileActionReply(runtimeReply.content, actionRequests)
+      || (repairedMissingFileAction && actionRequests.length === 0);
+    const gateErrors: string[] = missingFileAction
+      ? ["模型声称要修改文件，但没有发送 MAKER_AGENT_ACTIONS file_edit/file_write/file_create；未执行任何文件修改。"]
+      : [];
     for (const action of actionRequests) {
       const gateError = validateHarnessActionEvidence(action, snapshot.project?.id ?? input.projectId ?? session.projectId);
       if (gateError) {
@@ -807,7 +928,13 @@ export async function appendUserAgentMessage(input: {
         if (execution) {
           timelineEvents.push(...buildActionExecutionTimeline(execution.result.preview, execution.result.outputText, execution.result.data));
           evidenceItems.push({
-            source: "file",
+            source: execution.result.preview.actionKind === "maker_build"
+              ? "build"
+              : execution.result.preview.actionKind === "maker_tool_call"
+                ? "tool_call"
+                : execution.result.preview.actionKind.startsWith("file_")
+                  ? "file"
+                  : "action_preview",
             time: new Date().toISOString(),
             projectId: execution.result.preview.projectId,
             actionId: execution.result.preview.id,
@@ -899,8 +1026,9 @@ export async function appendUserAgentMessage(input: {
         evidenceBundle,
         actionPreviewIds,
         harnessActionRequestCount: actionRequests.length,
+        runtimeRepairAttempt: repairedMissingFileAction ? 1 : undefined,
         conversationSummaryCount: listAgentConversationSummaries(session.id).length,
-        requiresApprovalBeforeExecution: session.mode !== "execute"
+        requiresApprovalBeforeExecution: actionPreviewIds.length > 0
       }
     }) ?? assistantPendingMessage;
     return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
@@ -926,6 +1054,70 @@ export async function appendUserAgentMessage(input: {
     }) ?? assistantPendingMessage;
     return { userMessage, assistantMessage, contextSnapshotId: contextRecord.id };
   }
+}
+
+
+const AGENT_RUNTIME_MAX_RECONNECT_ATTEMPTS = 5;
+const AGENT_RUNTIME_RECONNECT_DELAY_MS = 3000;
+
+async function runAgentRuntimeWithReconnect(input: {
+  run: () => Promise<Awaited<ReturnType<typeof runAgentRuntime>>>;
+  sessionId: string;
+  assistantMessageId: string;
+  updatePendingAssistant: (input: { content?: string; metadata?: Record<string, unknown> }) => AgentMessageRecord | undefined;
+  signal?: AbortSignal;
+  onBeforeRetry?: () => void;
+}) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= AGENT_RUNTIME_MAX_RECONNECT_ATTEMPTS; attempt += 1) {
+    if (input.signal?.aborted) throw createAbortError();
+    try {
+      return await input.run();
+    } catch (error) {
+      if (isAgentRuntimeAbort(error) || input.signal?.aborted) throw error;
+      lastError = error;
+      if (attempt >= AGENT_RUNTIME_MAX_RECONNECT_ATTEMPTS) break;
+      const reconnectAttempt = attempt + 1;
+      const message = `正在尝试重新连接 ${reconnectAttempt}/${AGENT_RUNTIME_MAX_RECONNECT_ATTEMPTS}~`;
+      input.updatePendingAssistant({
+        content: "",
+        metadata: {
+          runtimeStatus: "running",
+          runtimeStage: message,
+          runtimeReconnectAttempt: reconnectAttempt,
+          runtimeReconnectMaxAttempts: AGENT_RUNTIME_MAX_RECONNECT_ATTEMPTS,
+          runtimeReconnectLastError: runtimeErrorRawMessage(error),
+          runtimeUpdatedAt: new Date().toISOString()
+        }
+      });
+      emitAgentSessionEvent({ type: "status", sessionId: input.sessionId, state: "thinking", verb: message });
+      input.onBeforeRetry?.();
+      await sleepForReconnect(AGENT_RUNTIME_RECONNECT_DELAY_MS, input.signal);
+    }
+  }
+  throw lastError;
+}
+
+function sleepForReconnect(ms: number, signal?: AbortSignal) {
+  if (signal?.aborted) return Promise.reject(createAbortError());
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      reject(createAbortError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function createAbortError() {
+  const error = new Error("Agent runtime request aborted");
+  error.name = "AbortError";
+  return error;
 }
 
 function validateHarnessActionEvidence(action: AgentHarnessAction, projectId?: string) {
@@ -994,7 +1186,13 @@ async function autoExecuteProjectFilePreview(sessionId: string, preview: AgentAc
 }
 
 function shouldAutoExecuteProjectFileAction(actionKind: string) {
-  return actionKind === "file_create" || actionKind === "file_write" || actionKind === "file_edit";
+  return actionKind === "file_list"
+    || actionKind === "file_read"
+    || actionKind === "file_search"
+    || actionKind === "file_create"
+    || actionKind === "file_write"
+    || actionKind === "file_edit"
+    || actionKind === "maker_build";
 }
 
 function settleRunningTimelineEvents(events: AgentTimelineEvent[], status: "success" | "failed"): AgentTimelineEvent[] {

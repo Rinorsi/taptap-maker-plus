@@ -1,5 +1,5 @@
-import { ProviderManager } from './ProviderManager';
+import { TokenicodeAgentRuntimeSettings } from './TokenicodeAgentRuntimeSettings';
 
 export function ProviderTab() {
-  return <ProviderManager alwaysExpanded />;
+  return <TokenicodeAgentRuntimeSettings />;
 }

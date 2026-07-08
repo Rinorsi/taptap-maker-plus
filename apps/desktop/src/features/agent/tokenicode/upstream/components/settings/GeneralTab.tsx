@@ -1,18 +1,18 @@
 import { useRef, useCallback, useState } from 'react';
 import { useSettingsStore, ColorTheme } from '../../stores/settingsStore';
-import { useProviderStore } from '../../stores/providerStore';
 import { useT } from '../../lib/i18n';
 import { AiAvatar } from '../shared/AiAvatar';
 import { UserAvatar } from '../shared/UserAvatar';
 import { AvatarCropModal } from './AvatarCropModal';
-import { getModelDisplayOptions, getSelectedModelOptionId } from '../../lib/api-provider';
+import { useSettingsPreferences } from '../../../../../settings/useSettingsPreferences';
+import { listAgentRuntimeModels, saveAgentRuntimeSettings } from '../../../../api';
 
 const COLOR_THEMES: { id: ColorTheme; labelKey: string; preview: string; previewDark: string }[] = [
   {
     id: 'black',
-    labelKey: 'settings.black',
-    preview: '#333333',
-    previewDark: '#D0D0D0',
+    labelKey: 'settings.appBrand',
+    preview: 'var(--color-brand)',
+    previewDark: 'var(--color-brand)',
   },
   {
     id: 'blue',
@@ -62,22 +62,87 @@ function ThemePreview({ color }: { color: string }) {
   );
 }
 
+
+
+function Switch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!checked)}
+      className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-[12px] text-text-muted transition-smooth hover:bg-bg-secondary"
+    >
+      <span className="whitespace-nowrap">{label}</span>
+      <span className={`relative h-5 w-9 rounded-full border transition-smooth ${
+        checked ? 'border-accent/40 bg-accent/25' : 'border-border-subtle bg-bg-tertiary'
+      }`}>
+        <span className={`absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full shadow-sm transition-smooth ${
+          checked ? 'left-[17px] bg-accent' : 'left-0.5 bg-text-tertiary/70'
+        }`} />
+      </span>
+    </button>
+  );
+}
+
+function SegmentedControl({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="inline-flex rounded-lg border border-border-subtle overflow-hidden">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          onClick={() => onChange(option.value)}
+          className={`py-1.5 px-3 text-[13px] font-medium transition-smooth border-r border-border-subtle last:border-r-0 whitespace-nowrap ${
+            option.value === value
+              ? 'bg-accent/10 text-accent'
+              : 'text-text-muted hover:bg-bg-secondary'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function GeneralTab() {
   const t = useT();
-  const activeProvider = useProviderStore((s) => {
-    if (!s.activeProviderId) return null;
-    return s.providers.find((p) => p.id === s.activeProviderId) ?? null;
-  });
   const theme = useSettingsStore((s) => s.theme);
   const colorTheme = useSettingsStore((s) => s.colorTheme);
   const locale = useSettingsStore((s) => s.locale);
   const selectedModel = useSettingsStore((s) => s.selectedModel);
+  const runtimeModelCache = useSettingsStore((s) => s.runtimeModelCache);
   const fontSize = useSettingsStore((s) => s.fontSize);
+  const showAiAvatar = useSettingsStore((s) => s.showAiAvatar);
+  const showUserAvatar = useSettingsStore((s) => s.showUserAvatar);
+  const showAiName = useSettingsStore((s) => s.showAiName);
+  const showUserName = useSettingsStore((s) => s.showUserName);
+  const aiDisplayName = useSettingsStore((s) => s.aiDisplayName);
   const setTheme = useSettingsStore((s) => s.setTheme);
   const setColorTheme = useSettingsStore((s) => s.setColorTheme);
   const setLocale = useSettingsStore((s) => s.setLocale);
   const setSelectedModel = useSettingsStore((s) => s.setSelectedModel);
+  const setRuntimeModelCache = useSettingsStore((s) => s.setRuntimeModelCache);
   const setFontSize = useSettingsStore((s) => s.setFontSize);
+  const setShowAiAvatar = useSettingsStore((s) => s.setShowAiAvatar);
+  const setShowUserAvatar = useSettingsStore((s) => s.setShowUserAvatar);
+  const setShowAiName = useSettingsStore((s) => s.setShowAiName);
+  const setShowUserName = useSettingsStore((s) => s.setShowUserName);
+  const setAiDisplayName = useSettingsStore((s) => s.setAiDisplayName);
   const aiAvatarUrl = useSettingsStore((s) => s.aiAvatarUrl);
   const setAiAvatarUrl = useSettingsStore((s) => s.setAiAvatarUrl);
   const userAvatarUrl = useSettingsStore((s) => s.userAvatarUrl);
@@ -88,8 +153,42 @@ export function GeneralTab() {
   const userFileInputRef = useRef<HTMLInputElement>(null);
   const [cropFile, setCropFile] = useState<File | null>(null);
   const [cropTarget, setCropTarget] = useState<'ai' | 'user'>('ai');
-  const modelOptions = getModelDisplayOptions(activeProvider);
-  const selectedModelOptionId = getSelectedModelOptionId(selectedModel, modelOptions);
+  const [modelBusy, setModelBusy] = useState(false);
+  const [modelNotice, setModelNotice] = useState('');
+  const [appPrefs, setAppPref] = useSettingsPreferences();
+  const modelOptions = runtimeModelCache.map((model) => ({ id: model, label: model, short: model }));
+  const selectedModelOptionId = selectedModel;
+
+
+
+  const fetchRuntimeModels = useCallback(async () => {
+    setModelBusy(true);
+    setModelNotice('');
+    try {
+      const result = await listAgentRuntimeModels({ forceRefresh: true });
+      if (!result.ok) {
+        setModelNotice(result.error ? `获取失败：${result.error}` : '获取失败');
+        return;
+      }
+      setRuntimeModelCache(result.models, result.cacheUpdatedAt ?? result.checkedAt);
+      setModelNotice(result.models.length > 0 ? `已获取 ${result.models.length} 个模型` : '没有返回模型');
+      window.setTimeout(() => setModelNotice(''), 3000);
+    } catch (error) {
+      setModelNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setModelBusy(false);
+    }
+  }, [setRuntimeModelCache]);
+
+  const chooseModel = useCallback(async (model: string) => {
+    setSelectedModel(model);
+    setModelNotice('');
+    try {
+      await saveAgentRuntimeSettings({ modelId: model });
+    } catch (error) {
+      setModelNotice(error instanceof Error ? error.message : String(error));
+    }
+  }, [setSelectedModel]);
 
   const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>, target: 'ai' | 'user') => {
     const file = e.target.files?.[0];
@@ -104,12 +203,12 @@ export function GeneralTab() {
       {/* Avatars — AI & User side by side */}
       <div>
         <h3 className="text-[13px] font-medium text-text-primary mb-3">{t('settings.aiAvatar')} / {t('settings.userAvatar')}</h3>
-        <div className="flex items-start gap-6">
+        <div className="grid grid-cols-[minmax(220px,1fr)_minmax(260px,1fr)] gap-4 rounded-xl border border-border-subtle bg-bg-secondary/30 p-3">
           {/* AI Avatar */}
-          <div className="flex flex-col items-center gap-1.5">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="group relative cursor-pointer"
+              className="group relative cursor-pointer flex-shrink-0"
               title={t('settings.aiAvatarChange')}
             >
               <AiAvatar size="w-14 h-14" rounded="rounded-2xl" />
@@ -120,22 +219,39 @@ export function GeneralTab() {
                 </svg>
               </div>
             </button>
-            <span className="text-[11px] text-text-tertiary">AI</span>
-            {aiAvatarUrl && (
-              <button
-                onClick={() => setAiAvatarUrl('')}
-                className="text-[11px] text-text-muted hover:text-red-500 transition-smooth"
-              >
-                {t('settings.aiAvatarReset')}
-              </button>
-            )}
+            <div className="min-w-0 flex-1">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <span className="text-[12px] font-medium text-text-primary">AI</span>
+                {aiAvatarUrl && (
+                  <button
+                    onClick={() => setAiAvatarUrl('')}
+                    className="text-[11px] text-text-muted hover:text-red-500 transition-smooth"
+                  >
+                    {t('settings.aiAvatarReset')}
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                value={aiDisplayName}
+                onChange={(e) => setAiDisplayName(e.target.value)}
+                placeholder="TapTap Maker Plus"
+                className="mb-2 h-8 w-full rounded-lg border border-border-subtle bg-bg-card px-2 text-[12px]
+                  text-text-primary placeholder-text-tertiary focus:outline-none focus:border-accent/50 transition-smooth"
+                maxLength={24}
+              />
+              <div className="grid grid-cols-2 gap-1">
+                <Switch checked={showAiAvatar} onChange={setShowAiAvatar} label="显示头像" />
+                <Switch checked={showAiName} onChange={setShowAiName} label="显示名称" />
+              </div>
+            </div>
           </div>
 
           {/* User Avatar + Name */}
-          <div className="flex flex-col items-center gap-1.5">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => userFileInputRef.current?.click()}
-              className="group relative cursor-pointer"
+              className="group relative cursor-pointer flex-shrink-0"
               title={t('settings.userAvatarChange')}
             >
               <UserAvatar size="w-14 h-14" rounded="rounded-2xl" />
@@ -146,23 +262,32 @@ export function GeneralTab() {
                 </svg>
               </div>
             </button>
-            <input
-              type="text"
-              value={userDisplayName}
-              onChange={(e) => setUserDisplayName(e.target.value)}
-              placeholder={t('settings.userNamePlaceholder')}
-              className="w-24 px-2 py-1 rounded-lg text-[11px] text-center bg-bg-secondary border border-border-subtle
-                text-text-primary placeholder-text-tertiary focus:outline-none focus:border-accent/50 transition-smooth"
-              maxLength={20}
-            />
-            {userAvatarUrl && (
-              <button
-                onClick={() => setUserAvatarUrl('')}
-                className="text-[11px] text-text-muted hover:text-red-500 transition-smooth"
-              >
-                {t('settings.userAvatarReset')}
-              </button>
-            )}
+            <div className="min-w-0 flex-1">
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <span className="text-[12px] font-medium text-text-primary">用户</span>
+                {userAvatarUrl && (
+                  <button
+                    onClick={() => setUserAvatarUrl('')}
+                    className="text-[11px] text-text-muted hover:text-red-500 transition-smooth"
+                  >
+                    {t('settings.userAvatarReset')}
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                value={userDisplayName}
+                onChange={(e) => setUserDisplayName(e.target.value)}
+                placeholder={t('settings.userNamePlaceholder')}
+                className="mb-2 h-8 w-full rounded-lg border border-border-subtle bg-bg-card px-2 text-[12px]
+                  text-text-primary placeholder-text-tertiary focus:outline-none focus:border-accent/50 transition-smooth"
+                maxLength={20}
+              />
+              <div className="grid grid-cols-2 gap-1">
+                <Switch checked={showUserAvatar} onChange={setShowUserAvatar} label="显示头像" />
+                <Switch checked={showUserName} onChange={setShowUserName} label="显示名称" />
+              </div>
+            </div>
           </div>
 
           <input ref={fileInputRef} type="file" accept="image/*" className="hidden"
@@ -206,8 +331,60 @@ export function GeneralTab() {
         </div>
       </div>
 
+
       {/* Settings row */}
       <div className="flex items-start gap-8 flex-wrap">
+        {/* Maker preview */}
+        <div>
+          <h3 className="text-[13px] font-medium text-text-primary mb-2">游戏开发</h3>
+          <div className="flex flex-wrap gap-3">
+            <div>
+              <div className="text-[11px] text-text-tertiary mb-1.5">切走游戏开发页</div>
+              <SegmentedControl
+                value={appPrefs.makerPreviewBackground}
+                options={[
+                  { value: 'hide', label: '切走即关闭' },
+                  { value: 'keep', label: '后台保留' },
+                ]}
+                onChange={(value) => setAppPref('makerPreviewBackground', value as typeof appPrefs.makerPreviewBackground)}
+              />
+            </div>
+            <div>
+              <div className="text-[11px] text-text-tertiary mb-1.5">后台声音</div>
+              <SegmentedControl
+                value={appPrefs.makerPreviewBackgroundAudio}
+                options={[
+                  { value: 'mute', label: '后台静音' },
+                  { value: 'keep', label: '保持声音' },
+                ]}
+                onChange={(value) => setAppPref('makerPreviewBackgroundAudio', value as typeof appPrefs.makerPreviewBackgroundAudio)}
+              />
+            </div>
+            <div>
+              <div className="text-[11px] text-text-tertiary mb-1.5">窗口模式</div>
+              <SegmentedControl
+                value={appPrefs.makerPreviewWindowMode}
+                options={[
+                  { value: 'embedded', label: '嵌入工作台' },
+                  { value: 'separate', label: '独立窗口' },
+                ]}
+                onChange={(value) => setAppPref('makerPreviewWindowMode', value as typeof appPrefs.makerPreviewWindowMode)}
+              />
+            </div>
+            <div>
+              <div className="text-[11px] text-text-tertiary mb-1.5">登录态保存</div>
+              <SegmentedControl
+                value={appPrefs.makerPreviewSession}
+                options={[
+                  { value: 'keep', label: '保存登录态' },
+                  { value: 'clear-on-exit', label: '退出时清空' },
+                ]}
+                onChange={(value) => setAppPref('makerPreviewSession', value as typeof appPrefs.makerPreviewSession)}
+              />
+            </div>
+          </div>
+        </div>
+
         {/* Appearance */}
         <div>
           <h3 className="text-[13px] font-medium text-text-primary mb-2">{t('settings.appearance')}</h3>
@@ -278,14 +455,31 @@ export function GeneralTab() {
         </div>
 
         {/* Default Model */}
-        <div>
-          <h3 className="text-[13px] font-medium text-text-primary mb-2">{t('settings.defaultModel')}</h3>
-          <div className="flex flex-wrap gap-2">
-            {modelOptions.map((model) => (
+        <div className="min-w-[260px] max-w-full">
+          <div className="mb-2 flex items-center gap-2">
+            <h3 className="text-[13px] font-medium text-text-primary">{t('settings.defaultModel')}</h3>
+            <button
+              onClick={() => void fetchRuntimeModels()}
+              disabled={modelBusy}
+              className="h-7 rounded-lg border border-border-subtle px-2.5 text-[11px] font-medium text-text-muted
+                transition-smooth hover:bg-bg-secondary hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {modelBusy ? '获取中...' : '获取模型'}
+            </button>
+          </div>
+          {modelNotice ? <div className="mb-2 text-[11px] text-text-tertiary">{modelNotice}</div> : null}
+          {modelOptions.length === 0 ? (
+            <div className="rounded-lg border border-border-subtle bg-bg-secondary/40 px-3 py-2 text-[12px] text-text-tertiary">
+              请先点击“获取模型”加载模型列表。
+            </div>
+          ) : (
+            <div className="flex max-h-28 flex-wrap gap-2 overflow-y-auto pr-1 no-scrollbar">
+              {modelOptions.map((model) => (
               <button
                 key={model.id}
-                onClick={() => setSelectedModel(model.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2
+                onClick={() => void chooseModel(model.id)}
+                title={model.label}
+                className={`inline-flex max-w-[220px] items-center gap-1.5 px-3 py-2
                   rounded-lg text-[13px] font-medium transition-smooth
                   ${selectedModelOptionId === model.id
                     ? 'bg-accent/10 text-accent border border-accent/30'
@@ -294,14 +488,15 @@ export function GeneralTab() {
               >
                 {selectedModelOptionId === model.id && (
                   <svg width="12" height="12" viewBox="0 0 16 16" fill="none"
-                    stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                    stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="flex-shrink-0">
                     <path d="M3 8l4 4 6-7" />
                   </svg>
                 )}
-                {model.label}
+                <span className="truncate">{model.label}</span>
               </button>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

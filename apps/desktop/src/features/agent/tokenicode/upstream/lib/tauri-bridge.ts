@@ -46,6 +46,7 @@ export interface SessionListItem {
   path: string;
   project: string;
   projectDir: string;
+  projectName?: string;
   modifiedAt: number;
   preview: string;
   /** CLI's own session UUID, used for --resume. Null for new sessions before CLI responds. */

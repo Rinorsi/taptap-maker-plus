@@ -19,6 +19,21 @@ process.env.TAPTAP_WORKSPACE_ROOT = workspaceRoot;
 process.env.TAPTAP_DATA_DIR = tempDataDir;
 process.env.TAPTAP_URHOX_DISTILLED_DOCS_DIR = knowledgeRoot;
 
+async function removeTempRootWithRetry(target: string) {
+  for (let attempt = 1; attempt <= 8; attempt += 1) {
+    try {
+      fs.rmSync(target, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt === 8) {
+        console.warn(`Warning: failed to remove temp directory ${target}: ${String(error)}`);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 100));
+    }
+  }
+}
+
 type JsonRecord = Record<string, any>;
 
 function jsonResponse(response: { statusCode: number; body: string }, label: string): JsonRecord {
@@ -156,6 +171,75 @@ try {
   assert.equal((await listActionPreviews(sessionId)).length, 0, "readonly chat should not create action previews");
   assert.ok(timeline(readonlyAssistant).some((event) => event.type === "final_report" && event.status === "success"), "readonly chat should include successful final_report timeline");
 
+  delete process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLIES_JSON;
+  process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY = [
+    "可以，我直接给出预期 diff：",
+    "",
+    "预期 diff:",
+    "```diff",
+    "--- a/src/main.lua",
+    "+++ b/src/main.lua",
+    "-return 'before'",
+    "+return 'fake diff only'",
+    "```"
+  ].join("\n");
+  const fakeDiffTurn = jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/messages`,
+    payload: {
+      content: "把脚本改成 fake diff only。",
+      projectId: project.id
+    }
+  }), "fake diff without action turn");
+  const fakeDiffAssistant = latestAssistant(fakeDiffTurn.messages as JsonRecord[]);
+  assert.match(fakeDiffAssistant.content, /没有发送 MAKER_AGENT_ACTIONS file_edit\/file_write\/file_create/, "assistant-written diff without action should be rejected visibly");
+  assert.doesNotMatch(fakeDiffAssistant.content, /fake diff only|--- a\/src\/main\.lua|\+\+\+ b\/src\/main\.lua/, "assistant-written fake diff must not be displayed as a real file change");
+  assert.equal(fs.readFileSync(path.join(sourceDir, "main.lua"), "utf8"), "return 'before'\n", "assistant-written fake diff must not modify project file");
+  assert.ok(timeline(fakeDiffAssistant).some((event) => event.type === "final_report" && event.status === "failed"), "assistant-written fake diff should fail validation instead of completing successfully");
+
+  process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY = "可以，这次我直接执行一个真正的 `file_edit`，把 src/main.lua 修改成 return 'promised edit'。";
+  const promisedEditTurn = jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/messages`,
+    payload: {
+      content: "把脚本改成 promised edit。",
+      projectId: project.id
+    }
+  }), "promised edit without action turn");
+  const promisedEditAssistant = latestAssistant(promisedEditTurn.messages as JsonRecord[]);
+  assert.match(promisedEditAssistant.content, /没有发送 MAKER_AGENT_ACTIONS file_edit\/file_write\/file_create/, "assistant promise to file_edit without action should be rejected visibly");
+  assert.equal(fs.readFileSync(path.join(sourceDir, "main.lua"), "utf8"), "return 'before'\n", "assistant promise to file_edit without action must not modify project file");
+  assert.ok(timeline(promisedEditAssistant).some((event) => event.type === "final_report" && event.status === "failed"), "assistant promise to file_edit without action should fail validation");
+
+  delete process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY;
+  process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLIES_JSON = JSON.stringify([
+    "可以，这次我直接执行一个真正的 `file_write`，把 src/main.lua 修改成 return 'repaired edit'。",
+    [
+      "MAKER_AGENT_ACTIONS```json",
+      JSON.stringify({
+        actions: [
+          { actionKind: "file_write", args: { path: "src/main.lua", content: "return 'repaired edit'\n" } }
+        ]
+      }),
+      "```"
+    ].join("\n")
+  ]);
+  const repairedEditTurn = jsonResponse(await app.inject({
+    method: "POST",
+    url: `/api/agent/sessions/${sessionId}/messages`,
+    payload: {
+      content: "把脚本改成 repaired edit。",
+      projectId: project.id
+    }
+  }), "repaired edit turn");
+  const repairedEditAssistant = [...(repairedEditTurn.messages as JsonRecord[])].reverse().find((message) => message.role === "assistant" && message.metadata?.runtimeRepairAttempt === 1);
+  assert.ok(repairedEditAssistant, "repaired turn should keep runtime assistant metadata");
+  assert.doesNotMatch(String(repairedEditAssistant.content), /没有发送 MAKER_AGENT_ACTIONS file_edit\/file_write\/file_create/, "missing file action should be repaired before visible failure");
+  assert.equal(fs.readFileSync(path.join(sourceDir, "main.lua"), "utf8"), "return 'repaired edit'\n", "repaired file_write should modify project file");
+  assert.equal(process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLIES_JSON, "[]", "fixture queue should consume both runtime replies");
+  assert.equal(repairedEditAssistant.metadata?.runtimeRepairAttempt, 1, "assistant metadata should record the file action repair attempt");
+
+  delete process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLIES_JSON;
   process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY = [
     "我会生成文件修改和构建预览，等待确认后执行。",
     "MAKER_AGENT_ACTIONS```json",
@@ -268,9 +352,10 @@ try {
   console.log("Agent P0 API loop verification passed.");
 } finally {
   delete process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY;
+  delete process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLIES_JSON;
   delete process.env.TAPTAP_MAKER_TOOL_FIXTURE_JSON;
   delete process.env.TAPTAP_URHOX_DISTILLED_DOCS_DIR;
   await app.close().catch(() => undefined);
   closeDatabase?.();
-  fs.rmSync(tempRoot, { recursive: true, force: true });
+  await removeTempRootWithRetry(tempRoot);
 }

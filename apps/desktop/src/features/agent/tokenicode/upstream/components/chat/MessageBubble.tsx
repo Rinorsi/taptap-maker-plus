@@ -11,6 +11,7 @@ import { PlanReviewCard } from './PlanReviewCard';
 import { PermissionCard } from './PermissionCard';
 import { QuestionCard } from './QuestionCard';
 import { AiAvatar } from '../shared/AiAvatar';
+import { UserAvatar } from '../shared/UserAvatar';
 
 interface Props {
   message: ChatMessage;
@@ -36,6 +37,7 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirstInGro
   if (message.type === 'todo') return <TodoMsg message={message} />;
   if (message.type === 'plan_review' && !message.resolved) return null;
   if (message.type === 'plan_review') return <PlanReviewCard message={message} />;
+  if (message.type === 'file_change') return <FileChangeMsg message={message} />;
   if (message.type === 'tool_use') return <ToolUseMsg message={message} />;
   if (message.type === 'thinking') return <ThinkingMsg message={message} />;
   if (message.type === 'tool_result') return <ToolResultMsg message={message} />;
@@ -121,6 +123,9 @@ function UserMsg({ message }: Props) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
+  const showUserAvatar = useSettingsStore((state) => state.showUserAvatar);
+  const showUserName = useSettingsStore((state) => state.showUserName);
+  const userDisplayName = useSettingsStore((state) => state.userDisplayName);
   const attachments = message.attachments;
   const content = safeContent(message.content);
   const lines = content.split('\n');
@@ -137,8 +142,13 @@ function UserMsg({ message }: Props) {
   }, [content]);
 
   return (
-    <div className="flex justify-end group/user">
+    <div className="flex justify-end gap-3 group/user">
       <div className="flex max-w-[75%] flex-col items-end">
+        {showUserName && (
+          <span className="mb-1 mr-1 text-[11px] font-medium text-text-tertiary">
+            {userDisplayName || '我'}
+          </span>
+        )}
         <div className="w-fit max-w-full px-3.5 py-2.5 rounded-2xl rounded-br-md
         bg-bg-user-msg text-text-inverse
         text-sm leading-relaxed shadow-md whitespace-pre-wrap break-words">
@@ -203,6 +213,7 @@ function UserMsg({ message }: Props) {
           {copied ? t('msg.copied') : t('msg.copyText')}
         </button>
       </div>
+      {showUserAvatar ? <UserAvatar size="w-8 h-8" rounded="rounded-full" className="mt-0.5" /> : null}
     </div>
   );
 }
@@ -404,15 +415,25 @@ function CommandFeedbackMsg({ message }: Props) {
    AssistantMsg — markdown with avatar (uses shared MarkdownRenderer)
    ================================================================ */
 function AssistantMsg({ message, isFirstInGroup = true }: Props) {
+  const showAiAvatar = useSettingsStore((state) => state.showAiAvatar);
+  const showAiName = useSettingsStore((state) => state.showAiName);
+  const aiDisplayName = useSettingsStore((state) => state.aiDisplayName);
+  const avatarSlot = showAiAvatar ? 'w-8' : 'w-0';
+
   return (
     <div className="flex gap-3">
       {/* Avatar: show only for the first message in a consecutive group */}
-      {isFirstInGroup ? (
+      {showAiAvatar && isFirstInGroup ? (
         <AiAvatar size="w-8 h-8" className="mt-0.5" />
       ) : (
-        <div className="w-8 flex-shrink-0" />
+        <div className={`${avatarSlot} flex-shrink-0`} />
       )}
       <div className="flex-1 min-w-0 text-base text-text-primary leading-relaxed">
+        {showAiName && isFirstInGroup ? (
+          <div className="mb-1 text-[11px] font-medium text-text-tertiary">
+            {aiDisplayName || 'TapTap Maker Plus'}
+          </div>
+        ) : null}
         <MarkdownRenderer content={safeContent(message.content)} />
       </div>
       {/* Right gutter mirrors the avatar so assistant text aligns with the user bubble's right edge */}
@@ -457,6 +478,169 @@ function computeEditDiff(input: any): { added: number; removed: number } | null 
 function computeWriteLines(input: any): number | null {
   if (!input?.content) return null;
   return input.content.split('\n').length;
+}
+
+type StructuredFileChange = {
+  relativePath: string;
+  status: 'added' | 'modified';
+  diff: string;
+  summary?: string;
+};
+
+type DiffRow = {
+  kind: 'context' | 'removed' | 'added';
+  oldLine?: number;
+  newLine?: number;
+  content: string;
+};
+
+function readStructuredFileChange(value: unknown): StructuredFileChange | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const relativePath = typeof record.relativePath === 'string' ? record.relativePath : '';
+  const status = record.status === 'added' || record.status === 'modified' ? record.status : undefined;
+  const diff = typeof record.diff === 'string' ? record.diff : '';
+  if (!relativePath || !status || !diff) return null;
+  return {
+    relativePath,
+    status,
+    diff,
+    summary: typeof record.summary === 'string' ? record.summary : undefined,
+  };
+}
+
+function parseUnifiedDiffRows(diff: string): DiffRow[] {
+  const rows: DiffRow[] = [];
+  let oldLine = 1;
+  let newLine = 1;
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('@@')) continue;
+    if (line.startsWith('-')) {
+      rows.push({ kind: 'removed', oldLine, content: line.slice(1) });
+      oldLine += 1;
+      continue;
+    }
+    if (line.startsWith('+')) {
+      rows.push({ kind: 'added', newLine, content: line.slice(1) });
+      newLine += 1;
+      continue;
+    }
+    rows.push({ kind: 'context', oldLine, newLine, content: line.startsWith(' ') ? line.slice(1) : line });
+    oldLine += 1;
+    newLine += 1;
+  }
+  return rows;
+}
+
+function computeUnifiedDiffStats(diff: string) {
+  let added = 0;
+  let removed = 0;
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith('+++ ') || line.startsWith('--- ')) continue;
+    if (line.startsWith('+')) added += 1;
+    if (line.startsWith('-')) removed += 1;
+  }
+  return { added, removed };
+}
+
+function statusLabel(status: 'added' | 'modified', phase: 'preview' | 'executed') {
+  if (status === 'added') return phase === 'executed' ? '已创建文件' : '将创建文件';
+  return phase === 'executed' ? '已修改文件' : '将修改文件';
+}
+
+function fileChangeTone(status: 'added' | 'modified') {
+  return status === 'added' ? 'border-accent/25 bg-accent/8 text-accent' : 'border-success/25 bg-success/8 text-success';
+}
+
+function DiffRowsView({ diff }: { diff: string }) {
+  const rows = parseUnifiedDiffRows(diff);
+  return (
+    <div className="font-mono text-[11px] leading-relaxed">
+      {rows.map((row, index) => {
+        const lineNo = row.kind === 'removed' ? row.oldLine : row.newLine ?? row.oldLine;
+        const marker = row.kind === 'added' ? '+' : row.kind === 'removed' ? '-' : ' ';
+        const rowClass = row.kind === 'added'
+          ? 'bg-success/10 text-success'
+          : row.kind === 'removed'
+            ? 'bg-error/10 text-error'
+            : 'text-text-muted';
+        return (
+          <div key={`${row.kind}-${index}`} className={`grid grid-cols-[54px_24px_minmax(0,1fr)] border-b border-border-subtle/20 ${rowClass}`}>
+            <span className="select-none border-r border-border-subtle/25 px-2 text-right text-text-tertiary/65">
+              {lineNo ?? ''}
+            </span>
+            <span className="select-none text-center text-text-tertiary/75">
+              {marker}
+            </span>
+            <span className="whitespace-pre-wrap break-words px-2 py-0.5 text-text-primary">
+              {row.content || ' '}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function FileChangeMsg({ message }: Props) {
+  const [expanded, setExpanded] = useState(message.fileChange?.phase === 'preview');
+  const change = message.fileChange;
+  if (!change) return null;
+  const stats = computeUnifiedDiffStats(change.diff);
+  const label = statusLabel(change.status, change.phase);
+  const tone = fileChangeTone(change.status);
+
+  return (
+    <div className="ml-11 mr-11 my-2">
+      <button
+        type="button"
+        onClick={() => setExpanded(!expanded)}
+        className="flex min-w-0 max-w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left transition-smooth hover:bg-bg-tertiary/45"
+      >
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none"
+          stroke="currentColor" strokeWidth="1.5"
+          className={`flex-shrink-0 text-text-tertiary transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`}>
+          <path d="M3 2l4 3-4 3" />
+        </svg>
+        <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2" className="flex-shrink-0 text-text-tertiary">
+          <path d="M7 1H3a1 1 0 00-1 1v8a1 1 0 001 1h6a1 1 0 001-1V4L7 1z" />
+          <path d="M7 1v3h3" />
+        </svg>
+        <span className="min-w-0 truncate font-mono text-[12px] font-medium text-text-primary" title={change.relativePath}>
+          {shortPath(change.relativePath)}
+        </span>
+        <span className="flex-shrink-0 font-mono text-[10px] text-success">+{stats.added}</span>
+        <span className="flex-shrink-0 font-mono text-[10px] text-error">-{stats.removed}</span>
+        <span className={`flex-shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${tone}`}>
+          {label}
+        </span>
+      </button>
+      {expanded && (
+        <div className="mt-1 overflow-hidden rounded-lg border border-border-subtle bg-bg-primary/75 shadow-sm">
+          <div className="flex items-center justify-between gap-3 border-b border-border-subtle bg-bg-secondary/80 px-3 py-2">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                useFileStore.getState().selectFile(change.relativePath);
+              }}
+              className="min-w-0 truncate text-left font-mono text-[11px] font-medium text-text-primary hover:text-accent"
+              title={change.relativePath}
+            >
+              {change.relativePath}
+            </button>
+            <span className="flex flex-shrink-0 items-center gap-2 font-mono text-[10px]">
+              <span className="text-success">+{stats.added}</span>
+              <span className="text-error">-{stats.removed}</span>
+            </span>
+          </div>
+          <div className="max-h-[360px] overflow-auto">
+            <DiffRowsView diff={change.diff} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Get short filename from path */
@@ -560,9 +744,11 @@ export const ToolUseMsg = memo(function ToolUseMsg({ message }: Props) {
   const toolName = message.toolName || 'Tool';
   const label = getToolLabel(toolName, t);
   const input = message.toolInput;
+  const structuredChange = readStructuredFileChange(message.toolResultData);
 
   // Compute diff stats for Edit tool
-  const editDiff = toolName === 'Edit' ? computeEditDiff(input) : null;
+  const executedDiffStats = structuredChange ? computeUnifiedDiffStats(structuredChange.diff) : null;
+  const editDiff = executedDiffStats ?? (toolName === 'Edit' ? computeEditDiff(input) : null);
   // Compute line count for Write tool
   const writeLines = toolName === 'Write' ? computeWriteLines(input) : null;
 
@@ -670,7 +856,10 @@ export const ToolUseMsg = memo(function ToolUseMsg({ message }: Props) {
   const resultContent = typeof message.toolResultContent === 'string'
     ? message.toolResultContent
     : message.toolResultContent ? JSON.stringify(message.toolResultContent) : '';
-  const hasResult = resultContent.length > 0;
+  const displayResultContent = structuredChange
+    ? structuredChange.status === 'added' ? '文件已创建' : '文件已修改'
+    : resultContent;
+  const hasResult = displayResultContent.length > 0;
   const isCompleted = message.toolCompleted || hasResult;
 
   // Render the expanded detail section
@@ -770,6 +959,32 @@ export const ToolUseMsg = memo(function ToolUseMsg({ message }: Props) {
     );
   };
 
+  const renderStructuredDiff = () => {
+    if (!structuredChange) return null;
+    const stats = computeUnifiedDiffStats(structuredChange.diff);
+    return (
+      <div key="structured-diff" className="max-h-[420px] overflow-auto rounded-lg border border-border-subtle bg-bg-primary/70 shadow-sm">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border-subtle bg-bg-secondary/95 px-3 py-2">
+          <button
+            onClick={(event) => {
+              event.stopPropagation();
+              useFileStore.getState().selectFile(structuredChange.relativePath);
+            }}
+            className="min-w-0 truncate text-left font-mono text-[11px] font-medium text-text-primary hover:text-accent"
+            title={structuredChange.relativePath}
+          >
+            {structuredChange.relativePath}
+          </button>
+          <span className="flex flex-shrink-0 items-center gap-2 font-mono text-[10px]">
+            <span className="text-success">+{stats.added}</span>
+            <span className="text-error">-{stats.removed}</span>
+          </span>
+        </div>
+        <DiffRowsView diff={structuredChange.diff} />
+      </div>
+    );
+  };
+
   const renderExpandedContent = () => {
     const sections: React.ReactNode[] = [];
 
@@ -784,6 +999,9 @@ export const ToolUseMsg = memo(function ToolUseMsg({ message }: Props) {
             </pre>
           </div>
         );
+      } else if ((toolName === 'Edit' || toolName === 'Write') && structuredChange) {
+        const diffView = renderStructuredDiff();
+        if (diffView) sections.push(diffView);
       } else if (toolName === 'Edit' && (input?.old_string || input?.new_string)) {
         const diffView = renderEditDiff();
         if (diffView) sections.push(diffView);
@@ -802,7 +1020,7 @@ export const ToolUseMsg = memo(function ToolUseMsg({ message }: Props) {
     }
 
     // Show result content
-    if (hasResult) {
+    if (hasResult && !structuredChange) {
       if (hasInput) {
         // Divider between input and result
         sections.push(
@@ -813,7 +1031,7 @@ export const ToolUseMsg = memo(function ToolUseMsg({ message }: Props) {
         <pre key="result" className="text-[11px] text-text-tertiary
           overflow-x-auto font-mono leading-relaxed
           max-h-48 overflow-y-auto whitespace-pre-wrap">
-          {resultContent}
+          {displayResultContent}
         </pre>
       );
     }
@@ -829,8 +1047,9 @@ export const ToolUseMsg = memo(function ToolUseMsg({ message }: Props) {
     <div className={depth > 0 ? 'ml-16 mr-11 pl-3 border-l-2 border-accent/15' : 'ml-11 mr-11'}>
       <button
         onClick={() => canExpand && setExpanded(!expanded)}
-        className={`flex items-center gap-1.5 py-1 text-left group
-          ${canExpand ? 'cursor-pointer' : 'cursor-default'}`}
+        className={`flex items-center gap-1.5 py-1 px-1.5 -ml-1.5 text-left group rounded-md transition-smooth
+          ${canExpand ? 'cursor-pointer hover:bg-bg-tertiary/40' : 'cursor-default'}
+          ${!isCompleted ? 'bg-accent/5 animate-pulse-glow w-fit pr-2.5' : ''}`}
       >
         {canExpand ? (
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none"
@@ -845,18 +1064,23 @@ export const ToolUseMsg = memo(function ToolUseMsg({ message }: Props) {
         <ToolIcon name={toolName} />
         <span className="text-xs font-medium text-text-muted">{label}</span>
         {renderPreview()}
-        {/* In-progress indicator: typing dots — result text is optional, completion is explicit. */}
+        {isCompleted && (toolName === 'Write' || toolName === 'Edit' || toolName === 'Read') && (
+          <span className="inline-flex items-center gap-1 rounded-full border border-success/20 bg-success/8 px-1.5 py-0.5 text-[10px] font-medium text-success">
+            {displayResultContent || '已完成'}
+          </span>
+        )}
+        {/* In-progress indicator: modern typing dots — result text is optional, completion is explicit. */}
         {!isCompleted && (
           <span
             className="inline-flex items-center gap-[3px] ml-1.5 flex-shrink-0"
             title={t('msg.toolRunning')}
           >
-            <span className="w-1 h-1 rounded-full bg-accent animate-typing-dot"
+            <span className="w-1 h-1 rounded-full bg-accent animate-modern-typing"
               style={{ animationDelay: '0ms' }} />
-            <span className="w-1 h-1 rounded-full bg-accent animate-typing-dot"
-              style={{ animationDelay: '200ms' }} />
-            <span className="w-1 h-1 rounded-full bg-accent animate-typing-dot"
-              style={{ animationDelay: '400ms' }} />
+            <span className="w-1 h-1 rounded-full bg-accent animate-modern-typing"
+              style={{ animationDelay: '150ms' }} />
+            <span className="w-1 h-1 rounded-full bg-accent animate-modern-typing"
+              style={{ animationDelay: '300ms' }} />
           </span>
         )}
         {/* Show a small result indicator when collapsed with result */}
@@ -925,7 +1149,7 @@ function ToolResultMsg({ message }: Props) {
 }
 
 /* ================================================================
-   ThinkingMsg — minimal collapsible
+   ThinkingMsg — minimal collapsible with shimmer
    ================================================================ */
 function ThinkingMsg({ message }: Props) {
   const t = useT();
@@ -933,17 +1157,22 @@ function ThinkingMsg({ message }: Props) {
     <div className="ml-11 mr-11">
       <details className="group">
         <summary className="flex items-center gap-1.5 py-1
-          cursor-pointer text-[11px] text-text-tertiary list-none select-none">
+          cursor-pointer text-[11px] font-medium list-none select-none
+          animate-text-flow w-fit pr-2">
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none"
             stroke="currentColor" strokeWidth="1.5"
             className="transition-transform duration-150 group-open:rotate-90">
             <path d="M3 2l4 3-4 3" />
           </svg>
+          <div className="agent-orb-container w-[10px] h-[10px] ml-0.5">
+            <div className="agent-orb opacity-80" />
+            <div className="agent-orb-dot w-[3px] h-[3px]" />
+          </div>
           {t('msg.thinking')}
         </summary>
         <pre className="ml-5 mt-0.5 text-[11px] text-text-tertiary
           whitespace-pre-wrap max-h-48 overflow-y-auto
-          font-mono leading-relaxed">
+          font-mono leading-relaxed pl-2 border-l border-border-subtle/50">
           {safeContent(message.content)}
         </pre>
       </details>

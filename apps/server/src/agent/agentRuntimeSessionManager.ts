@@ -102,7 +102,7 @@ export class AgentRuntimeSessionManager {
       type: "status",
       sessionId: input.runtimeSessionId,
       state: "thinking",
-      verb: "AgentRuntimeSessionManager"
+      verb: "正在连接模型服务~"
     });
 
     void appendUserAgentMessage({

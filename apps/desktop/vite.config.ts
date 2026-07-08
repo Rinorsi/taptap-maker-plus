@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   define: {
     __APP_EDITION__: JSON.stringify("stable"),
-    __APP_NAME__: JSON.stringify("TOKENICODE"),
+    __APP_NAME__: JSON.stringify("TapTap Maker Plus"),
   },
   server: {
     host: "127.0.0.1",

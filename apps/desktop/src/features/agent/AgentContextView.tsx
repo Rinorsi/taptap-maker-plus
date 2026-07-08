@@ -3,6 +3,7 @@ import { TokenicodeAgentPage } from "./TokenicodeAgentPage";
 
 type Props = {
   project?: ProjectSummary;
+  projects?: ProjectSummary[];
   page: AgentPageState;
   theme: "light" | "dark";
   onExit: () => void;

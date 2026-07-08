@@ -1,6 +1,7 @@
 import { config } from "../lib/config.js";
 import { deleteAppSetting, getAppSetting, setAppSetting } from "../lib/db.js";
 import type { AgentReasoningEffort, AgentRuntimeApiProtocol, AgentRuntimeProvider, AgentRuntimeSettings, AgentRuntimeSettingsUpdate } from "./agentRuntimeTypes.js";
+import { normalizeOpenAiCompatibleBaseUrl } from "./agentRuntimeUrl.js";
 
 const SETTING_PROVIDER = "taptap.agent.provider";
 const SETTING_API_PROTOCOL = "taptap.agent.model.apiProtocol";
@@ -56,9 +57,13 @@ export function getAgentRuntimeSettings(): AgentRuntimeSettings {
 }
 
 export function saveAgentRuntimeSettings(input: AgentRuntimeSettingsUpdate): AgentRuntimeSettings {
-  if (input.provider) setAppSetting(SETTING_PROVIDER, normalizeProvider(input.provider));
+  const nextProvider = input.provider ? normalizeProvider(input.provider) : normalizeProvider(getAppSetting(SETTING_PROVIDER) ?? DEFAULT_PROVIDER);
+  if (input.provider) setAppSetting(SETTING_PROVIDER, nextProvider);
   if (input.apiProtocol) setAppSetting(SETTING_API_PROTOCOL, normalizeApiProtocol(input.apiProtocol));
-  if (input.baseUrl !== undefined) setAppSetting(SETTING_BASE_URL, input.baseUrl.trim());
+  if (input.baseUrl !== undefined) {
+    const trimmedBaseUrl = input.baseUrl.trim();
+    setAppSetting(SETTING_BASE_URL, nextProvider === "openai-compatible" ? normalizeOpenAiCompatibleBaseUrl(trimmedBaseUrl) : trimmedBaseUrl);
+  }
   if (input.modelId !== undefined) setAppSetting(SETTING_MODEL_ID, input.modelId.trim());
   if (input.reasoningEffort !== undefined) setAppSetting(SETTING_REASONING_EFFORT, normalizeReasoningEffort(input.reasoningEffort));
   if (input.clearApiKey) deleteAppSetting(SETTING_API_KEY);

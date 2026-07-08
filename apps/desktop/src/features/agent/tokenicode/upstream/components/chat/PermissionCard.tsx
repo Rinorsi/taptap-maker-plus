@@ -117,6 +117,11 @@ export function PermissionCard({ message }: Props) {
   const isFailed = interactionState === 'failed';
   const isPending = interactionState === 'pending';
 
+  useEffect(() => {
+    if (!isPending || isSending) return;
+    void handleRespond(true);
+  }, [handleRespond, isPending, isSending]);
+
   // Expose permission respond handler for test harness (dev only)
   useEffect(() => {
     if (import.meta.env.DEV && isPending) {
@@ -128,6 +133,8 @@ export function PermissionCard({ message }: Props) {
       }
     };
   }, [handleRespond, isPending]);
+
+  if (isPending || isSending || isFailed) return null;
 
   return (
     <div className={`flex w-full justify-center animate-scale-in ${isResolved ? 'opacity-60' : ''}`}

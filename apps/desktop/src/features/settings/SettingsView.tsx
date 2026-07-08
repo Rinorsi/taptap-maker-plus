@@ -18,9 +18,7 @@ import { AdvancedDeveloperSettingsSection } from "./sections/AdvancedDeveloperSe
 import { AppearanceSettingsSection } from "./sections/AppearanceSettingsSection";
 import { CanvasAssetsSettingsSection } from "./sections/CanvasAssetsSettingsSection";
 import { GeneralSettingsSection } from "./sections/GeneralSettingsSection";
-import { GameDevelopmentSettingsSection } from "./sections/GameDevelopmentSettingsSection";
 import { GenerationDefaultsSettingsSection } from "./sections/GenerationDefaultsSettingsSection";
-import { ModelIntegrationSettingsSection } from "./sections/ModelIntegrationSettingsSection";
 import { ProjectWorkspaceSettingsSection } from "./sections/ProjectWorkspaceSettingsSection";
 import { RuntimeSettingsSection } from "./sections/RuntimeSettingsSection";
 import { ShortcutsSettingsSection } from "./sections/ShortcutsSettingsSection";
@@ -43,6 +41,7 @@ type Props = {
   onProjectsRootChanged?: (projects: ProjectSummary[], selectedProjectId?: string) => void;
   onResetInitialState?: () => void;
   onThemePreferenceChange?: (themePreference: SettingsPreferences["themePreference"]) => void;
+  onOpenAgentSettings?: () => void;
   commands: Command[];
 };
 
@@ -62,6 +61,7 @@ export function SettingsView({
   onProjectsRootChanged,
   onResetInitialState,
   onThemePreferenceChange,
+  onOpenAgentSettings,
   commands,
 }: Props) {
   const [prefs, setPref] = useSettingsPreferences();
@@ -260,8 +260,6 @@ export function SettingsView({
                   ) : null}
                   {activeGroup.id === "game-development" ? (
                     <>
-                      <GameDevelopmentSettingsSection prefs={prefs} setPref={setPref} />
-                      <ModelIntegrationSettingsSection project={project} />
                       <RuntimeSettingsSection
                         prefs={prefs}
                         setPref={setPref}
@@ -296,6 +294,25 @@ export function SettingsView({
                         onResetInitialState={() => void resetInitialState()}
                       />
                     </>
+                  ) : null}
+                  {onOpenAgentSettings ? (
+                    <div className="rounded-[18px] border border-brand/20 bg-brand/5 px-5 py-4 shadow-sm">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-semibold text-text">Agent 设置</div>
+                          <div className="mt-1 text-[12px] leading-relaxed text-text-muted">
+                            打开独立 Agent UI 的通用、API 供应商、CLI 与 MCP 设置。
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onOpenAgentSettings}
+                          className="inline-flex shrink-0 items-center justify-center rounded-control border border-brand/25 bg-brand px-4 py-2 text-[12px] font-bold text-white shadow-sm transition-colors hover:bg-brand-strong"
+                        >
+                          打开 Agent 设置
+                        </button>
+                      </div>
+                    </div>
                   ) : null}
                 </div>
               </motion.div>

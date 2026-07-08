@@ -88,8 +88,7 @@ export function ProviderForm({ provider, onClose, onDelete, autoTest, onTestStat
   const handleBaseUrlChange = (v: string) => { setBaseUrl(v); autoSave({ baseUrl: v }); };
   const handleApiKeyChange = (v: string) => { setApiKey(v); autoSave({ apiKey: v || undefined }); };
   const handleProxyUrlChange = (v: string) => { setProxyUrl(v); autoSave({ proxyUrl: v || undefined }); };
-  // API format selector hidden from UI — kept for backward compat
-  const _handleApiFormatChange = (v: 'anthropic' | 'openai') => { setApiFormat(v); autoSave({ apiFormat: v }); }; void _handleApiFormatChange;
+  const handleApiFormatChange = (v: 'anthropic' | 'openai') => { setApiFormat(v); autoSave({ apiFormat: v }); };
 
   const FIXED_TIERS = new Set(['opus', 'sonnet', 'haiku']);
 
@@ -299,8 +298,33 @@ export function ProviderForm({ provider, onClose, onDelete, autoTest, onTestStat
           placeholder={t('provider.baseUrlPlaceholder')} />
       </div>
 
-      {/* API Format — hidden from UI, defaults to anthropic.
-          Existing providers with 'openai' format still work via stored config. */}
+      {/* API Format */}
+      <div>
+        <label className="text-xs text-text-muted mb-1 block">{t('provider.format')}</label>
+        <div className="inline-flex overflow-hidden rounded-lg border border-border-subtle">
+          <button
+            onClick={() => handleApiFormatChange('anthropic')}
+            className={`border-r border-border-subtle px-3 py-1.5 text-[12px] font-medium transition-smooth ${
+              apiFormat === 'anthropic'
+                ? 'bg-accent/10 text-accent'
+                : 'text-text-muted hover:bg-bg-secondary hover:text-text-primary'
+            }`}
+          >
+            {t('provider.formatAnthropic')}
+          </button>
+          <button
+            onClick={() => handleApiFormatChange('openai')}
+            className={`px-3 py-1.5 text-[12px] font-medium transition-smooth ${
+              apiFormat === 'openai'
+                ? 'bg-accent/10 text-accent'
+                : 'text-text-muted hover:bg-bg-secondary hover:text-text-primary'
+            }`}
+          >
+            {t('provider.formatOpenai')}
+          </button>
+        </div>
+        <p className="text-xs text-text-tertiary mt-1">{t('provider.formatHint')}</p>
+      </div>
 
       {/* API Key */}
       <div>

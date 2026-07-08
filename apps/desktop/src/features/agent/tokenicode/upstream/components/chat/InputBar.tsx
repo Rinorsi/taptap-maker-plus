@@ -26,16 +26,23 @@ import { TiptapEditor, type TiptapEditorHandle } from './TiptapEditor';
 import { spawnSession, teardownSession, cleanupStdinRoute, waitForStdinCleared } from '../../lib/sessionLifecycle';
 import type { FileAttachment } from '../../hooks/useFileAttachments';
 import { hasTokenicodeAgentSubmitHandler, stopViaTokenicodeAgentAdapter, submitViaTokenicodeAgentAdapter } from '../../../bridge/TokenicodeAgentSubmitBridge';
+import { saveAgentRuntimeSettings, type AgentReasoningEffort } from '../../../../api';
 // drag-state import removed — tree drag handled by ChatPanel
 
 /** Thinking effort level configuration data */
 const THINK_LEVELS: { id: ThinkingLevel; labelKey: string }[] = [
-  { id: 'off', labelKey: 'think.off' },
   { id: 'low', labelKey: 'think.low' },
   { id: 'medium', labelKey: 'think.medium' },
   { id: 'high', labelKey: 'think.high' },
   { id: 'max', labelKey: 'think.max' },
 ];
+
+function thinkingLevelToReasoningEffort(level: ThinkingLevel): AgentReasoningEffort {
+  if (level === 'max') return 'xhigh';
+  if (level === 'high') return 'high';
+  if (level === 'medium') return 'medium';
+  return 'low';
+}
 
 function buildInterruptedContinuationPrompt(interruptedAssistantText: string, nextUserText: string): string {
   const cleanInterrupted = interruptedAssistantText.trim();
@@ -84,8 +91,8 @@ function ThinkLevelSelector({ disabled = false }: { disabled?: boolean }) {
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
 
-  const isOff = thinkingLevel === 'off';
-  const current = THINK_LEVELS.find((l) => l.id === thinkingLevel) || THINK_LEVELS[3];
+  const isOff = false;
+  const current = THINK_LEVELS.find((l) => l.id === thinkingLevel) || THINK_LEVELS[1];
 
   return (
     <div ref={ref} className={`relative ${disabled ? 'opacity-40 pointer-events-none' : ''}`}>
@@ -121,7 +128,11 @@ function ThinkLevelSelector({ disabled = false }: { disabled?: boolean }) {
             return (
               <button
                 key={level.id}
-                onClick={() => { setThinkingLevel(level.id); setOpen(false); }}
+                onClick={() => {
+                  setThinkingLevel(level.id);
+                  void saveAgentRuntimeSettings({ reasoningEffort: thinkingLevelToReasoningEffort(level.id) });
+                  setOpen(false);
+                }}
                 className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs
                   transition-smooth cursor-pointer
                   ${isActive
@@ -712,13 +723,26 @@ export function InputBar() {
   // --- Submit ---
   const handleSubmit = useCallback(async () => {
     // Capture tabId at the start of submission
-    const tabId = useSessionStore.getState().selectedSessionId;
-    if (!tabId) return;
+    let tabId = useSessionStore.getState().selectedSessionId;
+    const editorInput = textareaRef.current?.getText() ?? '';
+    const initialRawInput = tabId
+      ? (getActiveTabState().inputDraft || editorInput)
+      : editorInput;
+    if (!tabId) {
+      const projectPath = useSettingsStore.getState().workingDirectory || workingDirectory;
+      if (!projectPath || !initialRawInput.trim()) return;
+      tabId = `draft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      useSessionStore.getState().addDraftSession(tabId, projectPath);
+      useChatStore.getState().ensureTab(tabId);
+      useChatStore.getState().resetTab(tabId);
+      useChatStore.getState().setInputDraft(tabId, initialRawInput);
+      useAgentStore.getState().clearAgents();
+    }
     useChatStore.getState().ensureTab(tabId);
 
     // Read input from store directly (not closure) so that async callers
     // like handlePlanApprove (setInput + rAF) always see the latest value.
-    const rawInput = getActiveTabState().inputDraft || '';
+    const rawInput = getActiveTabState().inputDraft || initialRawInput;
     let text = rawInput.trim();
 
     // Plan approval shortcut: empty Enter triggers approve & execute flow

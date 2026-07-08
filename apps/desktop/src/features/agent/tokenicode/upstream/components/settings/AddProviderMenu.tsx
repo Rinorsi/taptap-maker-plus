@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useT } from '../../lib/i18n';
 import { PROVIDER_PRESETS, type PresetProvider } from '../../lib/provider-presets';
 import type { ApiProvider } from '../../stores/providerStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 
 interface AddProviderMenuProps {
   open: boolean;
@@ -25,6 +26,20 @@ export function AddProviderMenu({
 }: AddProviderMenuProps) {
   const t = useT();
   const menuRef = useRef<HTMLDivElement>(null);
+  const theme = useSettingsStore((s) => s.theme);
+  const colorTheme = useSettingsStore((s) => s.colorTheme);
+  const [systemDark, setSystemDark] = useState(() => (
+    typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : false
+  ));
+
+  useEffect(() => {
+    if (theme !== 'system' || typeof window === 'undefined') return;
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = () => setSystemDark(mediaQuery.matches);
+    handleChange();
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, [theme]);
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +73,14 @@ export function AddProviderMenu({
   const spaceBelow = window.innerHeight - rect.bottom - 6;
   const openUpward = spaceBelow < menuHeight && rect.top > spaceBelow;
 
+
+  const portalThemeClassName = [
+    'tokenicode-root',
+    'tokenicode-page',
+    theme === 'dark' || (theme === 'system' && systemDark) ? 'dark' : '',
+    colorTheme !== 'black' ? `theme-${colorTheme}` : '',
+  ].filter(Boolean).join(' ');
+
   const style: React.CSSProperties = {
     position: 'fixed',
     ...(openUpward
@@ -71,7 +94,8 @@ export function AddProviderMenu({
 
   return createPortal(
     <div ref={menuRef} style={style}
-      className="w-[300px] rounded-xl border border-border-subtle bg-bg-primary/95 backdrop-blur-xl shadow-lg p-3 space-y-2">
+      className={`${portalThemeClassName} w-[300px] rounded-xl border border-border-subtle bg-bg-primary/95 backdrop-blur-xl shadow-lg p-3 space-y-2`}
+    >
       {/* Preset grid */}
       <div>
         <span className="text-xs text-text-tertiary font-medium mb-1.5 block">

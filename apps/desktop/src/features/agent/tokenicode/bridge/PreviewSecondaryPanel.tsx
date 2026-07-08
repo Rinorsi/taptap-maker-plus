@@ -88,6 +88,18 @@ function hasBlockingAppDialog() {
   });
 }
 
+function hasCollapsedLayoutAncestor(element: HTMLElement) {
+  let current: HTMLElement | null = element;
+  while (current) {
+    const rect = current.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return true;
+    const style = window.getComputedStyle(current);
+    if (style.display === "none" || style.visibility === "hidden") return true;
+    current = current.parentElement;
+  }
+  return false;
+}
+
 function makerPreviewHiddenStorageKey(projectId: string) {
   return `${MAKER_PREVIEW_HIDDEN_STORAGE_PREFIX}${projectId}`;
 }
@@ -302,6 +314,7 @@ function RemoteMakerPreviewFrame({
   const lastReloadSignalRef = useRef(reloadSignal);
   const lastHideSignalRef = useRef(hideSignal);
   const nativePreviewHiddenForDialogRef = useRef(false);
+  const nativePreviewHiddenForLayoutRef = useRef(false);
   const nativePreviewAvailable = isMakerPreviewWebViewAvailable();
   const remoteUrl = makerProjectId ? makerPreviewUrl(makerProjectId) : "";
   const openRemotePreview = useCallback(() => {
@@ -313,20 +326,33 @@ function RemoteMakerPreviewFrame({
     if (!nativePreviewOpenedRef.current) return;
     const element = nativeViewportRef.current;
     if (!element) return;
+    const previewVisibility = previewMode === "cloud"
+      ? { hide: hideMakerPreview, show: showMakerPreview }
+      : { hide: hideLocalMakerPreview, show: showLocalMakerPreview };
+    if (hasCollapsedLayoutAncestor(element)) {
+      nativePreviewHiddenForLayoutRef.current = true;
+      lastSyncedBoundsRef.current = undefined;
+      void previewVisibility.hide().catch(() => undefined);
+      return;
+    }
     const rect = element.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return;
     if (hasBlockingAppDialog()) {
       nativePreviewHiddenForDialogRef.current = true;
-      void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+      void previewVisibility.hide().catch(() => undefined);
       return;
     }
     if (previewManuallyHiddenRef.current) {
-      void (previewMode === "cloud" ? hideMakerPreview() : hideLocalMakerPreview()).catch(() => undefined);
+      void previewVisibility.hide().catch(() => undefined);
       return;
+    }
+    if (nativePreviewHiddenForLayoutRef.current) {
+      nativePreviewHiddenForLayoutRef.current = false;
+      void previewVisibility.show().catch(() => undefined);
     }
     if (nativePreviewHiddenForDialogRef.current) {
       nativePreviewHiddenForDialogRef.current = false;
-      void (previewMode === "cloud" ? showMakerPreview() : showLocalMakerPreview()).catch(() => undefined);
+      void previewVisibility.show().catch(() => undefined);
     }
     const bounds = {
       x: rect.left,
@@ -759,12 +785,12 @@ function RemoteMakerPreviewFrame({
     <div
       ref={containerRef}
       className={cn(
-        "relative flex min-h-0 w-full flex-1 self-stretch flex-col overflow-hidden bg-[#f7f7f8] transition-shadow duration-300",
+        "relative flex min-h-0 w-full flex-1 self-stretch flex-col overflow-hidden bg-[#050608] transition-shadow duration-300",
       )}
     >
       <div
         ref={nativeViewportRef}
-        className="pointer-events-none absolute inset-0 bg-[#f7f7f8]"
+        className="pointer-events-none absolute inset-0 bg-[#050608]"
         aria-hidden="true"
       />
       {!nativePreviewAvailable && activePreviewProjectId ? (

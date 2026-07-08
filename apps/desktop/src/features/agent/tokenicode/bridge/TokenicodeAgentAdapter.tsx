@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect } from "react";
 import type {
   AgentMessageAttachmentInput,
   AgentMessageRecord,
   AgentPageState,
+  AgentReasoningEffort,
   AgentSessionRecord,
 } from "../../api";
+import { saveAgentRuntimeSettings } from "../../api";
 import type { ProjectSummary } from "../../../../api";
 import { useAgentWorkspace } from "../../hooks/useAgentWorkspace";
 import {
@@ -16,11 +18,12 @@ import {
   type TokenicodeAgentSubmitPayload,
 } from "./TokenicodeAgentSubmitBridge";
 import type { FileAttachment } from "../upstream/hooks/useFileAttachments";
-import { isSessionBusy, useChatStore } from "../upstream/stores/chatStore";
+import { generateMessageId, isSessionBusy, useChatStore } from "../upstream/stores/chatStore";
 import type { ActivityStatus, ChatMessage, SessionStatus, TabSession } from "../upstream/stores/chatStore";
 import { useFileStore } from "../upstream/stores/fileStore";
 import { useSessionStore } from "../upstream/stores/sessionStore";
 import { useSettingsStore } from "../upstream/stores/settingsStore";
+import type { ThinkingLevel } from "../upstream/stores/settingsStore";
 import type { SessionListItem } from "../upstream/lib/tauri-bridge";
 import { toTokenicodeChatMessages } from "./TokenicodeAgentMessageAdapter";
 import { agentRuntimeSessionManager } from "./AgentRuntimeSessionManager";
@@ -37,11 +40,6 @@ export function TokenicodeAgentAdapter({
 }) {
   const agent = useAgentWorkspace({ project, page, subscribeToSessionEvents: false });
   const selectedSessionId = useSessionStore((state) => state.selectedSessionId);
-
-  const draftSessionId = useMemo(() => {
-    const key = project?.id ?? "global";
-    return `${DRAFT_SESSION_PREFIX}${key}`;
-  }, [project?.id]);
 
   useEffect(() => {
     const rootPath = agent.viewModel.selectedProject?.rootPath ?? project?.rootPath ?? "";
@@ -67,7 +65,7 @@ export function TokenicodeAgentAdapter({
     const shouldKeepCurrent = shouldPreserveSelectedSession(currentSelected, selectedTab, knownSessionIds);
     const nextSelectedSessionId = shouldKeepCurrent
       ? currentSelected
-      : agent.activeSession?.id ?? draftSessionId;
+      : agent.activeSession?.id ?? upstreamSessions[0]?.id ?? null;
     const localSelectedSession = nextSelectedSessionId && !knownSessionIds.has(nextSelectedSessionId)
       ? toLocalSessionListItem(nextSelectedSessionId, project, selectedTab)
       : undefined;
@@ -82,7 +80,7 @@ export function TokenicodeAgentAdapter({
     });
 
     if (nextSelectedSessionId) useChatStore.getState().ensureTab(nextSelectedSessionId);
-  }, [agent.activeSession, agent.context?.projects, agent.loading, agent.sessions, draftSessionId, project, selectedSessionId]);
+  }, [agent.activeSession, agent.context?.projects, agent.loading, agent.sessions, project, selectedSessionId]);
 
   useEffect(() => {
     if (!selectedSessionId) return;
@@ -102,7 +100,7 @@ export function TokenicodeAgentAdapter({
   }, [agent.activeSession?.id, selectedSessionId]);
 
   useEffect(() => {
-    const targetSessionId = selectedSessionId ?? agent.activeSession?.id ?? draftSessionId;
+    const targetSessionId = selectedSessionId ?? agent.activeSession?.id;
     if (!targetSessionId) return;
 
     useChatStore.getState().ensureTab(targetSessionId);
@@ -113,14 +111,15 @@ export function TokenicodeAgentAdapter({
     const runtimeBusy = agent.sending || Boolean(
       existing
       && isSessionBusy(existing.sessionStatus)
-      && hasRunningRuntimeMessage(agent.messages),
+      && (hasRunningRuntimeMessage(agent.messages) || hasPendingLocalRuntimeTurn(existing)),
     );
     const chatMessages = filterSnapshotMessagesForRunningRuntime(
       toTokenicodeChatMessages(agent.messages, agent.actionPreviews),
       runtimeBusy,
     );
-    const status: SessionStatus = runtimeBusy ? "running" : agent.error ? "error" : agent.messages.length ? "completed" : "idle";
-    const activity: ActivityStatus = resolveSnapshotActivity(agent.messages, runtimeBusy, Boolean(agent.error));
+    const hasRuntimeFailure = hasFailedRuntimeMessage(agent.messages);
+    const status: SessionStatus = runtimeBusy ? "running" : agent.error || hasRuntimeFailure ? "error" : agent.messages.length ? "completed" : "idle";
+    const activity: ActivityStatus = resolveSnapshotActivity(agent.messages, runtimeBusy, Boolean(agent.error) || hasRuntimeFailure);
     useChatStore.setState((state) => {
       const current = state.tabs.get(targetSessionId) ?? existing;
       if (!current) return {};
@@ -133,7 +132,10 @@ export function TokenicodeAgentAdapter({
         && (current.isStreaming || current.partialText.length > 0 || current.partialThinking.length > 0);
       const nextTab: TabSession = {
         ...current,
-        messages: mergePendingOptimisticTurnMessages(chatMessages, current),
+        messages: mergeLocalTransientRuntimeMessages(
+          mergePendingOptimisticTurnMessages(chatMessages, current),
+          current,
+        ),
         isStreaming: runtimeBusy,
         ...(shouldClearPartial ? { partialText: "", partialThinking: "" } : {}),
         sessionStatus: status,
@@ -149,37 +151,49 @@ export function TokenicodeAgentAdapter({
     if (sessionStore.isSessionRunning(targetSessionId) !== runtimeBusy) {
       sessionStore.setSessionRunning(targetSessionId, runtimeBusy);
     }
-  }, [agent.activeSession?.id, agent.actionPreviews, agent.error, agent.messages, agent.sending, agent.viewModel.selectedProject?.rootPath, draftSessionId, project?.rootPath, selectedSessionId]);
+  }, [agent.activeSession?.id, agent.actionPreviews, agent.error, agent.messages, agent.sending, agent.viewModel.selectedProject?.rootPath, project?.rootPath, selectedSessionId]);
 
   const handleSubmit = useCallback(async (payload: TokenicodeAgentSubmitPayload) => {
     const text = payload.text.trim();
     if (!text && payload.files.length === 0) return true;
+    const submittedText = text || payload.rawInput.trim();
+    let targetTabId = payload.tabId;
     useChatStore.getState().setSessionStatus(payload.tabId, "running");
-    useChatStore.getState().setActivityStatus(payload.tabId, { phase: "thinking" });
-    const spawned = await agentRuntimeSessionManager.spawn({
-      sessionId: isDraftSessionId(payload.tabId) ? undefined : payload.tabId,
-      title: project?.name ? `${project.name} Agent 会话` : "新 Agent 会话",
-      projectId: project?.id,
-    });
-    const runtimeSessionId = spawned.runtimeSessionId;
-    if (runtimeSessionId) {
-      promoteDraftTabToRuntimeSession(payload.tabId, runtimeSessionId);
-      useChatStore.getState().setSessionMeta(runtimeSessionId, {
-        stdinId: runtimeSessionId,
-        stdinReady: true,
-        sessionId: runtimeSessionId,
+    useChatStore.getState().setActivityStatus(payload.tabId, { phase: "idle" });
+    try {
+      await syncTokenicodeReasoningEffort();
+      const spawned = await agentRuntimeSessionManager.spawn({
+        sessionId: isDraftSessionId(payload.tabId) ? undefined : payload.tabId,
+        title: project?.name ? `${project.name} Agent 会话` : "新 Agent 会话",
+        projectId: project?.id,
       });
-    }
-    agent.applySessionDetail(spawned.detail);
-    const inputResult = await agentRuntimeSessionManager.sendInput({
-      runtimeSessionId,
-      content: text || payload.rawInput.trim(),
-      projectId: project?.id,
-      page,
-      attachments: payload.files.map(toAgentAttachment),
-    });
-    if (!inputResult.accepted) {
-      agent.applySessionDetail(inputResult.detail);
+      const runtimeSessionId = spawned.runtimeSessionId;
+      let cleanupSubmitEventSubscription: (() => void) | undefined;
+      if (runtimeSessionId) {
+        targetTabId = runtimeSessionId;
+        promoteDraftTabToRuntimeSession(payload.tabId, runtimeSessionId);
+        useChatStore.getState().setSessionMeta(runtimeSessionId, {
+          stdinId: runtimeSessionId,
+          stdinReady: true,
+          sessionId: runtimeSessionId,
+        });
+        cleanupSubmitEventSubscription = subscribeRuntimeEventsDuringSubmit(runtimeSessionId);
+      }
+      agent.applySessionDetail(spawned.detail);
+      const inputResult = await agentRuntimeSessionManager.sendInput({
+        runtimeSessionId,
+        content: submittedText,
+        projectId: project?.id,
+        page,
+        attachments: payload.files.map(toAgentAttachment),
+      });
+      if (!inputResult.accepted) {
+        cleanupSubmitEventSubscription?.();
+        agent.applySessionDetail(inputResult.detail);
+        appendTokenicodeRuntimeError(targetTabId, "当前会话还在处理上一条消息，请等它结束后再试。");
+      }
+    } catch (error) {
+      appendTokenicodeRuntimeError(targetTabId, formatTokenicodeRuntimeError(error));
     }
     return true;
   }, [agent, page, project?.id, project?.name]);
@@ -238,6 +252,74 @@ export function TokenicodeAgentAdapter({
   return null;
 }
 
+function tokenicodeThinkingLevelToReasoningEffort(level: ThinkingLevel): AgentReasoningEffort {
+  if (level === "max") return "xhigh";
+  if (level === "high") return "high";
+  if (level === "medium") return "medium";
+  return "low";
+}
+
+async function syncTokenicodeReasoningEffort() {
+  const thinkingLevel = useSettingsStore.getState().thinkingLevel;
+  await saveAgentRuntimeSettings({
+    reasoningEffort: tokenicodeThinkingLevelToReasoningEffort(thinkingLevel),
+  });
+}
+
+
+
+function subscribeRuntimeEventsDuringSubmit(runtimeSessionId: string) {
+  let cleanup: (() => void) | undefined;
+  let timeout: number | undefined;
+  const finish = () => {
+    if (timeout !== undefined) window.clearTimeout(timeout);
+    timeout = undefined;
+    cleanup?.();
+    cleanup = undefined;
+  };
+  cleanup = agentRuntimeSessionManager.subscribeEvents(runtimeSessionId, (event) => {
+    applyTokenicodeAgentSessionEvent(runtimeSessionId, event);
+    if (event.type === "status" && event.state === "idle") finish();
+  });
+  timeout = window.setTimeout(finish, 120_000);
+  return finish;
+}
+
+function appendTokenicodeRuntimeError(tabId: string, message: string) {
+  useChatStore.getState().ensureTab(tabId);
+  useChatStore.getState().addMessage(tabId, {
+    id: `runtime-error:${generateMessageId()}`,
+    role: "system",
+    type: "text",
+    content: message,
+    commandType: "error",
+    timestamp: Date.now(),
+  });
+  useChatStore.getState().setSessionStatus(tabId, "error");
+  useChatStore.getState().setActivityStatus(tabId, { phase: "error" });
+}
+
+function formatTokenicodeRuntimeError(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error);
+  const text = raw.trim() || "未知错误";
+  if (/fetch failed|failed to fetch|networkerror|connection|timeout|ECONNREFUSED|ENOTFOUND/i.test(text)) {
+    return `Agent Runtime 连接失败：${text}
+
+请检查本地服务、网络代理、Base URL 和 API Key。`;
+  }
+  if (/401|403|unauthorized|forbidden|invalid api key|api key/i.test(text)) {
+    return `API 鉴权失败：${text}
+
+请检查 API Key 是否正确，或供应商是否允许当前模型。`;
+  }
+  if (/404|model.*not.*found|model_not_found|not found/i.test(text)) {
+    return `模型不可用：${text}
+
+请点模型列表旁边的“获取模型”，换成供应商真实返回的模型 ID。`;
+  }
+  return `Agent Runtime 运行失败：${text}`;
+}
+
 function toSessionListItem(session: AgentSessionRecord, projects: ProjectSummary[], fallbackProject?: ProjectSummary): SessionListItem {
   const project = session.projectId
     ? projects.find((item) => item.id === session.projectId) ?? (fallbackProject?.id === session.projectId ? fallbackProject : undefined)
@@ -248,6 +330,7 @@ function toSessionListItem(session: AgentSessionRecord, projects: ProjectSummary
     path: "",
     project: projectPath,
     projectDir: projectPath,
+    projectName: project?.name,
     modifiedAt: normalizedTimestamp(session.updatedAt),
     preview: session.title,
     cliResumeId: null,
@@ -261,6 +344,7 @@ function toDraftSessionListItem(id: string, project?: ProjectSummary): SessionLi
     path: "",
     project: projectPath,
     projectDir: projectPath,
+    projectName: project?.name,
     modifiedAt: Date.now(),
     preview: project?.name ? `${project.name} Agent 会话` : "新 Agent 会话",
     cliResumeId: null,
@@ -275,6 +359,7 @@ function toLocalSessionListItem(id: string, project?: ProjectSummary, tab?: TabS
     path: "",
     project: projectPath,
     projectDir: projectPath,
+    projectName: project?.name,
     modifiedAt: tab?.lastAccessedAt ?? Date.now(),
     preview: project?.name ? `${project.name} Agent 会话` : "新 Agent 会话",
     cliResumeId: null,
@@ -367,9 +452,28 @@ function hasRunningRuntimeMessage(messages: AgentMessageRecord[]) {
   return messages.some((message) => message.role === "assistant" && message.metadata.runtimeStatus === "running");
 }
 
+function hasFailedRuntimeMessage(messages: AgentMessageRecord[]) {
+  return messages.some((message) => message.role === "assistant" && (message.metadata.runtimeStatus === "failed" || message.metadata.runtimeError === true));
+}
+
+function hasPendingLocalRuntimeTurn(tab: TabSession) {
+  return Boolean(tab.sessionMeta.pendingTurnMessageId && tab.sessionMeta.pendingTurnInput?.trim());
+}
+
+
 function filterSnapshotMessagesForRunningRuntime(messages: ChatMessage[], runtimeBusy: boolean) {
   if (!runtimeBusy) return messages;
   return messages.filter((message) => message.isPartial !== true && message.type !== "thinking");
+}
+
+function mergeLocalTransientRuntimeMessages(snapshotMessages: ChatMessage[], current: TabSession) {
+  const localTransientMessages = current.messages.filter((message) => message.id.startsWith("runtime-error:"));
+  if (localTransientMessages.length === 0) return snapshotMessages;
+  const snapshotIds = new Set(snapshotMessages.map((message) => message.id));
+  return [
+    ...snapshotMessages,
+    ...localTransientMessages.filter((message) => !snapshotIds.has(message.id)),
+  ].sort((left, right) => left.timestamp - right.timestamp || left.id.localeCompare(right.id));
 }
 
 function mergePendingOptimisticTurnMessages(snapshotMessages: ChatMessage[], current: TabSession) {
@@ -389,7 +493,13 @@ function resolveSnapshotActivity(messages: AgentMessageRecord[], runtimeBusy: bo
   const runningMessage = [...messages].reverse().find((message) => message.role === "assistant" && message.metadata.runtimeStatus === "running");
   if (isRecord(runningMessage?.metadata.pendingPermission)) return { phase: "awaiting" };
   if (runningMessage?.content.trim()) return { phase: "writing" };
-  return { phase: "thinking" };
+  const runtimeStage = readMetadataString(runningMessage?.metadata, "runtimeStage");
+  return { phase: "thinking", toolName: runtimeStage };
+}
+
+function readMetadataString(metadata: Record<string, unknown> | undefined, key: string) {
+  const value = metadata?.[key];
+  return typeof value === "string" ? value : undefined;
 }
 
 function areTokenicodeTabsEquivalent(left: TabSession, right: TabSession) {

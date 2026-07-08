@@ -40,15 +40,24 @@ export interface PermissionRequestData {
   toolUseId?: string;
 }
 
+export interface FileChangeData {
+  relativePath: string;
+  status: 'added' | 'modified';
+  diff: string;
+  summary?: string;
+  phase: 'preview' | 'executed';
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
-  type: 'text' | 'tool_use' | 'thinking' | 'tool_result' | 'permission' | 'plan' | 'plan_review' | 'question' | 'todo';
+  type: 'text' | 'tool_use' | 'thinking' | 'tool_result' | 'permission' | 'plan' | 'plan_review' | 'question' | 'todo' | 'file_change';
   content: string;
   toolName?: string;
   toolInput?: any;
   toolResult?: string;
   toolResultContent?: string;      // tool result content merged from tool_result stream events
+  toolResultData?: Record<string, unknown>; // structured local tool result, e.g. file change diff
   toolCompleted?: boolean;         // tool finished even if it produced no visible result text
   isPartial?: boolean;
   timestamp: number;
@@ -68,6 +77,8 @@ export interface ChatMessage {
   todoItems?: TodoItem[];          // todo list items
   // File attachments (user-sent images/files)
   attachments?: MessageAttachment[];
+  // Project file change preview or executed result
+  fileChange?: FileChangeData;
   // Command feedback fields (for system messages from slash commands)
   commandType?: 'mode' | 'model-switch' | 'info' | 'help' | 'action' | 'error' | 'processing';
   commandData?: Record<string, any>;

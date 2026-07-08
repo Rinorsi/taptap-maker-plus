@@ -2,13 +2,13 @@ import { useEffect, useState, useCallback } from 'react';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useT } from '../../lib/i18n';
 import { APP_NAME } from '../../lib/edition';
+import { appVersion as bundledAppVersion } from '../../../../../../generated/appVersion';
 import { ChangelogModal } from '../shared/ChangelogModal';
 import { isPermissionError, isNetworkError } from './settingsUtils';
 import { GeneralTab } from './GeneralTab';
 import { ProviderTab } from './ProviderTab';
 import { CliTab } from './CliTab';
 import { McpTab } from './McpTab';
-import { FeedbackTab } from './FeedbackTab';
 
 type SettingsTab = 'general' | 'provider' | 'cli' | 'mcp' | 'feedback';
 
@@ -48,12 +48,12 @@ const TAB_ICONS: Record<SettingsTab, React.ReactNode> = {
   ),
 };
 
-const TAB_ITEMS: { id: SettingsTab; labelKey: string }[] = [
+const TAB_ITEMS: { id: SettingsTab; labelKey: string; disabled?: boolean; disabledLabel?: string }[] = [
   { id: 'general', labelKey: 'settings.tab.general' },
   { id: 'provider', labelKey: 'settings.tab.provider' },
   { id: 'cli', labelKey: 'settings.tab.cli' },
   { id: 'mcp', labelKey: 'settings.tab.mcp' },
-  { id: 'feedback', labelKey: 'settings.tab.feedback' },
+  { id: 'feedback', labelKey: 'settings.tab.feedback', disabled: true, disabledLabel: '暂未开放' },
 ];
 
 export function SettingsPanel() {
@@ -72,7 +72,11 @@ export function SettingsPanel() {
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center"
+      role="dialog"
+      aria-modal="true"
+      data-local-context-menu
+      data-no-app-context-menu
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center"
       onMouseDown={(e) => { if (e.target === e.currentTarget) toggleSettings(); }}
     >
       {/* Backdrop */}
@@ -108,17 +112,28 @@ export function SettingsPanel() {
             {TAB_ITEMS.map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  if (!tab.disabled) setActiveTab(tab.id);
+                }}
+                disabled={tab.disabled}
+                aria-disabled={tab.disabled ? true : undefined}
                 {...(import.meta.env.DEV && { 'data-testid': `settings-tab-${tab.id}` })}
                 className={`w-full flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-[13px]
                   font-medium transition-smooth text-left whitespace-nowrap
-                  ${activeTab === tab.id
+                  ${tab.disabled
+                    ? 'cursor-not-allowed text-text-tertiary opacity-45'
+                    : activeTab === tab.id
                     ? 'bg-accent/10 text-accent'
                     : 'text-text-muted hover:bg-bg-secondary hover:text-text-primary'
                   }`}
               >
                 <span className="flex-shrink-0 opacity-70">{TAB_ICONS[tab.id]}</span>
-                {t(tab.labelKey)}
+                <span className="min-w-0 flex-1 truncate">{t(tab.labelKey)}</span>
+                {tab.disabledLabel ? (
+                  <span className="shrink-0 rounded bg-bg-tertiary px-1.5 py-0.5 text-[10px] text-text-tertiary">
+                    {tab.disabledLabel}
+                  </span>
+                ) : null}
                 {tab.id === 'cli' && useSettingsStore.getState().cliUpdateAvailable && (
                   <span className="ml-auto w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
                 )}
@@ -132,7 +147,6 @@ export function SettingsPanel() {
             {activeTab === 'provider' && <ProviderTab />}
             {activeTab === 'cli' && <CliTab />}
             {activeTab === 'mcp' && <McpTab />}
-            {activeTab === 'feedback' && <FeedbackTab />}
           </div>
         </div>
 
@@ -153,7 +167,7 @@ type UpdateStatus = 'idle' | 'checking' | 'available' | 'downloading' | 'ready' 
 
 function SettingsFooter() {
   const t = useT();
-  const [appVersion, setAppVersion] = useState('');
+  const [appVersion, setAppVersion] = useState<string>(bundledAppVersion.packageVersion);
   const [status, setStatus] = useState<UpdateStatus>('idle');
   const [updateInfo, setUpdateInfo] = useState<UpdateHandle>(null);
   const [progress, setProgress] = useState(0);
@@ -240,7 +254,7 @@ function SettingsFooter() {
             <path d="M111.5 49.47L147.22 85.19L111.5 120.92L102.24 111.66L128.7 85.19L102.24 58.73Z" fill="currentColor" />
             <path d="M90.01 39.92L102.01 39.92L79.24 129.92L67.24 129.92L79.24 81.92Z" className="fill-accent" />
           </svg>
-          {APP_NAME} {appVersion ? `v${appVersion}` : '...'}
+          {bundledAppVersion.productName || APP_NAME} {appVersion ? `v${appVersion}` : bundledAppVersion.displayVersion}
         </span>
 
         {/* Right: action buttons */}

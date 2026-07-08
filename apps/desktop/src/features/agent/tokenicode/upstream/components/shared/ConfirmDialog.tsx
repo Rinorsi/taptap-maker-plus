@@ -31,16 +31,22 @@ export function ConfirmDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40"
+      className="fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/40"
       onClick={onCancel}
+      data-local-context-menu
+      data-no-app-context-menu
     >
       <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="tokenicode-confirm-dialog-title"
+        aria-describedby="tokenicode-confirm-dialog-message"
         className="bg-bg-card border border-border-subtle rounded-xl p-5
-          shadow-lg max-w-sm w-full mx-4 animate-fade-in"
+          shadow-2xl max-w-sm w-full mx-4 animate-fade-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-sm font-semibold text-text-primary mb-2">{title}</h3>
-        <p className="text-sm text-text-primary mb-1">{message}</p>
+        <h3 id="tokenicode-confirm-dialog-title" className="text-sm font-semibold text-text-primary mb-2">{title}</h3>
+        <p id="tokenicode-confirm-dialog-message" className="text-sm text-text-primary mb-1">{message}</p>
         {detail && (
           <p className="text-xs text-text-muted mb-4 truncate">{detail}</p>
         )}

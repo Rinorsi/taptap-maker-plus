@@ -52,6 +52,7 @@ import {
 } from "../api";
 import { filterAssetsForDirectory } from "../features/assets/assetTree";
 import { type WorkbenchModule } from "./routes";
+import { useSettingsStore as useTokenicodeSettingsStore } from "../features/agent/tokenicode/upstream/stores/settingsStore";
 import { applyWindowMinimumSize, clearTapTapLocalState, isDeveloperOnlyModule, resolveDefaultProjectModule, resolveInitialModule, resolvePanelCollapsed, resolveThemePreference } from "./appPreferences";
 import { type SettingsTab } from "../features/settings/settingsTabs";
 import { TopBar } from "../components/layout/TopBar";
@@ -1821,6 +1822,16 @@ export function AppShell() {
     }
     setAgentReturnModule(activeModule === "settings" ? lastNonSettingsModule : activeModule);
     selectModule("agent");
+  }
+
+  function openAgentSettings() {
+    setAgentReturnModule(activeModule === "settings" ? lastNonSettingsModule : activeModule);
+    setActiveModule("agent");
+    setSelection(undefined);
+    useTokenicodeSettingsStore.setState((state) => ({
+      settingsOpen: true,
+      updateAvailable: state.updateAvailable ? false : state.updateAvailable,
+    }));
   }
 
   function exitSettings() {
@@ -4128,6 +4139,7 @@ export function AppShell() {
               onProjectsRootChanged={handleProjectsRootChanged}
               onResetInitialState={handleResetInitialState}
               onThemePreferenceChange={handleThemePreferenceChange}
+              onOpenAgentSettings={openAgentSettings}
               onOpenModule={selectModule}
               onExitAgent={toggleAgentModule}
               activeSettingsTab={activeSettingsTab}

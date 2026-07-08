@@ -1,18 +1,17 @@
-import { useState, useRef, useEffect, useMemo, Fragment } from 'react';
+import { useState, useRef, useEffect, useMemo, Fragment, useCallback } from 'react';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useChatStore, generateMessageId } from '../../stores/chatStore';
 import { useSessionStore } from '../../stores/sessionStore';
-import { useProviderStore } from '../../stores/providerStore';
-import { getModelDisplayOptions, getSelectedModelOptionId, type ModelDisplayOption } from '../../lib/api-provider';
+import { listAgentRuntimeModels, saveAgentRuntimeSettings } from '../../../../api';
 
 export function ModelSelector({ disabled = false }: { disabled?: boolean }) {
   const selectedModel = useSettingsStore((s) => s.selectedModel);
   const setSelectedModel = useSettingsStore((s) => s.setSelectedModel);
-  const activeProvider = useProviderStore((s) => {
-    if (!s.activeProviderId) return null;
-    return s.providers.find((p) => p.id === s.activeProviderId) ?? null;
-  });
+  const runtimeModelCache = useSettingsStore((s) => s.runtimeModelCache);
+  const setRuntimeModelCache = useSettingsStore((s) => s.setRuntimeModelCache);
   const [open, setOpen] = useState(false);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [modelNotice, setModelNotice] = useState('');
   const ref = useRef<HTMLDivElement>(null);
 
   // Close on outside click
@@ -27,12 +26,58 @@ export function ModelSelector({ disabled = false }: { disabled?: boolean }) {
     return () => document.removeEventListener('mousedown', handler);
   }, [open]);
 
-  const displayOptions = useMemo((): ModelDisplayOption[] => {
-    return getModelDisplayOptions(activeProvider);
-  }, [activeProvider]);
-  const selectedOptionId = getSelectedModelOptionId(selectedModel, displayOptions);
+  const fetchRuntimeModels = useCallback(async () => {
+    setLoadingModels(true);
+    setModelNotice('');
+    try {
+      const result = await listAgentRuntimeModels({ forceRefresh: true });
+      if (!result.ok) {
+        setModelNotice(result.error ? `获取失败：${result.error}` : '获取失败');
+        return;
+      }
+      setRuntimeModelCache(result.models, result.cacheUpdatedAt ?? result.checkedAt);
+      setModelNotice(result.models.length > 0 ? `已获取 ${result.models.length} 个模型` : '没有返回模型');
+      window.setTimeout(() => setModelNotice(''), 2500);
+    } catch (error) {
+      setModelNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLoadingModels(false);
+    }
+  }, [setRuntimeModelCache]);
 
-  const current = displayOptions.find((m) => m.id === selectedOptionId) || displayOptions[0];
+  const displayOptions = useMemo(() => {
+    const models = runtimeModelCache;
+    return models.map((model) => ({
+      id: model,
+      label: model,
+      short: model.split('/').pop() || model,
+      isExtra: false,
+    }));
+  }, [runtimeModelCache]);
+  const selectedOptionId = selectedModel;
+
+  const current = displayOptions.find((m) => m.id === selectedOptionId)
+    || { id: 'model', label: '选择模型', short: '选择模型', isExtra: false };
+
+  const selectModel = useCallback(async (modelId: string, oldShort: string, newShort: string) => {
+    setSelectedModel(modelId);
+    try {
+      await saveAgentRuntimeSettings({ modelId });
+    } catch (error) {
+      setModelNotice(error instanceof Error ? error.message : String(error));
+    }
+    const msTabId = useSessionStore.getState().selectedSessionId;
+    if (msTabId) {
+      useChatStore.getState().addMessage(msTabId, {
+        id: generateMessageId(),
+        role: 'system',
+        type: 'text',
+        content: `${oldShort} → ${newShort}`,
+        commandType: 'model-switch',
+        timestamp: Date.now(),
+      });
+    }
+  }, [setSelectedModel]);
 
   return (
     <div ref={ref} className="relative">
@@ -50,7 +95,7 @@ export function ModelSelector({ disabled = false }: { disabled?: boolean }) {
           <circle cx="8" cy="8" r="5.5" />
           <path d="M8 5v3l2 1.5" strokeLinecap="round" />
         </svg>
-        {current.short}
+        <span className="max-w-[120px] truncate">{current.short}</span>
         <svg width="10" height="10" viewBox="0 0 16 16" fill="none"
           stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <path d="M4 6l4 4 4-4" />
@@ -58,10 +103,30 @@ export function ModelSelector({ disabled = false }: { disabled?: boolean }) {
       </button>
 
       {open && (
-        <div className="absolute bottom-full right-0 mb-1 w-56
+        <div className="absolute bottom-full right-0 mb-1 w-64
           bg-bg-card border border-border-subtle rounded-xl shadow-lg
           py-1 z-50 animate-in fade-in slide-in-from-bottom-1 duration-150">
-          {displayOptions.map((option, index) => (
+          <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-2 py-1.5">
+            <span className="min-w-0 truncate text-[11px] text-text-tertiary">
+              {modelNotice || (runtimeModelCache.length > 0 ? 'Agent Runtime 模型' : '请先获取模型列表')}
+            </span>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                void fetchRuntimeModels();
+              }}
+              disabled={loadingModels}
+              className="shrink-0 rounded-md border border-border-subtle px-2 py-1 text-[11px] font-medium text-text-muted transition-smooth hover:bg-bg-secondary hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {loadingModels ? '获取中' : '获取模型'}
+            </button>
+          </div>
+          {displayOptions.length === 0 ? (
+            <div className="px-3 py-3 text-xs text-text-tertiary">
+              请先点击“获取模型”加载模型列表。
+            </div>
+          ) : displayOptions.map((option, index) => (
             <Fragment key={option.id}>
               {option.isExtra && index > 0 && !displayOptions[index - 1].isExtra && (
                 <div className="border-t border-border-subtle my-1" />
@@ -70,21 +135,7 @@ export function ModelSelector({ disabled = false }: { disabled?: boolean }) {
                 {...(import.meta.env.DEV && { 'data-testid': `model-option-${option.id}` })}
                 onClick={() => {
                   if (option.id !== selectedOptionId) {
-                    const oldShort = current.short;
-                    const newShort = option.short;
-                    setSelectedModel(option.id);
-                    // Insert model-switch tag into chat immediately
-                    const msTabId = useSessionStore.getState().selectedSessionId;
-                    if (msTabId) {
-                      useChatStore.getState().addMessage(msTabId, {
-                        id: generateMessageId(),
-                        role: 'system',
-                        type: 'text',
-                        content: `${oldShort} → ${newShort}`,
-                        commandType: 'model-switch',
-                        timestamp: Date.now(),
-                      });
-                    }
+                    void selectModel(option.id, current.short, option.short);
                   }
                   setOpen(false);
                 }}
@@ -96,7 +147,7 @@ export function ModelSelector({ disabled = false }: { disabled?: boolean }) {
                   }`}
               >
                 <div className="min-w-0">
-                  <div className={`font-medium truncate ${option.mapped ? 'font-mono' : ''}`}>{option.label}</div>
+                  <div className="font-medium truncate font-mono">{option.label}</div>
                 </div>
                 {option.id === selectedOptionId && (
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none"

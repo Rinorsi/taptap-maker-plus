@@ -75,6 +75,15 @@ function projectLabel(project: string, parentHint?: boolean): string {
   return name;
 }
 
+function sessionProjectLabel(project: string, items: SessionListItem[], parentHint?: boolean): string {
+  const projectName = items.find((item) => typeof item.projectName === 'string' && item.projectName.trim().length > 0)?.projectName?.trim();
+  if (!projectName) return projectLabel(project, parentHint);
+  if (!parentHint) return projectName;
+  const parts = project.replace(/^~[\\/]/, '').split(/[\\/]/);
+  const parent = parts.length >= 2 ? parts[parts.length - 2] : '';
+  return parent ? `${projectName} (${parent})` : projectName;
+}
+
 // --- Context menu types ---
 
 interface ContextMenuState {
@@ -725,13 +734,13 @@ export function ConversationList() {
 
       {/* Project groups — detect duplicate folder names for disambiguation */}
       {projectGroups.map(([project, items]) => {
-        const baseName = projectLabel(project);
-        const isDuplicate = projectGroups.filter(([k]) => projectLabel(k) === baseName).length > 1;
+        const baseName = sessionProjectLabel(project, items);
+        const isDuplicate = projectGroups.filter(([k, groupItems]) => sessionProjectLabel(k, groupItems) === baseName).length > 1;
         return (
         <SessionGroup
           key={project}
           projectKey={project}
-          projectLabel={projectLabel(project, isDuplicate)}
+          projectLabel={sessionProjectLabel(project, items, isDuplicate)}
           projectPath={project}
           sessions={items}
           isExpanded={isExpanded(project)}

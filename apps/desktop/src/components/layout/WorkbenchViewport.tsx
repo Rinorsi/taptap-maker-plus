@@ -100,6 +100,7 @@ type Props = {
   onProjectsRootChanged?: (projects: ProjectSummary[], selectedProjectId?: string) => void;
   onResetInitialState?: () => void;
   onThemePreferenceChange?: (themePreference: "system" | "light" | "dark") => void;
+  onOpenAgentSettings?: () => void;
   onNotice: (notice: string) => void;
   onCallStatusLite: () => void;
   onCallTool: (toolName: string, args: Record<string, unknown>) => Promise<unknown>;
@@ -311,6 +312,7 @@ export function WorkbenchViewport(props: Props) {
       {props.activeModule === "agent" ? (
         <AgentContextView
           project={props.project}
+          projects={props.projects}
           page={props.agentPage}
           theme={props.theme}
           onExit={props.onExitAgent}
@@ -339,6 +341,7 @@ export function WorkbenchViewport(props: Props) {
           onProjectsRootChanged={props.onProjectsRootChanged}
           onResetInitialState={props.onResetInitialState}
           onThemePreferenceChange={props.onThemePreferenceChange}
+          onOpenAgentSettings={props.onOpenAgentSettings}
           commands={props.commands}
         />
       ) : null}

@@ -23,6 +23,21 @@ fs.writeFileSync(
   "utf8"
 );
 
+async function removeTempRootWithRetry(target: string) {
+  for (let attempt = 1; attempt <= 8; attempt += 1) {
+    try {
+      fs.rmSync(target, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt === 8) {
+        console.warn(`Warning: failed to remove temp directory ${target}: ${String(error)}`);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 100));
+    }
+  }
+}
+
 process.env.TAPTAP_WORKSPACE_ROOT = workspaceRoot;
 process.env.TAPTAP_DATA_DIR = tempDataDir;
 process.env.TAPTAP_URHOX_DISTILLED_DOCS_DIR = knowledgeRoot;
@@ -435,5 +450,5 @@ try {
   console.log("Agent harness verification passed.");
 } finally {
   closeDatabase?.();
-  fs.rmSync(tempRoot, { recursive: true, force: true });
+  await removeTempRootWithRetry(tempRoot);
 }

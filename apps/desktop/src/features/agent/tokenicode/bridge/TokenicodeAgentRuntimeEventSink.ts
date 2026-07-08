@@ -2,7 +2,14 @@ import type { AgentActionPreviewRecord, AgentMessageRecord, AgentSessionEvent } 
 import { useChatStore, generateMessageId, type ActivityStatus, type ChatMessage, type SessionStatus, type TabSession } from "../upstream/stores/chatStore";
 import { useSessionStore } from "../upstream/stores/sessionStore";
 import { submitPendingTextViaTokenicodeAgentAdapter } from "./TokenicodeAgentSubmitBridge";
-import { toTokenicodeChatMessages } from "./TokenicodeAgentMessageAdapter";
+import { stripMakerAgentActionBlocksForPartial, toTokenicodeChatMessages } from "./TokenicodeAgentMessageAdapter";
+
+const pendingIdleStatusTimers = new Map<string, number>();
+const runtimeFailureArrivalTimestamps = new Map<string, number>();
+const runtimeReconnectArrivalTimestamps = new Map<string, number>();
+const pendingErrorDrainTimers = new Map<string, number>();
+const IDLE_STATUS_DEBOUNCE_MS = 180;
+const ERROR_PENDING_DRAIN_DELAY_MS = 3000;
 
 export function applyTokenicodeAgentSessionEvent(tabId: string, event: AgentSessionEvent) {
   useChatStore.getState().ensureTab(tabId);
@@ -16,10 +23,12 @@ export function applyTokenicodeAgentSessionEvent(tabId: string, event: AgentSess
     return;
   }
   if (event.type === "message_upsert") {
+    cancelPendingIdleStatus(tabId);
     upsertTokenicodeAgentMessage(tabId, event.message);
     return;
   }
   if (event.type === "action_preview_upsert") {
+    cancelPendingIdleStatus(tabId);
     upsertTokenicodeActionPreview(tabId, event.preview);
   }
 }
@@ -29,26 +38,102 @@ function applyTokenicodeStatusEvent(
   state: "thinking" | "streaming" | "tool_executing" | "permission_pending" | "idle",
   verb?: string,
 ) {
-  const tab = useChatStore.getState().getTab(tabId);
-  const status: SessionStatus = state === "idle"
-    ? (tab && (tab.messages.length > 0 || tab.partialText || tab.partialThinking) ? "completed" : "idle")
-    : "running";
+  if (state === "idle") {
+    scheduleIdleStatus(tabId);
+    return;
+  }
+  const current = useChatStore.getState().getTab(tabId);
+  if (current?.sessionStatus === "error") return;
+  cancelPendingIdleStatus(tabId);
+  cancelPendingErrorDrain(tabId);
+  applyTokenicodeActiveStatusEvent(tabId, state, verb);
+}
+
+function applyTokenicodeActiveStatusEvent(
+  tabId: string,
+  state: "thinking" | "streaming" | "tool_executing" | "permission_pending",
+  verb?: string,
+) {
+  const status: SessionStatus = "running";
+  const normalizedVerb = normalizeActivityVerb(state, verb);
   const activityStatus: ActivityStatus = state === "thinking"
-    ? { phase: "thinking" }
+    ? { phase: "thinking", toolName: normalizedVerb }
     : state === "streaming"
       ? { phase: "writing" }
       : state === "tool_executing"
         ? { phase: "tool", toolName: verb }
-        : state === "permission_pending"
-          ? { phase: "awaiting", toolName: verb }
-          : { phase: "completed" };
+        : { phase: "awaiting", toolName: normalizedVerb };
 
   useChatStore.getState().setSessionStatus(tabId, status);
   useChatStore.getState().setActivityStatus(tabId, activityStatus);
   const sessionStore = useSessionStore.getState();
-  const running = status === "running";
-  if (sessionStore.isSessionRunning(tabId) !== running) sessionStore.setSessionRunning(tabId, running);
-  if (state === "idle") drainPendingTokenicodeAgentMessages(tabId);
+  if (!sessionStore.isSessionRunning(tabId)) sessionStore.setSessionRunning(tabId, true);
+}
+
+function normalizeActivityVerb(
+  state: "thinking" | "streaming" | "tool_executing" | "permission_pending",
+  verb?: string,
+) {
+  const text = verb?.trim();
+  if (!text) return undefined;
+  if (state === "thinking" && (/^thinking$/i.test(text) || text === "Agent 正在思考")) return undefined;
+  if (state === "permission_pending") return "自动放行中~";
+  return text;
+}
+
+function scheduleIdleStatus(tabId: string) {
+  cancelPendingIdleStatus(tabId);
+  const timer = window.setTimeout(() => {
+    pendingIdleStatusTimers.delete(tabId);
+    applyTokenicodeIdleStatusEvent(tabId);
+  }, IDLE_STATUS_DEBOUNCE_MS);
+  pendingIdleStatusTimers.set(tabId, timer);
+}
+
+function cancelPendingIdleStatus(tabId: string) {
+  const timer = pendingIdleStatusTimers.get(tabId);
+  if (!timer) return;
+  window.clearTimeout(timer);
+  pendingIdleStatusTimers.delete(tabId);
+}
+
+function cancelPendingErrorDrain(tabId: string) {
+  const timer = pendingErrorDrainTimers.get(tabId);
+  if (!timer) return;
+  window.clearTimeout(timer);
+  pendingErrorDrainTimers.delete(tabId);
+}
+
+function applyTokenicodeIdleStatusEvent(tabId: string) {
+  const tab = useChatStore.getState().getTab(tabId);
+  const status: SessionStatus = tab?.sessionStatus === "error"
+    ? "error"
+    : tab && (tab.messages.length > 0 || tab.partialText || tab.partialThinking)
+      ? "completed"
+      : "idle";
+  const activityStatus: ActivityStatus = status === "error" ? { phase: "error" } : { phase: "completed" };
+
+  useChatStore.getState().setSessionStatus(tabId, status);
+  useChatStore.getState().setActivityStatus(tabId, activityStatus);
+  const sessionStore = useSessionStore.getState();
+  if (sessionStore.isSessionRunning(tabId)) sessionStore.setSessionRunning(tabId, false);
+  if (status === "error") {
+    schedulePendingDrainAfterError(tabId);
+    return;
+  }
+  drainPendingTokenicodeAgentMessages(tabId);
+}
+
+function schedulePendingDrainAfterError(tabId: string) {
+  const existing = pendingErrorDrainTimers.get(tabId);
+  if (existing) window.clearTimeout(existing);
+  const timer = window.setTimeout(() => {
+    pendingErrorDrainTimers.delete(tabId);
+    const tab = useChatStore.getState().getTab(tabId);
+    if (tab?.sessionStatus !== "error") return;
+    drainPendingTokenicodeAgentMessages(tabId);
+  }, ERROR_PENDING_DRAIN_DELAY_MS);
+  pendingErrorDrainTimers.set(tabId, timer);
 }
 
 function drainPendingTokenicodeAgentMessages(tabId: string) {
@@ -64,7 +149,7 @@ function drainPendingTokenicodeAgentMessages(tabId: string) {
     timestamp: Date.now(),
   });
   useChatStore.getState().setSessionStatus(tabId, "running");
-  useChatStore.getState().setActivityStatus(tabId, { phase: "thinking" });
+  useChatStore.getState().setActivityStatus(tabId, { phase: "idle" });
   useChatStore.getState().setSessionMeta(tabId, {
     pendingTurnMessageId,
     pendingTurnInput: text,
@@ -75,14 +160,22 @@ function drainPendingTokenicodeAgentMessages(tabId: string) {
 
 function upsertTokenicodeAgentMessage(tabId: string, record: AgentMessageRecord) {
   const runtimeStatus = typeof record.metadata.runtimeStatus === "string" ? record.metadata.runtimeStatus : undefined;
+  const isRuntimeFailure = runtimeStatus === "failed" || record.metadata.runtimeError === true;
+  const isReconnectStatus = runtimeStatus === "running" && typeof record.metadata.runtimeReconnectAttempt === "number";
   const isRunningAssistant = record.role === "assistant" && runtimeStatus === "running";
-  const mappedMessages = toTokenicodeChatMessages([record]);
+  const mappedMessages = toTokenicodeChatMessages([record]).map((message) => {
+    if (isRuntimeFailure) return { ...message, timestamp: runtimeEventArrivalTimestamp(runtimeFailureArrivalTimestamps, tabId, record.id) };
+    if (isReconnectStatus) return { ...message, timestamp: runtimeEventArrivalTimestamp(runtimeReconnectArrivalTimestamps, tabId, record.id) };
+    return message;
+  });
   const durableMessages = isRunningAssistant
     ? mappedMessages.filter((message) => message.type !== "text" && message.type !== "thinking")
     : mappedMessages;
   const thinkingText = isRunningAssistant && typeof record.metadata.thinkingText === "string"
     ? record.metadata.thinkingText
     : "";
+  const partialText = isReconnectStatus ? "" : stripMakerAgentActionBlocksForPartial(record.content);
+  const reconnectStage = isReconnectStatus ? readMetadataString(record.metadata, "runtimeStage") : undefined;
 
   useChatStore.setState((state) => {
     const current = state.tabs.get(tabId);
@@ -92,6 +185,16 @@ function upsertTokenicodeAgentMessage(tabId: string, record: AgentMessageRecord)
     const shouldReplaceOptimisticUserTurn = record.role === "user"
       && Boolean(optimisticTurnMessageId)
       && optimisticTurnInput === record.content.trim();
+    const optimisticTurnMessage = shouldReplaceOptimisticUserTurn
+      ? current.messages.find((message) => message.id === optimisticTurnMessageId)
+      : undefined;
+    const durableMessagesWithStableTurnOrder = optimisticTurnMessage
+      ? durableMessages.map((message) => (
+        message.role === "user" && message.content.trim() === optimisticTurnInput
+          ? { ...message, timestamp: optimisticTurnMessage.timestamp }
+          : message
+      ))
+      : durableMessages;
     const currentMessagesWithoutReplacedTurn = shouldReplaceOptimisticUserTurn
       ? current.messages.filter((message) => message.id !== optimisticTurnMessageId)
       : current.messages;
@@ -100,8 +203,13 @@ function upsertTokenicodeAgentMessage(tabId: string, record: AgentMessageRecord)
       current,
       record.role === "assistant",
     );
-    const currentMessages = removeSealedPartialDuplicates(currentMessagesWithPendingTurn, durableMessages);
-    const nextMessages = mergeTokenicodeMessagesForAgentRecord(currentMessages, record.id, durableMessages);
+    const durableMessagesForTurn = isRuntimeFailure
+      ? anchorRuntimeFailureMessagesAfterLatestUser(durableMessagesWithStableTurnOrder, currentMessagesWithPendingTurn)
+      : record.role === "assistant"
+        ? anchorAssistantMessagesAfterLatestUser(durableMessagesWithStableTurnOrder, currentMessagesWithPendingTurn)
+      : durableMessagesWithStableTurnOrder;
+    const currentMessages = removeSealedPartialDuplicates(currentMessagesWithPendingTurn, durableMessagesForTurn);
+    const nextMessages = mergeTokenicodeMessagesForAgentRecord(currentMessages, record.id, durableMessagesForTurn);
     const nextTab: TabSession = {
       ...current,
       messages: nextMessages,
@@ -118,26 +226,56 @@ function upsertTokenicodeAgentMessage(tabId: string, record: AgentMessageRecord)
       ...(isRunningAssistant
         ? {
           isStreaming: true,
-          partialText: record.content,
+          partialText,
           partialThinking: thinkingText,
           sessionStatus: "running" as SessionStatus,
-          activityStatus: record.content.trim().length > 0
-            ? { phase: "writing" as const }
-            : { phase: "thinking" as const },
+          activityStatus: isReconnectStatus
+            ? { phase: "thinking" as const, toolName: reconnectStage }
+            : partialText.trim()
+              ? { phase: "writing" as const }
+              : { phase: "thinking" as const },
         }
-        : record.role === "assistant"
+        : isRuntimeFailure
           ? {
             isStreaming: false,
             partialText: "",
             partialThinking: "",
+            sessionStatus: "error" as SessionStatus,
+            activityStatus: { phase: "error" as const },
+            sessionMeta: {
+              ...current.sessionMeta,
+              pendingTurnMessageId: undefined,
+              pendingTurnInput: undefined,
+              pendingTurnAttachments: undefined,
+            },
           }
-          : {}),
+          : record.role === "assistant"
+            ? {
+              isStreaming: false,
+              partialText: "",
+              partialThinking: "",
+            }
+            : {}),
     };
     if (areTokenicodeTabsEquivalent(current, nextTab)) return {};
     const tabs = new Map(state.tabs);
     tabs.set(tabId, nextTab);
     return { tabs, sessionCache: tabs };
   });
+}
+
+function runtimeEventArrivalTimestamp(store: Map<string, number>, tabId: string, recordId: string) {
+  const key = `${tabId}:${recordId}`;
+  const existing = store.get(key);
+  if (existing) return existing;
+  const arrivedAt = Date.now();
+  store.set(key, arrivedAt);
+  return arrivedAt;
+}
+
+function readMetadataString(metadata: Record<string, unknown>, key: string) {
+  const value = metadata[key];
+  return typeof value === "string" ? value : undefined;
 }
 
 function upsertTokenicodeActionPreview(tabId: string, preview: AgentActionPreviewRecord) {
@@ -190,6 +328,31 @@ function ensurePendingOptimisticUserTurn(
   ];
 }
 
+function anchorRuntimeFailureMessagesAfterLatestUser(nextMessages: ChatMessage[], currentMessages: ChatMessage[]) {
+  const latestUserTimestamp = currentMessages
+    .filter((message) => message.role === "user")
+    .reduce((latest, message) => Math.max(latest, message.timestamp), 0);
+  if (!latestUserTimestamp) return nextMessages;
+  return nextMessages.map((message) => (
+    message.commandType === "error"
+      ? { ...message, timestamp: Math.max(message.timestamp, latestUserTimestamp + 0.001) }
+      : message
+  ));
+}
+
+function anchorAssistantMessagesAfterLatestUser(nextMessages: ChatMessage[], currentMessages: ChatMessage[]) {
+  const latestUserTimestamp = currentMessages
+    .filter((message) => message.role === "user")
+    .reduce((latest, message) => Math.max(latest, message.timestamp), 0);
+  if (!latestUserTimestamp) return nextMessages;
+  let offset = 0;
+  return nextMessages.map((message) => {
+    if (message.role !== "assistant") return message;
+    offset += 0.001;
+    return { ...message, timestamp: Math.max(message.timestamp, latestUserTimestamp + offset) };
+  });
+}
+
 function removeSealedPartialDuplicates(currentMessages: ChatMessage[], nextMessages: ChatMessage[]) {
   const nextAssistantText = new Set(
     nextMessages
@@ -233,6 +396,7 @@ function removeTokenicodeMessagesForActionPreview(messages: ChatMessage[], previ
 function isTokenicodeMessageForActionPreview(message: ChatMessage, previewId: string) {
   return message.id === `action-preview:${previewId}:tool`
     || message.id === `action-preview:${previewId}:tool-preview`
+    || message.id === `action-preview:${previewId}:file-change`
     || message.id === `action-preview:${previewId}:permission`;
 }
 

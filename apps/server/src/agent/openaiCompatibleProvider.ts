@@ -4,8 +4,9 @@ import { getAppSetting, setAppSetting } from "../lib/db.js";
 import { compressAgentContext, serializeCompressedAgentContext } from "./contextCompressor.js";
 import type { AgentProjectInstruction } from "./agentInstructionLoader.js";
 import { getMissingOpenAiCompatibleFields, getOpenAiCompatibleConfig } from "./agentRuntimeSettings.js";
+import { normalizeOpenAiCompatibleBaseUrl } from "./agentRuntimeUrl.js";
 import type { AgentContextSnapshot } from "../types.js";
-import type { AgentFirstByteTestResult, AgentModelListResult, AgentRuntimeApiProtocol, AgentRuntimeEventSink, AgentRuntimeReply } from "./agentRuntimeTypes.js";
+import type { AgentFirstByteTestResult, AgentModelListResult, AgentReasoningEffort, AgentRuntimeApiProtocol, AgentRuntimeEventSink, AgentRuntimeReply } from "./agentRuntimeTypes.js";
 import type { AgentMessageSegmentSummary } from "./sessionRepository.js";
 
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -58,10 +59,7 @@ type CachedModelList = {
 };
 
 function normalizeBaseUrl(baseUrl: string) {
-  let value = baseUrl.trim().replace(/\/+$/, "");
-  if (value.endsWith(CHAT_COMPLETIONS_SUFFIX)) value = value.slice(0, -CHAT_COMPLETIONS_SUFFIX.length);
-  if (value.endsWith(RESPONSES_SUFFIX)) value = value.slice(0, -RESPONSES_SUFFIX.length);
-  return value;
+  return normalizeOpenAiCompatibleBaseUrl(baseUrl);
 }
 
 function protocolUrl(baseUrl: string, apiProtocol: AgentRuntimeApiProtocol) {
@@ -198,7 +196,7 @@ export async function testOpenAiCompatibleFirstByte(): Promise<AgentFirstByteTes
     const response = await fetchWithTimeout(url, {
       method: "POST",
       headers: authHeaders(cfg.apiKey),
-      body: JSON.stringify(buildFirstByteRequestBody(cfg.apiProtocol, cfg.modelId))
+      body: JSON.stringify(buildFirstByteRequestBody(cfg.apiProtocol, cfg.modelId, cfg.reasoningEffort))
     }, FIRST_BYTE_TIMEOUT_MS);
     if (!response.ok) {
       const text = await response.text();
@@ -233,7 +231,9 @@ export function buildAgentRuntimeSystemPrompt(input: {
     "当前阶段执行聊天 Agent 最小闭环：选择项目/文件/图片上下文 -> 读证据 -> 动作预览 -> 文件或 Maker MCP 执行 -> 构建日志证据 -> 最终报告。",
     "不要猜测项目字段、路径、工具 schema；不确定时说明需要读取文件或日志。",
     "如果需要新增、修改、读取或搜索文件，只能限定在当前游戏项目 root 内。",
-    "副作用动作不能直接假装已执行。需要软件执行时，在回复末尾追加 MAKER_AGENT_ACTIONS JSON 块，后端会生成 action preview。",
+    "副作用动作不能直接假装已执行。需要软件执行时，在回复末尾追加 MAKER_AGENT_ACTIONS JSON 块；后端会自动执行项目文件动作和 maker_build，仅 maker_tool_call 等生成/外部工具保留人工预览确认。",
+    "修改文件时必须使用 file_edit、file_write 或 file_create 动作；不要在正文里手写 markdown diff 当作修改结果，真实 diff 由前端根据执行结果展示。",
+    "如果用户要求修改文件，本轮回复必须包含 MAKER_AGENT_ACTIONS 文件动作；不要只说“我会执行 file_edit”或“预期 diff”，这种回复会被判定为未执行。",
     "MAKER_AGENT_ACTIONS 支持 actionKind: file_list, file_read, file_search, file_create, file_edit, file_write, maker_tool_call, maker_build。字段必须使用 args，Maker 工具参数必须放在 args.arguments。",
     "示例：MAKER_AGENT_ACTIONS```json\n{\"actions\":[{\"actionKind\":\"file_read\",\"args\":{\"path\":\"src/main.lua\"}}]}\n```",
     `会话 ID: ${input.sessionId ?? "unknown"}`,
@@ -328,18 +328,20 @@ function buildResponsesInput(input: {
   }));
 }
 
-function buildFirstByteRequestBody(apiProtocol: AgentRuntimeApiProtocol, modelId: string) {
+function buildFirstByteRequestBody(apiProtocol: AgentRuntimeApiProtocol, modelId: string, reasoningEffort: AgentReasoningEffort) {
   if (apiProtocol === "responses") {
     return {
       model: modelId,
       stream: true,
       max_output_tokens: 16,
+      reasoning: { effort: reasoningEffort },
       input: "ping"
     };
   }
   return {
     model: modelId,
     stream: true,
+    reasoning_effort: reasoningEffort,
     max_tokens: 16,
     messages: [
       { role: "system", content: "Reply with a short health check." },
@@ -389,10 +391,12 @@ export async function runOpenAiCompatibleChat(input: {
   const body = cfg.apiProtocol === "responses" ? {
     model: cfg.modelId,
     stream: Boolean(input.onEvent),
+    reasoning: { effort: cfg.reasoningEffort },
     input: buildResponsesInput(input)
   } : {
     model: cfg.modelId,
     stream: Boolean(input.onEvent),
+    reasoning_effort: cfg.reasoningEffort,
     messages: buildAgentRuntimeMessages(input),
     temperature: 0.2
   };

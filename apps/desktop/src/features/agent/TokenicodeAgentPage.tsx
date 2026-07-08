@@ -9,6 +9,8 @@ import { SettingsPanel as TokenicodeSettingsPanel } from "./tokenicode/upstream/
 import { ImageLightbox as TokenicodeImageLightbox } from "./tokenicode/upstream/components/shared/ImageLightbox";
 import { Toast as TokenicodeToast } from "./tokenicode/upstream/components/shared/Toast";
 import { useSettingsStore as useTokenicodeSettingsStore } from "./tokenicode/upstream/stores/settingsStore";
+import { useSessionStore as useTokenicodeSessionStore } from "./tokenicode/upstream/stores/sessionStore";
+import type { SessionListItem } from "./tokenicode/upstream/lib/tauri-bridge";
 import { TokenicodeAgentAdapter } from "./tokenicode/bridge/TokenicodeAgentAdapter";
 import { TokenicodeGamePreviewSlot } from "./tokenicode/bridge/TokenicodeGamePreviewSlot";
 import "./tokenicode/upstream/App.css";
@@ -23,25 +25,41 @@ type MakerPreviewInstanceState = {
 
 export function TokenicodeAgentPage({
   project,
+  projects = [],
   page,
   theme,
 }: {
   project?: ProjectSummary;
+  projects?: ProjectSummary[];
   page: AgentPageState;
   theme: "light" | "dark";
   onExit: () => void;
 }) {
   const settingsOpen = useTokenicodeSettingsStore((state) => state.settingsOpen);
   const setWorkingDirectory = useTokenicodeSettingsStore((state) => state.setWorkingDirectory);
+  const setTokenicodeTheme = useTokenicodeSettingsStore((state) => state.setTheme);
+  const setTokenicodeColorTheme = useTokenicodeSettingsStore((state) => state.setColorTheme);
+  const selectedSessionId = useTokenicodeSessionStore((state) => state.selectedSessionId);
+  const sessions = useTokenicodeSessionStore((state) => state.sessions);
   const [makerPreviewInstance, setMakerPreviewInstance] = useState<MakerPreviewInstanceState>({
     active: false,
     muted: false,
   });
   const [previewManuallyHidden, setPreviewManuallyHidden] = useState(false);
 
+  const selectedSession = useMemo(() => (
+    selectedSessionId ? sessions.find((session) => session.id === selectedSessionId) : undefined
+  ), [selectedSessionId, sessions]);
+  const agentProject = useMemo(() => resolveTokenicodeSessionProject(selectedSession, projects, project), [project, projects, selectedSession]);
+
   useEffect(() => {
-    if (project?.rootPath) setWorkingDirectory(project.rootPath);
-  }, [project?.rootPath, setWorkingDirectory]);
+    if (agentProject?.rootPath) setWorkingDirectory(agentProject.rootPath);
+  }, [agentProject?.rootPath, setWorkingDirectory]);
+
+  useEffect(() => {
+    setTokenicodeTheme(theme);
+    setTokenicodeColorTheme("black");
+  }, [setTokenicodeColorTheme, setTokenicodeTheme, theme]);
 
   useEffect(() => {
     function handleMakerPreviewInstance(event: Event) {
@@ -63,9 +81,9 @@ export function TokenicodeAgentPage({
       active: makerPreviewInstance.active,
       hidden: previewManuallyHidden,
       muted: makerPreviewInstance.muted,
-      projectId: makerPreviewInstance.projectId ?? project?.id,
+      projectId: makerPreviewInstance.projectId ?? agentProject?.id,
     },
-  }), [makerPreviewInstance.active, makerPreviewInstance.muted, makerPreviewInstance.projectId, page, previewManuallyHidden, project?.id]);
+  }), [agentProject?.id, makerPreviewInstance.active, makerPreviewInstance.muted, makerPreviewInstance.projectId, page, previewManuallyHidden]);
 
   return (
     <section
@@ -74,14 +92,14 @@ export function TokenicodeAgentPage({
       data-local-context-menu
       data-no-app-context-menu
     >
-      <TokenicodeAgentAdapter project={project} page={agentPage} />
+      <TokenicodeAgentAdapter project={agentProject} page={agentPage} />
       <TokenicodeGamePreviewSlot
-        projectName={project?.name}
-        projectId={project?.id}
-        makerProjectId={project?.makerProjectId}
-        projectRoot={project?.rootPath}
+        projectName={agentProject?.name}
+        projectId={agentProject?.id}
+        makerProjectId={agentProject?.makerProjectId}
+        projectRoot={agentProject?.rootPath}
         theme={theme}
-        runtimeStatus={project?.runtime?.status ?? "idle"}
+        runtimeStatus={agentProject?.runtime?.status ?? "idle"}
         pendingPreviewCount={0}
         onPreviewHiddenChange={setPreviewManuallyHidden}
       />
@@ -96,4 +114,15 @@ export function TokenicodeAgentPage({
       <TokenicodeToast />
     </section>
   );
+}
+
+function resolveTokenicodeSessionProject(
+  session: SessionListItem | undefined,
+  projects: ProjectSummary[],
+  fallbackProject?: ProjectSummary,
+) {
+  const sessionProjectPath = session?.project || session?.projectDir || "";
+  if (!sessionProjectPath) return fallbackProject;
+  if (fallbackProject?.rootPath === sessionProjectPath) return fallbackProject;
+  return projects.find((item) => item.rootPath === sessionProjectPath);
 }

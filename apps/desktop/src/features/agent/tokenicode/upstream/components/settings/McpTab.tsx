@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useMcpStore } from '../../stores/mcpStore';
 import type { McpServer, McpServerConfig } from '../../stores/mcpStore';
 import { useT } from '../../lib/i18n';
+import { McpPackageManager } from '../../../../../settings/McpPackageManager';
 
 export function McpTab() {
   const t = useT();
@@ -27,90 +28,101 @@ export function McpTab() {
   }, [deleteServer, t]);
 
   return (
-    <div className="space-y-4">
-      {/* Header row */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <h3 className="text-[13px] font-medium text-text-primary">
-            {t('mcp.title')}
-          </h3>
-          <span className="text-xs text-text-tertiary">{servers.length}</span>
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <div>
+          <h3 className="text-[13px] font-medium text-text-primary">TapTap Maker 内置 MCP</h3>
+          <p className="mt-1 text-xs text-text-muted">
+            这里显示桌面端自带的 @taptap/maker MCP 运行时与包管理入口，不再只读取 Claude 的 ~/.claude.json 配置。
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => fetchServers()}
-            className="p-1.5 rounded hover:bg-bg-secondary
-              text-text-tertiary transition-smooth"
-            title={t('mcp.refresh')}
-          >
-            <svg width="14" height="14" viewBox="0 0 12 12" fill="none"
-              stroke="currentColor" strokeWidth="1.5">
-              <path d="M1 6a5 5 0 019-2M11 6a5 5 0 01-9 2" />
-              <path d="M10 1v3h-3M2 11V8h3" />
-            </svg>
-          </button>
-          <button
-            onClick={() => setAdding(true)}
-            className="p-1.5 rounded hover:bg-bg-secondary
-              text-text-tertiary transition-smooth"
-            title={t('mcp.add')}
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"
-              stroke="currentColor" strokeWidth="1.5">
-              <path d="M8 3v10M3 8h10" />
-            </svg>
-          </button>
-        </div>
+        <McpPackageManager compact />
       </div>
 
-      {/* Content — always expanded */}
-      <div className="space-y-2">
-        {/* Add form */}
-        {isAdding && (
-          <McpServerForm
-            onSave={async (name, config) => { await addServer(name, config); }}
-            onCancel={() => setAdding(false)}
-            t={t}
-          />
-        )}
-
-        {isLoading ? (
-          <div className="flex items-center justify-center py-6">
-            <div className="w-5 h-5 border-2 border-accent/30
-              border-t-accent rounded-full animate-spin" />
+      <div className="space-y-4 border-t border-border-subtle pt-5">
+        {/* Header row */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <h3 className="text-[13px] font-medium text-text-primary">
+              {t('mcp.title')}
+            </h3>
+            <span className="text-xs text-text-tertiary">{servers.length}</span>
           </div>
-        ) : servers.length === 0 && !isAdding ? (
-          <p className="text-[13px] text-text-tertiary text-center py-6">
-            {t('mcp.noServers')}
-          </p>
-        ) : (
-          servers.map((server) => (
-            editingServer === server.name ? (
-              <McpServerForm
-                key={server.name}
-                server={server}
-                onSave={async (name, config) => {
-                  await updateServer(server.name, name, config);
-                }}
-                onCancel={() => setEditing(null)}
-                t={t}
-              />
-            ) : (
-              <McpServerCardCompact
-                key={server.name}
-                server={server}
-                onEdit={() => setEditing(server.name)}
-                onDelete={() => handleDelete(server.name)}
-                t={t}
-              />
-            )
-          ))
-        )}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => fetchServers()}
+              className="p-1.5 rounded hover:bg-bg-secondary
+                text-text-tertiary transition-smooth"
+              title={t('mcp.refresh')}
+            >
+              <svg width="14" height="14" viewBox="0 0 12 12" fill="none"
+                stroke="currentColor" strokeWidth="1.5">
+                <path d="M1 6a5 5 0 019-2M11 6a5 5 0 01-9 2" />
+                <path d="M10 1v3h-3M2 11V8h3" />
+              </svg>
+            </button>
+            <button
+              onClick={() => setAdding(true)}
+              className="p-1.5 rounded hover:bg-bg-secondary
+                text-text-tertiary transition-smooth"
+              title={t('mcp.add')}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none"
+                stroke="currentColor" strokeWidth="1.5">
+                <path d="M8 3v10M3 8h10" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* Content — always expanded */}
+        <div className="space-y-2">
+          {/* Add form */}
+          {isAdding && (
+            <McpServerForm
+              onSave={async (name, config) => { await addServer(name, config); }}
+              onCancel={() => setAdding(false)}
+              t={t}
+            />
+          )}
+
+          {isLoading ? (
+            <div className="flex items-center justify-center py-6">
+              <div className="w-5 h-5 border-2 border-accent/30
+                border-t-accent rounded-full animate-spin" />
+            </div>
+          ) : servers.length === 0 && !isAdding ? (
+            <div className="rounded-lg border border-border-subtle bg-bg-secondary/40 px-4 py-4 text-[13px] text-text-tertiary">
+              {t('mcp.noServers')}
+            </div>
+          ) : (
+            servers.map((server) => (
+              editingServer === server.name ? (
+                <McpServerForm
+                  key={server.name}
+                  server={server}
+                  onSave={async (name, config) => {
+                    await updateServer(server.name, name, config);
+                  }}
+                  onCancel={() => setEditing(null)}
+                  t={t}
+                />
+              ) : (
+                <McpServerCardCompact
+                  key={server.name}
+                  server={server}
+                  onEdit={() => setEditing(server.name)}
+                  onDelete={() => handleDelete(server.name)}
+                  t={t}
+                />
+              )
+            ))
+          )}
+        </div>
       </div>
     </div>
   );
 }
-
 /* Compact server card */
 function McpServerCardCompact({
   server,
@@ -179,7 +191,6 @@ function McpServerCardCompact({
     </div>
   );
 }
-
 /* Add/Edit form for MCP servers */
 function McpServerForm({
   server,

@@ -623,3 +623,143 @@ input, textarea, [contenteditable="true"],
   outline: none;
   line-height: 1.5;
 }
+
+/* ================================================================
+   Agent UI Micro-animations & Timelines
+   ================================================================ */
+
+/* Breathing pulse-glow for running tasks */
+@keyframes pulse-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 var(--color-accent-glow);
+    border-color: var(--color-accent-light);
+  }
+  50% {
+    box-shadow: 0 0 8px 1px var(--color-accent-glow);
+    border-color: var(--color-accent);
+  }
+}
+.animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* Shimmer sweep effect for thinking state */
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+.animate-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--color-text-tertiary) 0%,
+    var(--color-text-primary) 50%,
+    var(--color-text-tertiary) 100%
+  );
+  background-size: 200% auto;
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: shimmer 3s linear infinite;
+}
+
+/* Modernized typing dots (smooth wave) */
+@keyframes modern-typing {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.3;
+    box-shadow: none;
+  }
+  50% {
+    transform: translateY(-4px) scale(1.1);
+    opacity: 1;
+    box-shadow: 0 4px 6px var(--color-accent-glow);
+  }
+}
+.animate-modern-typing {
+  animation: modern-typing 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+
+
+/* ================================================================
+   Premium Agent IDE Animations
+   ================================================================ */
+
+/* Copilot / Cursor style spinning conic gradient orb */
+@keyframes agent-orb-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes agent-orb-pulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.7; }
+  50% { transform: scale(1.05); opacity: 1; }
+}
+
+.agent-orb-container {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: agent-orb-pulse 2.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.agent-orb {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 180deg at 50% 50%, transparent 0deg, var(--color-accent) 360deg);
+  animation: agent-orb-spin 1.2s linear infinite;
+  mask-image: radial-gradient(transparent 45%, black 50%);
+  -webkit-mask-image: radial-gradient(transparent 45%, black 50%);
+}
+
+.agent-orb-dot {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: var(--color-accent);
+  box-shadow: 0 0 6px var(--color-accent);
+}
+
+/* Agent block cursor for writing/outputting */
+@keyframes agent-typing-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+.agent-typing-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 14px;
+  background-color: var(--color-accent);
+  animation: agent-typing-blink 1s step-end infinite;
+  box-shadow: 0 0 8px var(--color-accent-glow);
+  vertical-align: middle;
+}
+
+/* Flowing gradient text for status */
+@keyframes text-flow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+.animate-text-flow {
+  background: linear-gradient(
+    90deg,
+    var(--color-text-primary) 0%,
+    var(--color-accent) 25%,
+    var(--color-text-primary) 50%,
+    var(--color-text-tertiary) 75%,
+    var(--color-text-primary) 100%
+  );
+  background-size: 200% auto;
+  color: transparent;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: text-flow 3s linear infinite;
+}

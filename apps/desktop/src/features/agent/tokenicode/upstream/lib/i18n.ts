@@ -10,7 +10,7 @@ const messages: Record<Locale, Record<string, string>> = {
     // Common
     'common.cancel': '取消',
     'common.confirm': '确认',
-    'confirm.exit': '确定要退出 TOKENICODE 吗？正在运行的任务将被终止。',
+    'confirm.exit': '确定要退出 TapTap Maker Plus 吗？正在运行的任务将被终止。',
 
     // Sidebar
     'sidebar.hide': '收起侧栏',
@@ -23,33 +23,33 @@ const messages: Record<Locale, Record<string, string>> = {
     // ChatPanel
     'chat.showSidebar': '展开侧栏',
     'chat.running': '运行中',
-    'chat.startingAgent': '正在启动 Agent，请稍后...',
+    'chat.startingAgent': '正在连接模型服务~',
     'chat.turns': '轮',
     'chat.toggleFiles': '切换文件面板',
     'chat.scrollToBottom': '滚动到底部',
     'chat.welcome': `欢迎使用 ${APP_NAME}`,
-    'chat.welcomeWithProject': '开始与 Claude Code 协作，CLI 会话在后台无缝运行。',
+    'chat.welcomeWithProject': '你想做一个什么样的游戏？',
     'chat.welcomeNoProject': '选择一个项目文件夹以开始。',
 
     // InputBar
-    'input.working': 'Claude 正在工作...',
+    'input.working': '正在实现目标...',
     'input.followUp': '追加消息...',
-    'input.placeholder': '给 Claude Code 发消息...',
+    'input.placeholder': '交流你的创意，想法，或者随便说点什么……',
     'input.prefixPlaceholder': '输入参数...',
     'input.attachFiles': '附加文件',
     'input.attachedFiles': '[附加的文件]',
     'input.thinkOn': '已开启深度思考',
     'input.thinkOff': '已关闭深度思考',
-    'think.off': '关闭思考',
-    'think.low': '浅思考',
-    'think.medium': '中思考',
-    'think.high': '深思考',
-    'think.max': '最深思考',
+    'think.off': '关闭',
+    'think.low': '低',
+    'think.medium': '中',
+    'think.high': '高',
+    'think.max': '超高',
     'think.providerIgnored': '当前供应商可能不支持 thinking 设置',
     'input.shortcutHint': '⏎ 发送 · {mod}⏎ 换行',
 
     // MessageBubble
-    'msg.thinking': '思考中...',
+    'msg.thinking': '思考过程',
     'msg.terminal': '终端',
     'msg.readFile': '读取文件',
     'msg.writeFile': '写入文件',
@@ -104,6 +104,7 @@ const messages: Record<Locale, Record<string, string>> = {
 
     // SecondaryPanel
     'panel.files': '文件',
+    'panel.diff': '差异',
     'panel.agents': '代理',
     'panel.settings': '设置',
     'panel.agentsSoon': 'Agent Teams（即将推出）',
@@ -212,27 +213,27 @@ const messages: Record<Locale, Record<string, string>> = {
     'mode.bypass': 'Bypass',
 
     // Activity status
-    'chat.thinking': '思考中...',
-    'chat.writing': '输出中...',
-    'chat.runningTool': '运行工具',
+    'chat.thinking': '笨笨 AI 正在思考中~',
+    'chat.writing': '奋笔疾书中~',
+    'chat.runningTool': '正在拿小工具帮忙',
     // Cycling thinking words (typewriter animation)
-    'chat.thinkingCycle.0': '思考中',
-    'chat.thinkingCycle.1': '计算中',
-    'chat.thinkingCycle.2': '优化中',
-    'chat.thinkingCycle.3': '迭代中',
-    'chat.thinkingCycle.4': '调试中',
-    'chat.thinkingCycle.5': '涂鸦中',
-    'chat.thinkingCycle.6': '摸鱼中',
-    'chat.thinkingCycle.7': '发呆中',
-    'chat.thinkingCycle.8': '找猫粮中',
-    'chat.thinkingCycle.9': '划水中',
-    'chat.thinkingCycle.10': '喝咖啡中',
-    'chat.thinkingCycle.11': '数羊中',
-    'chat.thinkingCycle.12': '搬砖中',
-    'chat.thinkingCycle.13': '冥想中',
-    'chat.thinkingCycle.14': '加载灵感中',
-    'chat.thinkingCycle.15': '挠头中',
-    'chat.thinkingCycle.16': '打盹中',
+    'chat.thinkingCycle.0': '笨笨 AI 正在思考中~',
+    'chat.thinkingCycle.1': '正在寻找可能的方向！',
+    'chat.thinkingCycle.2': '正在把想法揉成团~',
+    'chat.thinkingCycle.3': '正在换个角度看看！',
+    'chat.thinkingCycle.4': '正在检查哪里不对劲~',
+    'chat.thinkingCycle.5': '正在小本本上涂涂画画~',
+    'chat.thinkingCycle.6': '正在努力抓住灵感鱼！',
+    'chat.thinkingCycle.7': '正在发呆但没有偷懒~',
+    'chat.thinkingCycle.8': '正在翻找有用线索~',
+    'chat.thinkingCycle.9': '正在把水花变成答案~',
+    'chat.thinkingCycle.10': '正在补充一点点灵感~',
+    'chat.thinkingCycle.11': '正在数清楚每一种可能~',
+    'chat.thinkingCycle.12': '正在一块块搭起来~',
+    'chat.thinkingCycle.13': '正在安静地想一想~',
+    'chat.thinkingCycle.14': '正在加载一点可爱灵感~',
+    'chat.thinkingCycle.15': '正在挠挠头找办法~',
+    'chat.thinkingCycle.16': '正在努力不打盹！',
 
     // File upload
     'input.processingFiles': '处理中...',
@@ -293,10 +294,10 @@ const messages: Record<Locale, Record<string, string>> = {
     'msg.planModify': '告诉 Claude 如何修改',
     'msg.planApproved': '计划已批准',
     'msg.planLabel': '计划',
-    'chat.awaiting': '等待输入...',
-    'chat.queued': '排队中',
-    'chat.stopping': '正在停止…',
-    'chat.reconnecting': '连接不太稳定，正在重新连接…',
+    'chat.awaiting': '等你轻轻点一下~',
+    'chat.queued': '已经排进小队伍啦',
+    'chat.stopping': '正在慢慢刹车…',
+    'chat.reconnecting': '信号有点晃，正在重新牵线…',
     'chat.tokenWarning': '上下文即将满载，建议 /compact',
     'chat.autoCompacting': '上下文接近上限，自动压缩中...',
     'chat.stallWarning': '任务仍在运行中，复杂任务可能需要较长时间。若界面持续无任何变化，可停止后重试',
@@ -313,10 +314,10 @@ const messages: Record<Locale, Record<string, string>> = {
     'agents.empty': '发送消息后查看代理活动',
     'agents.active': '活跃',
     'agents.toggle': '代理活动',
-    'agents.spawning': '启动中...',
-    'agents.thinking': '思考中...',
-    'agents.writing': '输出中...',
-    'agents.runningTool': '运行工具',
+    'agents.spawning': '正在醒醒脑袋...',
+    'agents.thinking': '笨笨 AI 正在思考中~',
+    'agents.writing': '正在认真写给你~',
+    'agents.runningTool': '正在拿小工具帮忙',
     'agents.completed': '已完成',
     'agents.error': '出错',
 
@@ -339,6 +340,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'settings.userNamePlaceholder': '输入昵称',
     'settings.colorTheme': '主题颜色',
     'settings.black': '黑色',
+    'settings.appBrand': '跟随应用',
     'settings.purple': '紫色',
     'settings.green': '绿色',
     'settings.blue': '蓝色',
@@ -372,6 +374,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'settings.tab.provider': 'API 提供商',
     'settings.tab.cli': 'CLI 管理',
     'settings.tab.mcp': 'MCP 服务器',
+    'settings.tab.gameDevelopment': '游戏开发',
     'settings.tab.feedback': '反馈',
     'settings.footer.changelog': '更新日志',
     'settings.footer.checkUpdate': '检查更新',
@@ -739,7 +742,7 @@ const messages: Record<Locale, Record<string, string>> = {
     // Common
     'common.cancel': 'Cancel',
     'common.confirm': 'Confirm',
-    'confirm.exit': 'Are you sure you want to quit TOKENICODE? Running tasks will be terminated.',
+    'confirm.exit': 'Are you sure you want to quit TapTap Maker Plus? Running tasks will be terminated.',
 
     // Sidebar
     'sidebar.hide': 'Hide sidebar',
@@ -752,7 +755,7 @@ const messages: Record<Locale, Record<string, string>> = {
     // ChatPanel
     'chat.showSidebar': 'Show sidebar',
     'chat.running': 'Running',
-    'chat.startingAgent': 'Starting Agent, please wait...',
+    'chat.startingAgent': 'Connecting to model service...',
     'chat.turns': 'turns',
     'chat.toggleFiles': 'Toggle file panel',
     'chat.scrollToBottom': 'Scroll to bottom',
@@ -778,7 +781,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'input.shortcutHint': '⏎ Send · {mod}⏎ New line',
 
     // MessageBubble
-    'msg.thinking': 'Thinking...',
+    'msg.thinking': 'Thinking process',
     'msg.terminal': 'Terminal',
     'msg.readFile': 'Read File',
     'msg.writeFile': 'Write File',
@@ -833,6 +836,7 @@ const messages: Record<Locale, Record<string, string>> = {
 
     // SecondaryPanel
     'panel.files': 'Files',
+    'panel.diff': 'Diff',
     'panel.agents': 'Agents',
     'panel.settings': 'Settings',
     'panel.agentsSoon': 'Agent Teams (coming soon)',
@@ -942,7 +946,7 @@ const messages: Record<Locale, Record<string, string>> = {
 
     // Activity status
     'chat.thinking': 'Thinking...',
-    'chat.writing': 'Writing...',
+    'chat.writing': 'Writing quickly...',
     'chat.runningTool': 'Running tool',
     // Cycling thinking words (typewriter animation)
     'chat.thinkingCycle.0': 'Thinking',
@@ -1068,6 +1072,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'settings.userNamePlaceholder': 'Enter display name',
     'settings.colorTheme': 'Color Theme',
     'settings.black': 'Black',
+    'settings.appBrand': 'App Theme',
     'settings.purple': 'Purple',
     'settings.green': 'Green',
     'settings.blue': 'Blue',
@@ -1101,6 +1106,7 @@ const messages: Record<Locale, Record<string, string>> = {
     'settings.tab.provider': 'API Provider',
     'settings.tab.cli': 'CLI',
     'settings.tab.mcp': 'MCP Servers',
+    'settings.tab.gameDevelopment': 'Game Dev',
     'settings.tab.feedback': 'Feedback',
     'settings.footer.changelog': 'Changelog',
     'settings.footer.checkUpdate': 'Check for Updates',
@@ -1472,7 +1478,6 @@ function resolvePlatformPlaceholders(text: string): string {
     .replace(/\{fileManager\}/g, fileManagerName())
     .replace(/\{fileManagerEn\}/g, fileManagerNameEn());
 }
-
 // --- Non-reactive t() for use outside components ---
 
 export function t(key: string): string {
@@ -1480,7 +1485,6 @@ export function t(key: string): string {
   const raw = messages[locale]?.[key] || messages['en'][key] || key;
   return resolvePlatformPlaceholders(raw);
 }
-
 // --- Reactive hook for use inside React components ---
 
 export function useT() {

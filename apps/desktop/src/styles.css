@@ -559,6 +559,113 @@
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   }
 
+  .tokenicode-root .tokenicode-resize-handle,
+  .tokenicode-page .tokenicode-resize-handle {
+    background: color-mix(in srgb, var(--color-border-subtle) 82%, var(--color-accent) 18%);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-bg-primary) 75%, transparent);
+  }
+
+  .tokenicode-root .tokenicode-resize-handle:hover,
+  .tokenicode-page .tokenicode-resize-handle:hover {
+    background: color-mix(in srgb, var(--color-accent) 45%, var(--color-border-subtle));
+  }
+
+  .tokenicode-root .settings-field,
+  .tokenicode-page .settings-field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.375rem;
+  }
+
+  .tokenicode-root .settings-field > span,
+  .tokenicode-page .settings-field > span {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-text-primary);
+  }
+
+  .tokenicode-root .settings-field > small,
+  .tokenicode-page .settings-field > small {
+    font-size: 11px;
+    line-height: 1.55;
+    color: var(--color-text-muted);
+  }
+
+  .tokenicode-root .settings-input,
+  .tokenicode-page .settings-input {
+    width: 100%;
+    min-width: 0;
+    height: 2.5rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-bg-chat);
+    padding: 0 0.75rem;
+    font-size: 13px;
+    color: var(--color-text-primary);
+    outline: none;
+    transition: border-color 0.2s ease, background 0.2s ease, opacity 0.2s ease;
+  }
+
+  .tokenicode-root .settings-input:focus,
+  .tokenicode-page .settings-input:focus {
+    border-color: color-mix(in srgb, var(--color-accent) 60%, var(--color-border-subtle));
+  }
+
+  .tokenicode-root .settings-input:disabled,
+  .tokenicode-page .settings-input:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  .tokenicode-root .settings-action-button,
+  .tokenicode-page .settings-action-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.75rem;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-bg-secondary);
+    padding: 0.5rem 0.75rem;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-muted);
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+  }
+
+  .tokenicode-root .settings-action-button:hover,
+  .tokenicode-page .settings-action-button:hover {
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-primary);
+  }
+
+  .tokenicode-root .settings-action-button:disabled,
+  .tokenicode-page .settings-action-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  .tokenicode-root .tokenicode-embedded-app-settings,
+  .tokenicode-page .tokenicode-embedded-app-settings {
+    --color-text: var(--color-text-primary);
+    --color-text-muted: var(--color-text-muted);
+    --color-text-subtle: var(--color-text-tertiary);
+    --color-border: var(--color-border-subtle);
+    --color-border-soft: var(--color-border-subtle);
+    --color-brand: var(--color-accent);
+    --color-brand-strong: var(--color-accent-hover);
+    --surface-app: var(--color-bg-primary);
+    --surface-panel: var(--color-bg-card);
+    --surface-raised: var(--color-bg-secondary);
+    --surface-muted: var(--color-bg-tertiary);
+    --shadow-panel: var(--shadow-lg);
+  }
+
+  .tokenicode-root .tokenicode-embedded-app-settings #settings-game-development,
+  .tokenicode-page .tokenicode-embedded-app-settings #settings-game-development {
+    gap: 1rem;
+  }
+
   @media (max-width: 1120px) {
     .agent-composer-shell > div:last-child {
       flex-wrap: wrap;

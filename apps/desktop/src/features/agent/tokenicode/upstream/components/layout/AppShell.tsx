@@ -12,6 +12,11 @@ interface AppShellProps {
 const MIN_PANEL_WIDTH = 200;
 const MAX_PANEL_WIDTH = 1000;
 const COLLAPSE_THRESHOLD = 120;
+const MAKER_PREVIEW_RESYNC_EVENT = 'taptap:maker-preview-resync';
+
+function dispatchMakerPreviewResync() {
+  window.dispatchEvent(new Event(MAKER_PREVIEW_RESYNC_EVENT));
+}
 
 /* Sidebar width constants */
 const MIN_SIDEBAR_WIDTH = 180;
@@ -204,6 +209,16 @@ export function AppShell({ sidebar, main, secondary }: AppShellProps) {
   const showSecondary = secondaryPanelOpen && !isFilePreviewMode;
   const showFloatingSecondary = secondaryPanelOpen && isFilePreviewMode;
 
+  useEffect(() => {
+    dispatchMakerPreviewResync();
+    const timers = [
+      window.setTimeout(dispatchMakerPreviewResync, 80),
+      window.setTimeout(dispatchMakerPreviewResync, 180),
+      window.setTimeout(dispatchMakerPreviewResync, 320),
+    ];
+    return () => timers.forEach(window.clearTimeout);
+  }, [secondaryPanelOpen, secondaryPanelWidth]);
+
   return (
     <div className="flex h-full w-full overflow-hidden gradient-bg">
       {/* Drag region — data-tauri-drag-region handles both drag and double-click-to-maximize natively */}
@@ -229,7 +244,7 @@ export function AppShell({ sidebar, main, secondary }: AppShellProps) {
         <div
           onMouseDown={handleSidebarMouseDown}
           className="w-px h-full flex-shrink-0 relative cursor-col-resize z-20
-            bg-border-subtle hover:bg-accent/40 transition-colors group"
+            tokenicode-resize-handle transition-colors group"
         >
           {/* 拖拽热区：向两侧各扩 4px，绝对定位不占布局宽度 → 侧栏紧贴聊天区，只留 1px 分隔线 */}
           <div className="absolute inset-y-0 -left-1 -right-1 cursor-col-resize" />
@@ -246,7 +261,7 @@ export function AppShell({ sidebar, main, secondary }: AppShellProps) {
         <div
           onMouseDown={handleRightMouseDown}
           className="w-px h-full flex-shrink-0 relative cursor-col-resize z-10
-            bg-border-subtle hover:bg-accent/40 transition-colors group"
+            tokenicode-resize-handle transition-colors group"
         >
           {/* 拖拽热区：向两侧各扩 4px，绝对定位不占布局宽度 */}
           <div className="absolute inset-y-0 -left-1 -right-1 cursor-col-resize" />
@@ -268,7 +283,7 @@ export function AppShell({ sidebar, main, secondary }: AppShellProps) {
         <div
           onMouseDown={handleRightMouseDown}
           className="w-px h-full flex-shrink-0 relative cursor-col-resize z-10
-            bg-border-subtle hover:bg-accent/40 transition-colors group"
+            tokenicode-resize-handle transition-colors group"
         >
           {/* 拖拽热区：向两侧各扩 4px，绝对定位不占布局宽度 */}
           <div className="absolute inset-y-0 -left-1 -right-1 cursor-col-resize" />

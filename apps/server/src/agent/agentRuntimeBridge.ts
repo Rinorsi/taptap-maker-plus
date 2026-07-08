@@ -16,6 +16,30 @@ export async function runAgentRuntime(input: {
   signal?: AbortSignal;
   onEvent?: AgentRuntimeEventSink;
 }): Promise<AgentRuntimeReply> {
+  const fixtureRepliesJson = process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLIES_JSON;
+  if (fixtureRepliesJson !== undefined) {
+    let replies: unknown;
+    try {
+      replies = JSON.parse(fixtureRepliesJson);
+    } catch (error) {
+      throw new Error(`TAPTAP_AGENT_RUNTIME_FIXTURE_REPLIES_JSON must be valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!Array.isArray(replies) || !replies.every((item) => typeof item === "string")) {
+      throw new Error("TAPTAP_AGENT_RUNTIME_FIXTURE_REPLIES_JSON must be a JSON string array.");
+    }
+    const [content = "", ...remaining] = replies;
+    process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLIES_JSON = JSON.stringify(remaining);
+    return {
+      content,
+      metadata: {
+        runtime: "fixture",
+        sessionId: input.sessionId,
+        projectId: input.projectId ?? input.context.project?.id,
+        ready: true,
+        fixtureQueueRemaining: remaining.length
+      }
+    };
+  }
   const fixtureReply = process.env.TAPTAP_AGENT_RUNTIME_FIXTURE_REPLY;
   if (fixtureReply !== undefined) {
     return {

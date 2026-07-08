@@ -6,11 +6,10 @@ import { ToolGroup } from './ToolGroup';
 import { InputBar } from './InputBar';
 import { ExportMenu } from '../conversations/ExportMenu';
 import { UpdateButton } from '../shared/UpdateButton';
-import { useSettingsStore, MODEL_OPTIONS, mapSessionModeToPermissionMode } from '../../stores/settingsStore';
+import { useSettingsStore, mapSessionModeToPermissionMode } from '../../stores/settingsStore';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useFileStore } from '../../stores/fileStore';
 import { useAgentStore } from '../../stores/agentStore';
-import { AgentPanel } from '../agents/AgentPanel';
 // bridge import removed — spawn goes through sessionLifecycle module
 import { open } from '@tauri-apps/plugin-dialog';
 import { useT } from '../../lib/i18n';
@@ -24,6 +23,14 @@ import { useFindInPage } from '../../hooks/useFindInPage';
 import { FindBar } from './FindBar';
 import { formatElapsedCompact } from '../../lib/elapsed-time';
 import { formatRetryDelaySeconds, isRateLimitRetry, type ApiRetryStatus } from '../../lib/api-retry';
+
+const MAKER_PREVIEW_INSTANCE_EVENT = 'taptap:maker-preview-instance';
+
+type MakerPreviewInstanceState = {
+  active: boolean;
+  projectId?: string;
+  muted: boolean;
+};
 
 /** Shared plan panel toggle — used by ChatPanel (panel) and InputBar (button) */
 export const usePlanPanelStore = create<{
@@ -130,13 +137,6 @@ function PlanPanel({ planMessages, onClose }: {
   );
 }
 
-/** Map raw model ID to friendly display name */
-function getModelDisplayName(modelId: string): string {
-  const option = MODEL_OPTIONS.find((m) => modelId.includes(m.id));
-  return option?.short || modelId;
-}
-
-
 /** Format token count: "3.2k" for >=1000, raw number for <1000 */
 function formatTokens(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
@@ -210,9 +210,9 @@ function CyclingThinkingText() {
   }, [displayText, phase, fullWord, cursor]);
 
   return (
-    <span className="inline-flex items-baseline">
+    <span className="inline-flex items-baseline animate-text-flow font-medium">
       <span>{displayText}</span>
-      <span className="text-text-tertiary">...</span>
+      <span className="tracking-widest">...</span>
     </span>
   );
 }
@@ -285,21 +285,32 @@ function ActivityIndicator({ activityStatus, sessionMeta, sessionStatus }: {
 
   const isRetrying = Boolean(retryStatus);
   const isThinking = !isRetrying && !isStopping && !isStarting && activityStatus.phase === 'thinking';
+  const activityLabel = isThinking && activityStatus.toolName ? activityStatus.toolName : isThinking ? <CyclingThinkingText /> : phaseText;
 
   return (
-    <div className={`flex items-center gap-1.5 py-1 ${isStopping ? 'px-2.5 rounded-full border border-warning/20 bg-warning/5 w-fit' : ''}`}>
-      {isStopping ? (
-        <span className="w-3.5 h-3.5 rounded-full border-2 border-warning/25 border-t-warning animate-spin flex-shrink-0" />
-      ) : (
-        <span className={`text-sm font-medium leading-none text-accent
-          ${isThinking ? '' : 'animate-pulse-soft'}`}>/</span>
-      )}
-      <span className="text-sm text-text-muted">
-        {isThinking ? <CyclingThinkingText /> : phaseText}
-        {statsText && (
-          <span className={`ml-1.5 ${stallWarning ? 'text-red-400' : 'text-text-tertiary'}`}>{statsText}</span>
+    <div className="ml-11 mr-11 flex items-center py-1">
+      <div className="inline-flex min-h-6 w-fit max-w-full items-center gap-2 px-0.5 py-0.5">
+        {isStopping ? (
+          <span className="w-3.5 h-3.5 rounded-full border-2 border-warning/25 border-t-warning animate-spin flex-shrink-0" />
+        ) : isThinking ? (
+          <div className="agent-orb-container flex-shrink-0">
+            <div className="agent-orb" />
+            <div className="agent-orb-dot" />
+          </div>
+        ) : activityStatus.phase === 'writing' ? (
+          <span className="flex items-center justify-center w-3.5 h-3.5 flex-shrink-0">
+            <span className="agent-typing-cursor" />
+          </span>
+        ) : (
+          <span className="text-sm font-medium leading-none text-accent animate-pulse-soft">/</span>
         )}
-      </span>
+        <span className="min-w-0 truncate text-[12px] font-medium text-text-muted">
+          {activityLabel}
+          {statsText && (
+            <span className={`ml-1.5 ${stallWarning ? 'text-red-400' : 'text-text-tertiary'}`}>{statsText}</span>
+          )}
+        </span>
+      </div>
       {stallWarning && (
         <span className="text-xs text-red-400 ml-2 flex items-center gap-1">
           <svg className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
@@ -333,32 +344,46 @@ export function ChatPanel() {
   const pendingUserMessages = useActiveTab((t) => t.pendingUserMessages);
   const sidebarOpen = useSettingsStore((s) => s.sidebarOpen);
   const toggleSidebar = useSettingsStore((s) => s.toggleSidebar);
+  const secondaryPanelOpen = useSettingsStore((s) => s.secondaryPanelOpen);
+  const secondaryPanelTab = useSettingsStore((s) => s.secondaryPanelTab);
   const toggleSecondaryPanel = useSettingsStore((s) => s.toggleSecondaryPanel);
-  const agentPanelOpen = useSettingsStore((s) => s.agentPanelOpen);
-  const toggleAgentPanel = useSettingsStore((s) => s.toggleAgentPanel);
-  const sessionMode = useSettingsStore((s) => s.sessionMode);
+  const setSecondaryTab = useSettingsStore((s) => s.setSecondaryTab);
   const workingDirectory = useSettingsStore((s) => s.workingDirectory);
   const directoryMissing = useFileStore((s) => s.directoryMissing);
-  const activeProvider = useProviderStore((s) => {
-    if (!s.activeProviderId) return null;
-    return s.providers.find((p) => p.id === s.activeProviderId) ?? null;
-  });
   const selectedSessionId = useSessionStore((s) => s.selectedSessionId);
   const sessions = useSessionStore((s) => s.sessions);
+  const customPreviews = useSessionStore((s) => s.customPreviews);
   const isFilePreviewMode = !!useFileStore((s) => s.selectedFile);
-
-  // Agent activity for floating button badge
-  const agents = useAgentStore((s) => s.agents);
-  const activeAgentCount = useMemo(
-    () => Array.from(agents.values()).filter(
-      (a) => a.phase !== 'completed' && a.phase !== 'error'
-    ).length,
-    [agents],
-  );
-  const totalAgentCount = agents.size;
 
   const showPlanPanel = usePlanPanelStore((s) => s.open);
   const closePlanPanel = usePlanPanelStore((s) => s.close);
+  const [makerPreviewInstance, setMakerPreviewInstance] = useState<MakerPreviewInstanceState>({
+    active: false,
+    muted: false,
+  });
+  const isGamePreviewInBackground = makerPreviewInstance.active && (!secondaryPanelOpen || secondaryPanelTab !== 'gamePreview');
+  const openGamePreviewPanel = useCallback(() => {
+    if (!secondaryPanelOpen) {
+      toggleSecondaryPanel();
+    }
+    if (secondaryPanelTab !== 'gamePreview') {
+      setSecondaryTab('gamePreview');
+    }
+  }, [secondaryPanelOpen, secondaryPanelTab, setSecondaryTab, toggleSecondaryPanel]);
+
+  useEffect(() => {
+    function handleMakerPreviewInstance(event: Event) {
+      const detail = (event as CustomEvent<Partial<MakerPreviewInstanceState>>).detail;
+      setMakerPreviewInstance({
+        active: Boolean(detail?.active),
+        projectId: typeof detail?.projectId === 'string' ? detail.projectId : undefined,
+        muted: Boolean(detail?.muted),
+      });
+    }
+
+    window.addEventListener(MAKER_PREVIEW_INSTANCE_EVENT, handleMakerPreviewInstance);
+    return () => window.removeEventListener(MAKER_PREVIEW_INSTANCE_EVENT, handleMakerPreviewInstance);
+  }, []);
 
 
   // Listen for internal file tree drag-drop (mouse-based, not HTML5 drag-and-drop)
@@ -408,10 +433,13 @@ export function ChatPanel() {
     [messages],
   );
 
-  // Find the path of the currently selected session for export
-  const currentSessionPath = sessions.find(
+  const currentSession = sessions.find(
     (s) => s.id === selectedSessionId
-  )?.path;
+  );
+  const currentSessionPath = currentSession?.path;
+  const currentConversationTitle = currentSession
+    ? customPreviews[currentSession.id] || currentSession.preview || t('sidebar.newChat')
+    : t('sidebar.newChat');
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const find = useFindInPage(scrollRef);
@@ -480,9 +508,9 @@ export function ChatPanel() {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Top Bar — with extra top padding for macOS traffic lights */}
+      {/* Compact chat title bar — keep only the conversation name in the middle pane. */}
       <div
-        className="flex items-center h-[68px] pt-[20px] px-5 border-b border-border-subtle
+        className="flex items-center h-[52px] pt-[12px] px-4 border-b border-border-subtle
         flex-shrink-0 bg-bg-chat cursor-default">
         {/* Show sidebar toggle when sidebar is not visible:
             either user closed it, or it's hidden by file preview mode */}
@@ -496,87 +524,37 @@ export function ChatPanel() {
             </svg>
           </button>
         )}
-        {/* Left: model name + project hint */}
-        <div className="flex items-center gap-3 pointer-events-none">
-          {sessionMeta.model && (
-            <span className="text-sm font-medium text-text-muted">
-              {getModelDisplayName(sessionMeta.model)}
-            </span>
-          )}
-          {workingDirectory && (
-            <span className="text-[10px] text-text-tertiary truncate max-w-[160px]"
-              title={workingDirectory}>
-              {workingDirectory.split(/[\\/]/).pop()}
-            </span>
-          )}
+        <div className="min-w-0 flex-1 pointer-events-none">
+          <div
+            data-testid="tokenicode-chat-title"
+            className="truncate text-sm font-semibold text-text-primary"
+            title={currentConversationTitle}
+          >
+            {currentConversationTitle}
+          </div>
         </div>
 
-        {/* Integrated status: Agent + API route — left-aligned with color dots */}
-        <div className="relative flex items-center gap-3 ml-3">
-          {/* Agent status — clickable dot + label → opens AgentPanel */}
-          <button onClick={toggleAgentPanel}
-            className={`flex items-center gap-1.5 px-1.5 py-0.5 rounded-lg
-              transition-smooth text-[9px]
-              ${agentPanelOpen ? 'bg-accent/10' : 'hover:bg-bg-secondary/50'}`}
-            title={t('agents.toggle')}>
-            <span className={`w-[6px] h-[6px] rounded-full flex-shrink-0 transition-smooth
-              ${activeAgentCount > 0
-                ? 'bg-amber-400 shadow-[0_0_6px_rgba(245,158,11,0.5)] animate-pulse-soft'
-                : totalAgentCount > 0
-                  ? 'bg-success'
-                  : 'bg-text-tertiary/30'}`} />
-            <span className={`${activeAgentCount > 0 ? 'text-amber-400' : totalAgentCount > 0 ? 'text-success' : 'text-text-tertiary'}`}>
-              Agent{totalAgentCount > 1 ? ` (${totalAgentCount})` : ''}
-            </span>
+        <div className="ml-auto flex items-center gap-1 pl-3">
+          <UpdateButton />
+          <ExportMenu sessionPath={currentSessionPath} />
+          <button
+            onClick={isGamePreviewInBackground ? openGamePreviewPanel : toggleSecondaryPanel}
+            className={`relative rounded-lg p-1.5 transition-smooth ${isGamePreviewInBackground
+              ? 'bg-accent/10 text-accent shadow-[0_0_12px_rgba(0,209,191,0.20)]'
+              : 'text-text-tertiary hover:bg-bg-tertiary'}`}
+            title={isGamePreviewInBackground ? '游戏正在后台运行，点击打开预览' : t('chat.toggleFiles')}
+            aria-label={isGamePreviewInBackground ? '游戏正在后台运行，点击打开预览' : t('chat.toggleFiles')}
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none"
+              stroke="currentColor" strokeWidth="1.5">
+              <rect x="1" y="2" width="14" height="12" rx="2" />
+              <path d="M10 2v12" />
+            </svg>
+            {isGamePreviewInBackground ? (
+              <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-accent shadow-[0_0_8px_rgba(0,209,191,0.85)] animate-pulse-soft" />
+            ) : null}
           </button>
-
-          {/* API route status — dot + label */}
-          <div className="flex items-center gap-1.5 text-[9px]">
-            <span className={`w-[6px] h-[6px] rounded-full flex-shrink-0 transition-smooth
-              ${sessionStatus === 'running'
-                ? 'bg-success shadow-[0_0_6px_var(--color-accent-glow)] animate-pulse-soft'
-                : sessionStatus === 'error'
-                  ? 'bg-error'
-                  : 'bg-text-tertiary/30'}`} />
-            <span className="text-text-tertiary">
-              {activeProvider ? (activeProvider.name || 'Custom') : 'CLI'}
-            </span>
-          </div>
-
-          {/* Current session mode indicator */}
-          <div className={`flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded
-            ${sessionMode === 'bypass'
-              ? 'text-warning/80'
-              : 'text-text-tertiary'}`}>
-            <span>{t(`mode.${sessionMode}`)}</span>
-          </div>
-
-          {/* Floating agent panel popover — anchored to agent button */}
-          {agentPanelOpen && (
-            <>
-              <div className="fixed inset-0 z-40" onClick={toggleAgentPanel} />
-              <div className="absolute left-0 top-full mt-2 z-50
-                w-72 max-h-80 rounded-xl border border-border-subtle
-                bg-bg-primary shadow-lg overflow-y-auto">
-                <AgentPanel />
-              </div>
-            </>
-          )}
         </div>
-
-        {/* Spacer + right-side actions */}
-        <div className="ml-auto flex items-center" />
-        <UpdateButton />
-        <ExportMenu sessionPath={currentSessionPath} />
-        <button onClick={toggleSecondaryPanel}
-          className="p-1.5 rounded-lg hover:bg-bg-tertiary text-text-tertiary
-            transition-smooth" title={t('chat.toggleFiles')}>
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none"
-            stroke="currentColor" strokeWidth="1.5">
-            <rect x="1" y="2" width="14" height="12" rx="2" />
-            <path d="M10 2v12" />
-          </svg>
-        </button>
       </div>
 
       <div className="flex flex-1 min-h-0 relative">
@@ -598,11 +576,11 @@ export function ChatPanel() {
             {displayItems.map((item, displayIdx) => {
               // Determine spacing based on item type
               const isCompact = item.kind === 'tool_group'
-                || (item.kind === 'message' && ['tool_use', 'tool_result', 'thinking', 'todo', 'plan', 'plan_review'].includes(item.msg.type));
+                || (item.kind === 'message' && ['tool_use', 'tool_result', 'thinking', 'todo', 'plan', 'plan_review', 'file_change'].includes(item.msg.type));
               const prevItem = displayIdx > 0 ? displayItems[displayIdx - 1] : null;
               const prevIsCompact = prevItem && (
                 prevItem.kind === 'tool_group'
-                || (prevItem.kind === 'message' && ['tool_use', 'tool_result', 'thinking', 'todo', 'plan', 'plan_review'].includes(prevItem.msg.type))
+                || (prevItem.kind === 'message' && ['tool_use', 'tool_result', 'thinking', 'todo', 'plan', 'plan_review', 'file_change'].includes(prevItem.msg.type))
               );
               const spacing = displayIdx === 0
                 ? ''
@@ -640,6 +618,26 @@ export function ChatPanel() {
                 </div>
               );
             })}
+            {/* Pending user messages — queued while AI is streaming.
+                Rendered before the active assistant partial/activity block so
+                a user turn never appears to jump below the AI response. */}
+            {pendingUserMessages && pendingUserMessages.length > 0 && pendingUserMessages.map((pending, idx) => (
+              <div key={`pending_${idx}`} className="flex justify-end gap-3 mt-4">
+                <div className="flex flex-col items-end max-w-[75%] opacity-60">
+                  <div className="bg-bg-elevated border border-border-subtle text-text-primary
+                    rounded-2xl rounded-br-md px-4 py-2.5 leading-relaxed whitespace-pre-wrap break-words">
+                    {pending.text}
+                  </div>
+                  <span className="text-[10px] text-text-tertiary mt-1 mr-1 flex items-center gap-1">
+                    <svg className="w-2.5 h-2.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <circle cx="8" cy="8" r="6" />
+                      <path d="M8 5v3l2 1.5" strokeLinecap="round" />
+                    </svg>
+                    {t('chat.queued')}
+                  </span>
+                </div>
+              </div>
+            ))}
             {/* Streaming thinking — auto-collapse as soon as assistant text becomes visible. */}
             {isStreaming && partialThinking && (() => {
               const hasVisiblePartialText = partialText.trim().length > 0;
@@ -691,14 +689,22 @@ export function ChatPanel() {
                   break;
                 }
               }
+              const showAiAvatar = useSettingsStore.getState().showAiAvatar;
+              const showAiName = useSettingsStore.getState().showAiName;
+              const aiDisplayName = useSettingsStore.getState().aiDisplayName;
               return (
               <div className="flex gap-3 mt-2">
-                {showStreamAvatar ? (
+                {showAiAvatar && showStreamAvatar ? (
                   <AiAvatar size="w-8 h-8" className="mt-0.5" />
                 ) : (
-                  <div className="w-8 flex-shrink-0" />
+                  <div className={`${showAiAvatar ? 'w-8' : 'w-0'} flex-shrink-0`} />
                 )}
                 <div className="flex-1 min-w-0 text-base text-text-primary leading-relaxed">
+                  {showAiName && showStreamAvatar ? (
+                    <div className="mb-1 text-[11px] font-medium text-text-tertiary">
+                      {aiDisplayName || 'TapTap Maker Plus'}
+                    </div>
+                  ) : null}
                   <MarkdownRenderer content={partialText} />
                 </div>
                 {/* Right gutter mirrors the avatar so streaming text aligns with the user bubble's right edge */}
@@ -706,28 +712,6 @@ export function ChatPanel() {
               </div>
               );
             })()}
-            {/* Pending user messages — queued while AI is streaming.
-                Rendered AFTER partialText bubble so they visually queue up
-                behind the streaming reply. Each one becomes a real user
-                message bubble when the current turn completes and the
-                FIFO drain in useStreamProcessor sends it. */}
-            {pendingUserMessages && pendingUserMessages.length > 0 && pendingUserMessages.map((pending, idx) => (
-              <div key={`pending_${idx}`} className="flex justify-end gap-3 mt-4">
-                <div className="flex flex-col items-end max-w-[75%] opacity-60">
-                  <div className="bg-bg-elevated border border-border-subtle text-text-primary
-                    rounded-2xl rounded-br-md px-4 py-2.5 leading-relaxed whitespace-pre-wrap break-words">
-                    {pending.text}
-                  </div>
-                  <span className="text-[10px] text-text-tertiary mt-1 mr-1 flex items-center gap-1">
-                    <svg className="w-2.5 h-2.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
-                      <circle cx="8" cy="8" r="6" />
-                      <path d="M8 5v3l2 1.5" strokeLinecap="round" />
-                    </svg>
-                    {t('chat.queued')}
-                  </span>
-                </div>
-              </div>
-            ))}
             {/* Inline activity status indicator — like Claude Desktop App */}
             {(sessionStatus === 'running' || sessionStatus === 'reconnecting' || sessionStatus === 'stopping' || activityStatus.phase === 'awaiting') && (
               <ActivityIndicator activityStatus={activityStatus} sessionMeta={sessionMeta} sessionStatus={sessionStatus} />
